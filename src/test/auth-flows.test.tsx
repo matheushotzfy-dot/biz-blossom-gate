@@ -182,8 +182,26 @@ describe("tela de cadastro", () => {
   it("começa no passo 1 de 6, com a pessoa física escolhida", () => {
     setup();
     expect(heading()).toBe("Vamos começar");
-    expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toBe("Passo 1 de 6: Identificação");
+    const rail = screen.getByRole("navigation", { name: "Etapas do cadastro" });
+    const stops = within(rail).getAllByRole("listitem");
+    expect(stops).toHaveLength(6);
+    expect(stops[0].getAttribute("aria-current")).toBe("step");
+    expect(rail.textContent).toContain("Passo 1 de 6");
+    expect(rail.textContent).toContain("Identificação");
     expect((screen.getByLabelText(/Pessoa física/) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("passo já feito vira um botão no trilho, que volta a ele sem perder o que foi digitado", () => {
+    setup();
+    fillIdentity();
+    fillContact();
+    expect(heading()).toBe("Confirme seu documento");
+    const rail = screen.getByRole("navigation", { name: "Etapas do cadastro" });
+    expect(within(rail).getAllByRole("button")).toHaveLength(2);
+    fireEvent.click(within(rail).getByRole("button", { name: "Voltar para Identificação" }));
+    expect(heading()).toBe("Vamos começar");
+    expect((document.getElementById("su-fullName") as HTMLInputElement).value).not.toBe("");
+    expect(within(rail).queryAllByRole("button")).toHaveLength(0);
   });
 
   it("Continuar sem preencher mostra os erros do passo e não avança", () => {
@@ -644,6 +662,16 @@ describe("painel ao lado do formulário", () => {
     expect(card.textContent).toContain("•••.•••.247-25");
     expect(card.textContent).toContain("R$ 0,00");
     expect(card.textContent).not.toContain("52998224725");
+  });
+
+  it("mostra o caminho até a primeira venda, que some na revisão", async () => {
+    const { AuthAside } = await import("@/components/auth/AuthAside");
+    const { rerender } = render(<AuthAside mode="signup" step={3} />);
+    const path = screen.getByRole("list", { name: "O caminho até a primeira venda" });
+    expect(within(path).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Cadastro", "Documentos", "Aprovação", "Primeira venda"]);
+    expect(path.style.getPropertyValue("--au-p")).toBe(String(2 / 6));
+    rerender(<AuthAside mode="signup" step={6} />);
+    expect(screen.queryByRole("list", { name: "O caminho até a primeira venda" })).toBeNull();
   });
 
   it("no último passo troca o motivo pelo que acontece depois de criar a conta", async () => {

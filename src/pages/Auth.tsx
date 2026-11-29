@@ -73,7 +73,7 @@ export default function Auth() {
         <div className="relative grid min-h-[100dvh] grid-cols-[minmax(0,1fr)] lg:h-full lg:min-h-0 lg:grid-cols-[minmax(0,50%)_minmax(0,50%)]">
           {/* ═══ ESQUERDA — formulário ═══ */}
           <div role="main" className="auth-form-panel relative z-10 flex min-h-[100dvh] flex-col px-5 py-6 sm:px-10 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:px-14 lg:py-7 xl:px-20">
-            <a href="/" className="inline-flex w-fit items-center gap-2.5 opacity-95 transition-opacity hover:opacity-100" aria-label="Vemprapay, página inicial">
+            <a href="/" className="auth-brand inline-flex w-fit items-center gap-2.5 opacity-95 transition-opacity hover:opacity-100" aria-label="Vemprapay, página inicial">
               <VenxpayLogo size={32} />
               <span className="text-[19px] font-heading font-extrabold tracking-[-0.035em] text-foreground">vempra<span className="text-primary">pay</span></span>
             </a>

@@ -6,9 +6,11 @@ import { AFTER_SIGNUP, SIGNUP_STEPS, STEP_REASONS, type AccountPreview } from "@
 import { Tight } from "@/components/landing-vp/Tight";
 
 /**
- * Painel ao lado do formulário (computador). Muda com a tela:
+ * Painel ao lado do formulário (computador), na mesma linguagem do topo da landing (palco verde escuro e trilho de
+ * paradas). Muda com a tela:
  * - entrar: a tela real do painel (captura com dados de exemplo, avisado) com o aviso de venda que o painel mostra;
- * - cadastro: a conta se montando com o que a pessoa digita (documento mascarado, senha só como força) e,
+ * - cadastro: a conta como um registro que se monta com o que a pessoa digita (cada dado é uma parada do trilho:
+ *   apagada, acesa quando preenchida, com brilho na do passo atual; documento mascarado, senha só como força) e,
  *   embaixo, por que pedimos o dado daquele passo;
  * - recuperação: os três passos e o que muda depois da troca.
  * Tudo aqui precisa ser verdade sobre o produto (sem prazo, número ou selo inventado): o saldo de uma conta nova é R$ 0,00.
@@ -29,6 +31,9 @@ const RECOVERY_STEPS = [
   { t: "Digite o código", d: "Seis números que chegam nesse e-mail." },
   { t: "Crie a nova senha", d: "Com 8 ou mais caracteres, maiúscula, minúscula e número." },
 ] as const;
+
+/** O caminho inteiro, em ordem real: o trecho do cadastro enche conforme os passos andam. */
+const PATH = ["Cadastro", "Documentos", "Aprovação", "Primeira venda"] as const;
 
 function Brand() {
   return (
@@ -100,13 +105,15 @@ export function AccountCard({ preview, step }: { preview: AccountPreview; step: 
         <span className="vp-acct-chip" data-tone={p.created || (p.ready && step === 6) ? "ok" : undefined}>{chip}</span>
       </div>
 
-      <div className="vp-acct-balance">
-        <p className="text-[13px] font-semibold text-white/85">Saldo disponível</p>
-        <p className="vp-acct-money">R$ <b>0</b>,00</p>
-        <p className="text-[12.5px] text-white/80">Sua primeira venda aparece aqui.</p>
-      </div>
-
       <AccountRows preview={p} step={step} />
+
+      <div className="vp-acct-balance">
+        <div>
+          <p className="vp-acct-bal-label">Saldo disponível</p>
+          <p className="vp-acct-bal-hint">Sua primeira venda aparece aqui.</p>
+        </div>
+        <p className="vp-acct-money">R$ <b>0</b>,00</p>
+      </div>
     </div>
   );
 }
@@ -189,6 +196,13 @@ export function AuthAside({ mode = "login", step = 1, preview, className }: Auth
             </p>
           </div>
           <AccountCard preview={preview ?? EMPTY_PREVIEW} step={created ? 6 : current} />
+          {(created || current < SIGNUP_STEPS.length) && (
+            <ol className="vp-auth-path" aria-label="O caminho até a primeira venda" style={{ ["--au-p" as string]: created ? 1 : (current - 1) / SIGNUP_STEPS.length }}>
+              {PATH.map((t, i) => (
+                <li key={t} data-on={i === 0 || (created && i === 1) ? "" : undefined}><span>{t}</span></li>
+              ))}
+            </ol>
+          )}
           {!created && current < SIGNUP_STEPS.length && (
             <p key={current} className="vp-auth-swap vp-auth-reason" aria-live="polite">
               <span className="vp-auth-reason-n">{current}/{SIGNUP_STEPS.length}</span>
@@ -215,7 +229,7 @@ export function AuthAside({ mode = "login", step = 1, preview, className }: Auth
               </li>
             ))}
           </ol>
-          <p className="vp-auth-text mt-9 rounded-[16px] bg-white/10 px-5 py-4">Depois da troca, todos os aparelhos conectados saem da conta. Quem estava usando a sua senha antiga perde o acesso na hora.</p>
+          <p className="vp-auth-text vp-auth-callout">Depois da troca, todos os aparelhos conectados saem da conta. Quem estava usando a sua senha antiga perde o acesso na hora.</p>
         </div>
       )}
     </aside>

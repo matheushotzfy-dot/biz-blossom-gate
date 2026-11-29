@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
-import { FAQ, NAV_LINKS, PROOFS, SECURITY_POINTS, SELL_FEATURES, STEPS, TOUR, hasCompany } from "@/components/landing-vp/landingData";
+import { FAQ, NAV_LINKS, PROOFS, SECURITY_POINTS, SELL_FEATURES, SPEC_SHEET, STEPS, TOUR, hasCompany } from "@/components/landing-vp/landingData";
+import { ROUTE } from "@/components/landing-vp/RouteBoard";
+import { LANDING_VERIFY } from "@/components/landing-vp/DevAndSecurity";
+import { VERIFY_SNIPPET } from "@/components/integrations/SignatureGuide";
+import { ALL_EVENTS } from "@/components/integrations/webhookMeta";
 import { SiteNav } from "@/components/landing-vp/SiteNav";
 import LandingPage from "@/pages/LandingPage";
 
@@ -13,10 +17,24 @@ describe("dados da landing", () => {
       expect(f.q.trim().endsWith("?")).toBe(true);
       expect(f.a.trim().length).toBeGreaterThan(30);
     }
-    const all = JSON.stringify([FAQ, SELL_FEATURES, SECURITY_POINTS, STEPS, PROOFS, TOUR.map((t) => [t.title, t.points, t.alt])]);
+    const all = JSON.stringify([FAQ, SELL_FEATURES, SECURITY_POINTS, STEPS, PROOFS, SPEC_SHEET, ROUTE, TOUR.map((t) => [t.title, t.points, t.alt])]);
     for (const banned of ["75%", "24/7", "24h", "instantâneo", "exclusiv", "antifraude"]) {
       expect(all.toLowerCase()).not.toContain(banned.toLowerCase());
     }
+  });
+
+  it("a ficha técnica e o exemplo de assinatura batem com o produto", () => {
+    const rows = Object.fromEntries(SPEC_SHEET.flatMap((g) => g.rows.map(([k, v]) => [k, v])));
+    expect(rows["Eventos"]).toMatch(new RegExp(`^${ALL_EVENTS.length},`));
+    expect(rows["Tentativas por entrega"]).toBe("Até 5, esperando 10 s, 30 s, 2 min e 10 min");
+    expect(LANDING_VERIFY).toBe(VERIFY_SNIPPET);
+  });
+
+  it("a rota de uma venda fecha a conta do exemplo", () => {
+    expect(ROUTE.map((s) => s.id)).toEqual(["checkout", "confirmacao", "extrato", "divisao", "entrega", "webhook", "saldo"]);
+    // R$ 278,42 líquidos, 30% para o coprodutor: 83,53 e 194,89
+    expect(Math.round(278.42 * 0.3 * 100) / 100).toBe(83.53);
+    expect(Math.round((278.42 - 83.53) * 100) / 100).toBe(194.89);
   });
 
   it("não repete âncoras no menu", () => {
@@ -103,22 +121,37 @@ describe("menu no celular", () => {
 });
 
 describe("topo e telas reais", () => {
-  it("mostra o checkout e o painel com texto alternativo e avisa que os dados são exemplos", () => {
+  it("o topo mostra a rota de uma venda, parada por parada, e avisa que é um exemplo", () => {
+    renderPage();
+    const board = screen.getByRole("figure", { name: "A rota de uma venda" });
+    const stops = within(board).getAllByRole("listitem");
+    expect(stops).toHaveLength(ROUTE.length);
+    expect(board.textContent).toMatch(/Exemplo\. Nomes e valores são ilustrativos/);
+    // Sem animação (o jsdom não observa a tela), a rota aparece inteira, na última parada.
+    expect(within(stops[ROUTE.length - 1]).getByRole("button").getAttribute("aria-current")).toBe("step");
+    // Cada parada é um botão que abre o que acontece nela.
+    fireEvent.click(within(stops[3]).getByRole("button"));
+    expect(within(stops[3]).getByRole("button").getAttribute("aria-current")).toBe("step");
+    expect(stops[2].getAttribute("data-state")).toBe("done");
+    expect(stops[4].getAttribute("data-state")).toBe("todo");
+    expect(board.querySelector(".lp-detail")?.textContent).toContain(ROUTE[3].detail);
+    // O botão de controle recomeça do início.
+    fireEvent.click(within(board).getByRole("button", { name: "Continuar" }));
+    expect(within(board).getByRole("button", { name: "Pausar" })).toBeTruthy();
+  });
+
+  it("as telas reais do painel têm texto alternativo", () => {
     const { container } = renderPage();
-    const scene = container.querySelector(".lp-scene") as HTMLElement;
-    const imgs = Array.from(scene.querySelectorAll("img"));
-    expect(imgs).toHaveLength(2);
+    const imgs = Array.from(container.querySelectorAll<HTMLImageElement>("#painel img"));
+    expect(imgs).toHaveLength(TOUR.length);
     for (const i of imgs) expect(i.alt.length).toBeGreaterThan(20);
-    expect(scene.textContent).toMatch(/Nomes e valores são exemplos/);
-    // O aviso da venda repete o título da notificação real do painel (notify_transaction_paid).
-    expect(scene.textContent).toContain("Venda aprovada");
-    expect(scene.textContent).toContain("Você recebe R$ 278,42.");
+    expect(container.querySelector("#painel")?.textContent).toMatch(/Só os nomes e os valores são de exemplo/);
   });
 
   it("as abas do painel também andam com as setas para cima e para baixo", () => {
     renderPage();
     const tabs = within(screen.getByRole("tablist", { name: "Telas do painel" })).getAllByRole("tab");
-    const visible = () => screen.getAllByRole("tabpanel").filter((p) => !p.hasAttribute("hidden"));
+    const visible = () => within(document.getElementById("painel") as HTMLElement).getAllByRole("tabpanel").filter((p) => !p.hasAttribute("hidden"));
     fireEvent.keyDown(tabs[0], { key: "ArrowDown" });
     expect(visible()[0].textContent).toContain(TOUR[1].title);
     fireEvent.keyDown(tabs[1], { key: "ArrowUp" });
@@ -129,7 +162,7 @@ describe("topo e telas reais", () => {
     renderPage();
     const tabs = within(screen.getByRole("tablist", { name: "Telas do painel" })).getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(TOUR.map((t) => t.label));
-    const visible = () => screen.getAllByRole("tabpanel").filter((p) => !p.hasAttribute("hidden"));
+    const visible = () => within(document.getElementById("painel") as HTMLElement).getAllByRole("tabpanel").filter((p) => !p.hasAttribute("hidden"));
     expect(visible()).toHaveLength(1);
     expect(visible()[0].textContent).toContain(TOUR[0].title);
 
@@ -155,6 +188,21 @@ describe("topo e telas reais", () => {
     for (const p of PROOFS) {
       expect(within(strip).getByRole("link", { name: p.cta }).getAttribute("href")).toBe(p.to);
     }
+  });
+});
+
+describe("para devs", () => {
+  it("mostra o que chega, como conferir e os eventos do produto", () => {
+    renderPage();
+    const devs = document.getElementById("devs") as HTMLElement;
+    const tabs = within(devs).getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["O que chega", "Como conferir"]);
+    const shown = () => within(devs).getAllByRole("tabpanel").filter((p) => !p.hasAttribute("hidden"));
+    expect(shown()[0].textContent).toContain("X-Venxpay-Signature");
+    fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
+    expect(shown()).toHaveLength(1);
+    expect(shown()[0].textContent).toContain("timingSafeEqual");
+    for (const key of ALL_EVENTS) expect(devs.textContent).toContain(key);
   });
 });
 

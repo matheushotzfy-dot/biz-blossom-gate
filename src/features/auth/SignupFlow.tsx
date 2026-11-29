@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { ArrowRight, Briefcase, Building2, Mail, PenLine, Shield, User } from "lucide-react";
+import { ArrowRight, Briefcase, Building2, Check, Mail, PenLine, Shield, User } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { AccountStrip, AfterSignupList } from "@/components/auth/AuthAside";
@@ -215,32 +215,31 @@ export function SignupFlow({ onStepChange, onPreviewChange, onSuccess, onLogin, 
     <div>
       <AuthHeading title={heading.title} sub={heading.sub} />
 
-      <div
-        className="mt-6"
-        role="progressbar"
-        aria-label="Etapas do cadastro"
-        aria-valuemin={1}
-        aria-valuemax={TOTAL_STEPS}
-        aria-valuenow={step}
-        aria-valuetext={`Passo ${step} de ${TOTAL_STEPS}: ${heading.tag}`}
-      >
-        <div className="flex items-center gap-2" aria-hidden="true">
-          {SIGNUP_STEPS.map((_, index) => (
-            <div key={index} className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-              <motion.div
-                className="h-full bg-primary"
-                initial={false}
-                animate={{ width: index + 1 <= step ? "100%" : "0%" }}
-                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-              />
-            </div>
-          ))}
-        </div>
-        <div className="mt-3 flex items-center justify-between text-[12.5px] text-muted-foreground" aria-hidden="true">
-          <span className="font-semibold text-foreground/80">{heading.tag}</span>
-          <span className="font-medium tabular-nums">Passo {step} de {TOTAL_STEPS}</span>
-        </div>
-      </div>
+      {/* O trilho do cadastro: passo feito vira um botão para voltar a ele; o atual fica aceso. */}
+      <nav className="auth-rail mt-6" aria-label="Etapas do cadastro">
+        <ol>
+          {SIGNUP_STEPS.map((s, index) => {
+            const n = index + 1;
+            const state = n < step ? "done" : n === step ? "current" : "todo";
+            return (
+              <li key={s.tag} data-state={state} aria-current={state === "current" ? "step" : undefined}>
+                {state === "done" ? (
+                  <button type="button" className="auth-rail-node rounded-full" disabled={working} aria-label={`Voltar para ${s.tag}`} title={s.tag}
+                    onClick={() => { setReturnToReview(false); setStep(n); }}>
+                    <Check aria-hidden="true" />
+                  </button>
+                ) : (
+                  <span className="auth-rail-node"><span aria-hidden="true">{n}</span><span className="sr-only">{`Passo ${n}: ${s.tag}`}</span></span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        <p className="auth-rail-now">
+          <span className="font-semibold text-foreground">{heading.tag}</span>
+          <span className="tabular-nums text-muted-foreground">Passo {step} de {TOTAL_STEPS}</span>
+        </p>
+      </nav>
 
       {/* Sem o painel ao lado (celular e tablet), a conta montada e o motivo do passo ficam nesta faixa. */}
       {step < TOTAL_STEPS && (
@@ -450,7 +449,7 @@ export function SignupFlow({ onStepChange, onPreviewChange, onSuccess, onLogin, 
                     </div>
                     <dl className="mt-2 grid gap-1 sm:pl-[2.6rem]">
                       {section.rows.map((row) => (
-                        <div key={row.label} className="grid grid-cols-[minmax(0,7.25rem)_minmax(0,1fr)] items-baseline gap-3">
+                        <div key={row.label} className="grid grid-cols-[minmax(0,6rem)_minmax(0,1fr)] items-baseline gap-3 sm:grid-cols-[minmax(0,7.25rem)_minmax(0,1fr)]">
                           <dt className="text-[13px] text-muted-foreground">{row.label}</dt>
                           <dd className="text-[13.5px] font-semibold text-foreground [overflow-wrap:anywhere]">{row.value || "—"}</dd>
                         </div>

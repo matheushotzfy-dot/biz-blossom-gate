@@ -76,22 +76,22 @@ function StepVignette({ index }: { index: number }) {
 /** Do cadastro ao primeiro saque: a numeração existe porque a ordem é real. */
 export function HowItWorks() {
   return (
-    <section id="como-funciona" className="lp-section">
+    <section id="como-funciona" className="lp-section lp-mist">
       <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
         <div className="lp-head">
-          <h2 className="lp-h2 max-w-[15ch] text-foreground"><Tight>Do cadastro ao primeiro saque.</Tight></h2>
+          <h2 className="lp-h2 max-w-[13ch] text-foreground"><Tight>Do cadastro ao primeiro saque.</Tight></h2>
           <p className="lp-lead">Quatro passos, nesta ordem. A conta abre em poucos minutos e, com a verificação de identidade aprovada, você monta o produto.</p>
         </div>
         <ol className="lp-steps">
           {STEPS.map((s, i) => (
             <li key={s.t} className="lp-step">
               <div className="lp-vig" aria-hidden="true"><StepVignette index={i} /></div>
-              <h3><span className="lp-step-n" aria-hidden>{i + 1}</span>{s.t}</h3>
+              <h3><span className="lp-step-n" aria-hidden>{i + 1}</span><span>{s.t}</span></h3>
               <p>{s.d}</p>
             </li>
           ))}
         </ol>
-        <p className="mt-10 text-[13.5px] text-muted-foreground">Nomes e valores das miniaturas são exemplos.</p>
+        <p className="lp-tour-note">Nomes e valores das miniaturas são exemplos.</p>
       </div>
     </section>
   );

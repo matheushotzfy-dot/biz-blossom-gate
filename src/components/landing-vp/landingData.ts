@@ -10,11 +10,11 @@ import checkoutComputador from "@/assets/landing/checkout-computador.webp";
 import areaDoAluno from "@/assets/landing/area-do-aluno.webp";
 
 export const NAV_LINKS = [
-  { href: "#como-funciona", label: "Como funciona" },
   { href: "#painel", label: "O painel" },
-  { href: "#premiacoes", label: "Premiações" },
-  { href: "#seguranca", label: "Segurança" },
+  { href: "#como-funciona", label: "Como funciona" },
   { href: "#devs", label: "Para devs" },
+  { href: "#seguranca", label: "Segurança" },
+  { href: "#premiacoes", label: "Premiações" },
   { href: "#duvidas", label: "Dúvidas" },
 ] as const;
 
@@ -99,7 +99,7 @@ export const TOUR: readonly TourTab[] = [
   {
     id: "webhooks",
     label: "Webhooks",
-    title: "O seu sistema fica sabendo na hora.",
+    title: "O seu sistema avisado a cada evento.",
     points: ["Assinatura em todo envio", "Cada entrega com a resposta do seu servidor", "Teste e reenvio pelo próprio painel"],
     image: painelWebhooks,
     alt: "Tela de webhooks com endpoints, histórico de entregas e eventos assinados",
@@ -149,13 +149,14 @@ export const FAQ = [
   },
 ] as const;
 
+/** Controles que o painel aplica hoje, com o lugar do painel onde o vendedor confere cada um. */
 export const SECURITY_POINTS = [
-  { t: "Identidade verificada", d: "Todo vendedor envia documentos antes de sacar. Sem aprovação, o dinheiro fica no saldo." },
-  { t: "Saque com a senha de novo", d: "Pedir saque, trocar chave Pix ou ligar o saque automático exigem a sua senha na hora." },
-  { t: "Extrato que não se apaga", d: "Venda, taxa, divisão e saque viram lançamentos no seu livro-razão, um por movimentação." },
-  { t: "Segredos guardados com cuidado", d: "Credenciais de integração ficam criptografadas, e o segredo de uma chave de API só aparece uma vez." },
-  { t: "Aparelhos sob controle", d: "Você vê o último acesso da conta e desconecta todos os outros aparelhos num clique." },
-  { t: "Documento travado", d: "O CPF ou CNPJ da conta fica criptografado e não muda depois do cadastro sem passar pela equipe." },
+  { t: "Identidade verificada", d: "Todo vendedor envia documentos antes de sacar. Sem aprovação, o dinheiro fica no saldo.", where: "Minha conta", tab: "aba Identidade" },
+  { t: "Saque com a senha de novo", d: "Pedir saque, trocar chave Pix ou ligar o saque automático exigem a sua senha na hora.", where: "Financeiro", tab: "Saldo e saques" },
+  { t: "Extrato que não se apaga", d: "Venda, taxa, divisão e saque viram lançamentos no seu livro-razão, um por movimentação.", where: "Início", tab: "no extrato" },
+  { t: "Segredos guardados com cuidado", d: "Credenciais de integração ficam criptografadas, e o segredo de uma chave de API só aparece uma vez.", where: "Integrações", tab: "apps e chaves" },
+  { t: "Aparelhos sob controle", d: "Você vê o último acesso da conta e desconecta todos os outros aparelhos num clique.", where: "Minha conta", tab: "aba Segurança" },
+  { t: "Documento travado", d: "O CPF ou CNPJ da conta fica criptografado e não muda depois do cadastro sem passar pela equipe.", where: "Minha conta", tab: "aba Perfil" },
 ] as const;
 
 export const SELL_FEATURES = [
@@ -167,4 +168,47 @@ export const SELL_FEATURES = [
   { t: "Apps conectados", d: "UTMify e outros apps recebem as vendas sem você mexer em código." },
   { t: "Relatórios que saem do painel", d: "Filtre as vendas por período, status e produto, e baixe em CSV ou Excel." },
   { t: "Busca em qualquer tela", d: "Ctrl+K encontra venda, produto e cliente sem sair de onde você está." },
+] as const;
+
+/**
+ * Ficha técnica: limites e regras do produto como estão hoje (os mesmos que o painel e o banco aplicam).
+ * Ao mudar um limite no produto, mude aqui também.
+ */
+export const SPEC_SHEET = [
+  {
+    title: "Pagamento",
+    rows: [
+      ["Formas de pagamento", "Pix, cartão de crédito e boleto"],
+      ["Parcelamento no cartão", "Em até 12x"],
+      ["Ofertas no checkout", "Até 5 order bumps por produto"],
+      ["Garantia mostrada no checkout", "7 dias"],
+      ["Custo da conta", "Sem mensalidade. Taxa por venda aprovada e por saque"],
+    ],
+  },
+  {
+    title: "Divisão da venda",
+    rows: [
+      ["Coprodutor", "De 1% a 99% do valor líquido"],
+      ["Afiliado", "Comissão de 1% a 90%"],
+      ["Onde a parte de cada um cai", "No saldo de cada conta, quando a venda é aprovada"],
+    ],
+  },
+  {
+    title: "Webhooks",
+    rows: [
+      ["Eventos", "8, de cobrança criada a saque recusado"],
+      ["Assinatura", "HMAC-SHA256, válida por 5 minutos"],
+      ["Tentativas por entrega", "Até 5, esperando 10 s, 30 s, 2 min e 10 min"],
+      ["Endereços por conta", "Até 10"],
+    ],
+  },
+  {
+    title: "Conta e saque",
+    rows: [
+      ["Quem pode abrir", "Pessoa física, com CPF, ou empresa, com CNPJ"],
+      ["Antes do primeiro saque", "Verificação de identidade aprovada"],
+      ["Saque", "Por Pix, confirmando a senha"],
+      ["Exportação das vendas", "CSV e Excel"],
+    ],
+  },
 ] as const;
