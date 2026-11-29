@@ -1,4 +1,4 @@
-import { Bell, Check, ChevronDown, Lock, User } from "lucide-react";
+import { Bell, Check, ChevronDown, IdCard, Lock, LockKeyhole, Phone, Store, User, type LucideIcon } from "lucide-react";
 import painelInicio from "@/assets/landing/painel-inicio.webp";
 import { cn } from "@/lib/utils";
 import { VenxpayLogo } from "@/components/VenxpayLogo";
@@ -6,12 +6,11 @@ import { AFTER_SIGNUP, SIGNUP_STEPS, STEP_REASONS, type AccountPreview } from "@
 import { Tight } from "@/components/landing-vp/Tight";
 
 /**
- * Painel ao lado do formulário (computador), na mesma linguagem do topo da landing (palco verde escuro e trilho de
- * paradas). Muda com a tela:
+ * Painel ao lado do formulário (computador), no mesmo verde do topo da landing. Muda com a tela:
  * - entrar: a tela real do painel (captura com dados de exemplo, avisado) com o aviso de venda que o painel mostra;
- * - cadastro: a conta como um registro que se monta com o que a pessoa digita (cada dado é uma parada do trilho:
- *   apagada, acesa quando preenchida, com brilho na do passo atual; documento mascarado, senha só como força) e,
- *   embaixo, por que pedimos o dado daquele passo;
+ * - cadastro: a conta que se monta com o que a pessoa digita (o anel em volta da foto enche a cada passo, o saldo
+ *   de conta nova, cada dado numa linha; documento mascarado, senha só como força), o caminho até a primeira venda
+ *   e, embaixo, por que pedimos o dado daquele passo;
  * - recuperação: os três passos e o que muda depois da troca.
  * Tudo aqui precisa ser verdade sobre o produto (sem prazo, número ou selo inventado): o saldo de uma conta nova é R$ 0,00.
  */
@@ -50,10 +49,10 @@ function greeting(now = new Date()): string {
 }
 
 /** Uma linha da prévia: o valor quando já foi preenchido, um traço cinza quando ainda não. */
-function Row({ label, value, active, locked }: { label: string; value: string; active: boolean; locked?: boolean }) {
+function Row({ icon: Icon, label, value, active, locked }: { icon: LucideIcon; label: string; value: string; active: boolean; locked?: boolean }) {
   return (
     <div className="vp-acct-row" data-active={active ? "" : undefined} data-filled={value ? "" : undefined}>
-      <dt>{label}</dt>
+      <dt><Icon aria-hidden="true" />{label}</dt>
       <dd>
         {value ? (
           <>
@@ -78,15 +77,18 @@ function AccountRows({ preview: p, step }: { preview: AccountPreview; step: numb
   const password = p.passwordLevel > 0 ? `•••••••• ${p.passwordLabel.toLowerCase()}` : "";
   return (
     <dl className="vp-acct-rows">
-      <Row label="Nome completo" value={p.fullName} active={step === 1} />
-      <Row label="WhatsApp" value={p.phone} active={step === 2} />
-      <Row label={p.documentLabel} value={p.documentMasked} active={step === 3} locked />
-      {p.documentLabel === "CNPJ" && <Row label="Razão social" value={p.companyName} active={step === 3} />}
-      <Row label="Você vende" value={p.segmentLabel} active={step === 4} />
-      <Row label="Senha" value={password} active={step === 5} locked />
+      <Row icon={User} label="Nome completo" value={p.fullName} active={step === 1} />
+      <Row icon={Phone} label="WhatsApp" value={p.phone} active={step === 2} />
+      <Row icon={IdCard} label={p.documentLabel} value={p.documentMasked} active={step === 3} locked />
+      {p.documentLabel === "CNPJ" && <Row icon={Store} label="Razão social" value={p.companyName} active={step === 3} />}
+      <Row icon={Store} label="Você vende" value={p.segmentLabel} active={step === 4} />
+      <Row icon={LockKeyhole} label="Senha" value={password} active={step === 5} locked />
     </dl>
   );
 }
+
+/** Comprimento do anel de progresso (raio 26). */
+const RING = 2 * Math.PI * 26;
 
 const helloOf = (p: AccountPreview) => (p.greetingName ? `${greeting()}, ${p.greetingName}` : "Sua conta");
 
@@ -94,10 +96,15 @@ const helloOf = (p: AccountPreview) => (p.greetingName ? `${greeting()}, ${p.gre
 export function AccountCard({ preview, step }: { preview: AccountPreview; step: number }) {
   const p = preview;
   const chip = p.created ? "Conta criada" : p.ready && step === 6 ? "Pronta para criar" : p.typeLabel;
+  // Passos já concluídos (o atual ainda não conta); com a conta criada, o anel fecha.
+  const done = p.created ? 1 : Math.min(Math.max(step - 1, 0), SIGNUP_STEPS.length) / SIGNUP_STEPS.length;
   return (
     <div className="vp-acct" aria-hidden="true" data-testid="account-preview">
       <div className="vp-acct-head">
-        <span className="vp-acct-avatar">{p.initials || <User />}</span>
+        <span className="vp-acct-ring">
+          <svg viewBox="0 0 56 56"><circle cx="28" cy="28" r="26" /><circle cx="28" cy="28" r="26" strokeDasharray={RING} strokeDashoffset={RING * (1 - done)} /></svg>
+          <span className="vp-acct-avatar">{p.initials || <User />}</span>
+        </span>
         <div className="min-w-0 flex-1">
           <p className="vp-acct-hello">{helloOf(p)}</p>
           {p.email ? <p className="vp-acct-sub">{p.email}</p> : <span className="vp-acct-bar mt-1.5" style={{ width: "58%" }} />}
@@ -105,15 +112,13 @@ export function AccountCard({ preview, step }: { preview: AccountPreview; step: 
         <span className="vp-acct-chip" data-tone={p.created || (p.ready && step === 6) ? "ok" : undefined}>{chip}</span>
       </div>
 
-      <AccountRows preview={p} step={step} />
-
       <div className="vp-acct-balance">
-        <div>
-          <p className="vp-acct-bal-label">Saldo disponível</p>
-          <p className="vp-acct-bal-hint">Sua primeira venda aparece aqui.</p>
-        </div>
+        <div className="vp-acct-bal-top"><p className="vp-acct-bal-label">Saldo disponível</p><span className="vp-acct-bal-tag">Conta nova</span></div>
         <p className="vp-acct-money">R$ <b>0</b>,00</p>
+        <p className="vp-acct-bal-hint">Sua primeira venda aparece aqui.</p>
       </div>
+
+      <AccountRows preview={p} step={step} />
     </div>
   );
 }

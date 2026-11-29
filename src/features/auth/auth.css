@@ -12,21 +12,16 @@
 /* Uma fonte só na tela inteira: a da marca (uma camada antiga punha Manrope no corpo e a da marca só nos títulos). */
 .auth-shell { font-family: "Plus Jakarta Sans", system-ui, sans-serif; }
 
-/* Celular e tablet (sem o painel ao lado): a marca fica numa faixa do mesmo palco escuro da landing. */
+/* Celular e tablet (sem o painel ao lado): a marca fica numa faixa do mesmo verde do painel ao lado e da landing. */
 @media (max-width: 1023.98px) {
   .auth-shell .auth-brand {
-    position: relative; isolation: isolate; display: flex; width: auto; margin: -1.5rem -1.25rem 0; padding: 1.05rem 1.25rem; opacity: 1; overflow: hidden;
-    background: radial-gradient(70% 160% at 100% 0%, hsl(156 100% 26% / .55), transparent 72%), hsl(164 64% 7%);
+    position: relative; display: flex; width: auto; margin: -1.5rem -1.25rem 0; padding: 1.05rem 1.25rem; opacity: 1; overflow: hidden;
+    background: radial-gradient(70% 180% at 100% 0%, hsl(156 100% 27% / .9), transparent 72%), hsl(158 100% 19%);
     --primary: 0 0% 100%; --primary-foreground: 158 100% 19%;
-  }
-  .auth-shell .auth-brand::after {
-    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-    background-image: radial-gradient(hsl(150 55% 82% / .16) 1px, transparent 1.5px); background-size: 22px 22px; background-position: 11px 11px;
-    -webkit-mask-image: linear-gradient(90deg, transparent 20%, #000); mask-image: linear-gradient(90deg, transparent 20%, #000);
   }
   .auth-shell .auth-brand > span:last-child { color: #fff; }
   .auth-shell .auth-brand > span:last-child > span { color: hsl(150 84% 64%); }
-  .auth-shell .auth-brand:focus-visible { outline: 2px solid hsl(150 84% 64%); outline-offset: -4px; }
+  .auth-shell .auth-brand:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
 }
 @media (min-width: 640px) and (max-width: 1023.98px) { .auth-shell .auth-brand { margin-inline: -2.5rem; padding-inline: 2.5rem; } }
 
@@ -41,35 +36,51 @@
 .auth-shell .auth-form-panel select { border-radius: 12px !important; height: 3rem; }
 
 /* ── Painel ao lado (computador) ──
-   Mesma linguagem do topo da landing: palco verde bem escuro, malha de pontos, linhas finas e o "trilho" de paradas.
-   A regra antiga "Superfícies planas" do index.css zera box-shadow com !important (0,3,0), por isso as sombras
-   daqui usam seletores com quatro classes; contornos são `border` de verdade. */
+   Mesmo verde do topo da landing. A regra antiga "Superfícies planas" do index.css zera box-shadow com !important
+   (0,3,0), por isso as sombras daqui usam seletores com quatro classes. */
 .auth-shell .vp-auth-aside {
-  --au-pine: 164 64% 7%; --au-pine-2: 163 50% 10%; --au-mint: 150 84% 64%; --au-hair: 150 55% 82%; --au-dim: 156 18% 72%;
   background:
-    radial-gradient(52% 44% at 92% 4%, hsl(156 100% 26% / .5), transparent 72%),
-    radial-gradient(46% 40% at 0% 100%, hsl(158 100% 20% / .4), transparent 72%),
-    hsl(var(--au-pine));
+    radial-gradient(60% 50% at 90% 12%, hsl(156 100% 27% / .9), transparent 70%),
+    radial-gradient(50% 45% at 0% 100%, hsl(156 100% 24% / .55), transparent 70%),
+    hsl(158 100% 19%);
   color: #fff;
 }
-.auth-shell .vp-auth-aside::after {
-  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background-image: radial-gradient(hsl(var(--au-hair) / .15) 1px, transparent 1.5px); background-size: 28px 28px; background-position: 14px 14px;
-  -webkit-mask-image: linear-gradient(200deg, #000 0%, transparent 78%); mask-image: linear-gradient(200deg, #000 0%, transparent 78%);
-}
-.vp-auth-aside .vp-auth-title { font-size: clamp(1.9rem, 2.6vw, 2.5rem); font-weight: 700; line-height: 1.06; letter-spacing: -.045em; text-wrap: balance; }
-.vp-auth-aside .vp-auth-text { font-size: 15.5px; line-height: 1.62; color: hsl(var(--au-dim)); }
+.vp-auth-aside .vp-auth-title { font-size: clamp(1.9rem, 2.6vw, 2.55rem); font-weight: 800; line-height: 1.06; letter-spacing: -.042em; text-wrap: balance; }
+.vp-auth-aside .vp-auth-text { font-size: 15.5px; line-height: 1.62; color: hsl(0 0% 100% / .84); }
 .vp-auth-aside .lp-p { margin-left: -.07em; }
 .vp-auth-swap { animation: vp-auth-in .35s ease-out both; }
 @keyframes vp-auth-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .vp-auth-aside .vp-auth-logo-tile { --primary: 158 100% 22%; }
 
-/* Prévia da conta: as linhas (compartilhadas com a faixa do celular) */
+/* Prévia da conta */
+.vp-acct { position: relative; border-radius: 26px; background: #fff; color: hsl(222 47% 11%); padding: 1.25rem; }
+.auth-shell .vp-auth-aside .vp-acct.vp-acct { box-shadow: 0 0 0 1px hsl(160 60% 6% / .12), 0 50px 90px -40px hsl(160 90% 4% / .8) !important; }
+.vp-acct-head { display: flex; align-items: center; gap: .85rem; padding: .15rem .2rem 1.1rem; }
 .vp-acct-avatar { display: grid; place-items: center; flex: none; width: 2.9rem; height: 2.9rem; border-radius: 50%; background: hsl(153 57% 92%); color: hsl(157 100% 24%); font-size: 1rem; font-weight: 800; letter-spacing: -.02em; }
 .vp-acct-avatar svg { width: 1.25rem; height: 1.25rem; }
+/* Anel em volta da foto: quanto do cadastro já foi feito. */
+.vp-acct-ring { position: relative; flex: none; display: grid; place-items: center; width: 3.5rem; height: 3.5rem; }
+.vp-acct-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.vp-acct-ring circle { fill: none; stroke-width: 3; stroke: hsl(150 12% 91%); }
+.vp-acct-ring circle + circle { stroke: hsl(157 100% 30%); stroke-linecap: round; transition: stroke-dashoffset .5s cubic-bezier(.2, .8, .2, 1); }
+.vp-acct-hello { font-size: 1.12rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-acct-sub { margin-top: .15rem; font-size: .86rem; color: hsl(218 13% 42%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-acct-chip { flex: none; padding: .3rem .7rem; border-radius: 999px; background: hsl(150 12% 94%); color: hsl(218 13% 32%); font-size: .76rem; font-weight: 700; white-space: nowrap; }
+.vp-acct-chip[data-tone="ok"] { background: hsl(153 57% 92%); color: hsl(157 100% 24%); }
+.vp-acct-balance { position: relative; overflow: hidden; border-radius: 20px; padding: 1.05rem 1.2rem 1.1rem; color: #fff;
+  background: radial-gradient(80% 120% at 100% 0%, hsl(156 100% 36%), transparent 70%), hsl(157 100% 27%); }
+.vp-acct-balance::after { content: ""; position: absolute; right: -1.6rem; bottom: -3.4rem; width: 9.5rem; height: 9.5rem; border-radius: 50%; border: 1.6rem solid hsl(0 0% 100% / .07); pointer-events: none; }
+.vp-acct-bal-top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.vp-acct-bal-label { font-size: .84rem; font-weight: 600; color: hsl(0 0% 100% / .9); }
+.vp-acct-bal-tag { padding: .2rem .6rem; border-radius: 999px; background: hsl(0 0% 100% / .16); font-size: .72rem; font-weight: 700; }
+.vp-acct-bal-hint { font-size: .8rem; color: hsl(0 0% 100% / .82); }
+.vp-acct-money { margin: .25rem 0 .2rem; font-size: 1.15rem; font-weight: 700; letter-spacing: -.02em; }
+.vp-acct-money b { font-size: 2.15rem; font-weight: 800; letter-spacing: -.05em; }
 .vp-acct-rows { margin: .9rem 0 0; display: grid; gap: .2rem; }
-.vp-acct-row { position: relative; display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); align-items: center; gap: 1rem; min-height: 2.65rem; padding: .35rem .75rem; border-radius: 12px; transition: background .2s ease; }
-.vp-acct-row dt { font-size: .84rem; font-weight: 600; color: hsl(218 13% 42%); }
+.vp-acct-row { position: relative; display: grid; grid-template-columns: 9.6rem minmax(0, 1fr); align-items: center; gap: 1rem; min-height: 2.65rem; padding: .35rem .75rem; border-radius: 12px; transition: background .2s ease; }
+.vp-acct-row dt { display: flex; align-items: center; gap: .6rem; font-size: .84rem; font-weight: 600; color: hsl(218 13% 42%); }
+.vp-acct-row dt svg { flex: none; width: 1rem; height: 1rem; color: hsl(218 13% 62%); transition: color .2s ease; }
+.vp-acct-row[data-filled] dt svg, .vp-acct-row[data-active] dt svg { color: hsl(157 100% 28%); }
 .vp-acct-row dd { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-width: 0; }
 .vp-acct-value { font-size: .92rem; font-weight: 700; color: hsl(222 47% 11%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: vp-auth-in .25s ease-out both; }
 .vp-acct-mark { flex: none; width: 1rem; height: 1rem; color: hsl(157 100% 30%); }
@@ -77,97 +88,67 @@
 .vp-acct-row[data-active] { background: hsl(153 57% 95%); }
 .vp-acct-row[data-active]::before { content: ""; position: absolute; left: 0; top: .55rem; bottom: .55rem; width: 3px; border-radius: 3px; background: hsl(157 100% 30%); }
 .vp-acct-row[data-active] .vp-acct-bar { background: hsl(153 40% 86%); }
-
-/* No painel ao lado a conta é um registro do sistema: painel escuro, e cada dado é uma parada do trilho
-   (apagada enquanto falta, acesa quando preenchida, com brilho na que está sendo preenchida agora). */
-.vp-auth-aside .vp-acct { position: relative; border-radius: 22px; padding: 1.35rem 1.5rem 1.4rem; background: hsl(var(--au-pine-2) / .9); border: 1px solid hsl(var(--au-hair) / .14); color: #fff; }
-.auth-shell .vp-auth-aside .vp-acct.vp-acct { box-shadow: 0 60px 110px -60px hsl(160 100% 2% / .95), inset 0 1px 0 hsl(var(--au-hair) / .08) !important; }
-.vp-auth-aside .vp-acct::before, .vp-auth-aside .vp-acct::after { content: ""; position: absolute; width: 14px; height: 14px; pointer-events: none; border: solid hsl(var(--au-mint) / .55); }
-.vp-auth-aside .vp-acct::before { left: -1px; top: -1px; border-width: 2px 0 0 2px; border-top-left-radius: 22px; }
-.vp-auth-aside .vp-acct::after { right: -1px; bottom: -1px; border-width: 0 2px 2px 0; border-bottom-right-radius: 22px; }
-.vp-acct-head { display: flex; align-items: center; gap: .9rem; padding-bottom: 1.15rem; border-bottom: 1px solid hsl(var(--au-hair) / .12); }
-.vp-auth-aside .vp-acct-avatar { background: hsl(var(--au-mint) / .14); color: hsl(var(--au-mint)); border: 1px solid hsl(var(--au-mint) / .3); }
-.vp-acct-hello { font-size: 1.14rem; font-weight: 700; letter-spacing: -.03em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fff; }
-.vp-acct-sub { margin-top: .15rem; font-size: .86rem; color: hsl(var(--au-dim)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vp-acct-chip { flex: none; padding: .32rem .75rem; border-radius: 999px; border: 1px solid hsl(var(--au-hair) / .2); color: hsl(var(--au-dim)); font-size: .76rem; font-weight: 600; white-space: nowrap; }
-.vp-acct-chip[data-tone="ok"] { border-color: hsl(var(--au-mint) / .5); background: hsl(var(--au-mint) / .12); color: hsl(var(--au-mint)); }
-.vp-auth-aside .vp-acct-head .vp-acct-bar { background: hsl(var(--au-hair) / .14); }
-.vp-auth-aside .vp-acct-rows { position: relative; margin: .9rem 0 0; gap: 0; }
-.vp-auth-aside .vp-acct-rows::before { content: ""; position: absolute; left: 7px; top: 1.45rem; bottom: 1.45rem; width: 2px; border-radius: 2px; background: hsl(var(--au-hair) / .16); }
-.vp-auth-aside .vp-acct-row { grid-template-columns: 8.25rem minmax(0, 1fr); min-height: 2.9rem; padding: .3rem 0 .3rem 2rem; border-radius: 0; background: transparent; }
-.vp-auth-aside .vp-acct-row::before { content: ""; position: absolute; left: 0; top: 50%; bottom: auto; width: 16px; height: 16px; margin-top: -8px; border-radius: 50%; box-sizing: border-box; background: hsl(var(--au-pine-2)); border: 2px solid hsl(var(--au-hair) / .32); transition: background .25s ease, border-color .25s ease, filter .25s ease; }
-.vp-auth-aside .vp-acct-row[data-filled]::before { background: hsl(var(--au-mint)); border-color: hsl(var(--au-mint)); }
-.vp-auth-aside .vp-acct-row[data-active]::before { top: 50%; bottom: auto; width: 16px; border-radius: 50%; background: hsl(var(--au-pine-2)); border-color: hsl(var(--au-mint)); filter: drop-shadow(0 0 7px hsl(var(--au-mint) / .85)); }
-.vp-auth-aside .vp-acct-row[data-active][data-filled]::before { background: hsl(var(--au-mint)); }
-.vp-auth-aside .vp-acct-row dt { color: hsl(var(--au-dim)); font-weight: 500; }
-.vp-auth-aside .vp-acct-row[data-active] dt { color: hsl(var(--au-mint)); font-weight: 600; }
-.vp-auth-aside .vp-acct-value { color: #fff; font-weight: 600; }
-.vp-auth-aside .vp-acct-mark { color: hsl(var(--au-mint)); }
-.vp-auth-aside .vp-acct-bar { width: 58%; height: 2px; border-radius: 0; background: repeating-linear-gradient(90deg, hsl(var(--au-hair) / .28) 0 6px, transparent 6px 11px); }
-.vp-auth-aside .vp-acct-row[data-active] .vp-acct-bar { background: repeating-linear-gradient(90deg, hsl(var(--au-mint) / .7) 0 6px, transparent 6px 11px); animation: vp-acct-dash 1.1s linear infinite; }
-@keyframes vp-acct-dash { to { background-position: 11px 0; } }
-/* O saldo de uma conta nova, como leitura no pé do registro. */
-.vp-acct-balance { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding-top: 1.1rem; border-top: 1px solid hsl(var(--au-hair) / .12); }
-.vp-acct-bal-label { font-size: .84rem; font-weight: 600; color: #fff; }
-.vp-acct-bal-hint { margin-top: .15rem; font-size: .8rem; color: hsl(var(--au-dim)); }
-.vp-acct-money { flex: none; font-size: 1rem; font-weight: 600; letter-spacing: -.02em; color: hsl(var(--au-mint)); font-variant-numeric: tabular-nums; }
-.vp-acct-money b { font-size: 1.75rem; font-weight: 700; letter-spacing: -.045em; }
-.vp-auth-reason { display: flex; align-items: flex-start; gap: .9rem; font-size: 14.5px; line-height: 1.6; color: hsl(var(--au-dim)); }
+.vp-auth-reason { display: flex; align-items: flex-start; gap: .9rem; font-size: 14.5px; line-height: 1.6; color: hsl(0 0% 100% / .84); }
 .vp-auth-reason b { color: #fff; font-weight: 700; }
-.vp-auth-reason-n { flex: none; display: grid; place-items: center; min-width: 2.7rem; height: 1.7rem; padding: 0 .55rem; border-radius: 999px; border: 1px solid hsl(var(--au-mint) / .45); color: hsl(var(--au-mint)); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
-
-/* O caminho até a primeira venda: quatro paradas; o trecho do cadastro enche conforme os passos andam. */
-.vp-auth-path { display: flex; margin: 0; padding: 0 .1rem; list-style: none; }
-.vp-auth-path li { position: relative; flex: 1; padding-top: 1.35rem; font-size: 12.5px; font-weight: 500; color: hsl(var(--au-dim)); }
-.vp-auth-path li:last-child { flex: none; width: 12px; }
-.vp-auth-path li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; background: hsl(var(--au-pine)); border: 2px solid hsl(var(--au-hair) / .32); }
-.vp-auth-path li[data-on]::before { background: hsl(var(--au-mint)); border-color: hsl(var(--au-mint)); }
-.vp-auth-path li[data-on] { color: #fff; font-weight: 600; }
-.vp-auth-path li:not(:last-child)::after { content: ""; position: absolute; left: 12px; right: 0; top: 5px; height: 2px; background: hsl(var(--au-hair) / .16); }
-.vp-auth-path li:first-child::after { background: linear-gradient(90deg, hsl(var(--au-mint)) calc(var(--au-p, 0) * 100%), hsl(var(--au-hair) / .16) calc(var(--au-p, 0) * 100%)); transition: background .4s ease; }
-.vp-auth-path li:last-child span { position: absolute; right: 0; white-space: nowrap; }
-@media (max-height: 860px) { .vp-auth-path { display: none; } }
+.vp-auth-reason-n { flex: none; display: grid; place-items: center; min-width: 2.6rem; height: 1.7rem; padding: 0 .5rem; border-radius: 999px; background: hsl(0 0% 100% / .14); color: #fff; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
 
 /* Entrar: a tela do painel saindo pela direita, com o aviso de venda. */
 .vp-auth-stage { position: relative; display: flex; flex-direction: column; margin: auto -3.5rem -3rem 0; padding-top: 3rem; }
-.vp-auth-window { position: relative; overflow: hidden; width: 118%; border-radius: 16px 0 0 0; background: #fff; border: 1px solid hsl(var(--au-hair) / .22); border-right: 0; border-bottom: 0; }
-.auth-shell .vp-auth-aside .vp-auth-window.vp-auth-window { box-shadow: 0 50px 90px -40px hsl(160 100% 2% / .9) !important; }
+.vp-auth-window { position: relative; overflow: hidden; width: 118%; border-radius: 16px 0 0 0; background: #fff; }
+.auth-shell .vp-auth-aside .vp-auth-window.vp-auth-window { box-shadow: 0 0 0 1px hsl(160 60% 6% / .18), 0 50px 90px -40px hsl(160 90% 4% / .8) !important; }
 .vp-auth-window-bar { display: flex; align-items: center; gap: .42rem; height: 2.2rem; padding: 0 .9rem; background: hsl(210 20% 97%); }
 .vp-auth-window-bar i { width: .58rem; height: .58rem; border-radius: 50%; background: hsl(220 13% 82%); }
 .vp-auth-window-bar span { margin-left: .6rem; display: inline-flex; align-items: center; gap: .35rem; height: 1.4rem; padding: 0 .75rem; border-radius: 999px; background: #fff; color: hsl(218 13% 42%); font-size: .7rem; font-weight: 600; }
 .vp-auth-window-bar span svg { width: .68rem; height: .68rem; }
 .vp-auth-window img { display: block; width: 100%; height: auto; }
 .vp-auth-note { position: absolute; z-index: 2; left: -1.25rem; top: 6.5rem; display: flex; align-items: flex-start; gap: .7rem; width: 19.5rem; padding: .85rem .95rem; border-radius: 18px; background: #fff; color: hsl(222 47% 11%); animation: vp-auth-in .5s ease-out .5s both; }
-.auth-shell .vp-auth-aside .vp-auth-note.vp-auth-note { box-shadow: 0 0 0 1px hsl(222 47% 11% / .06), 0 26px 50px -22px hsl(160 100% 2% / .8) !important; }
-.vp-auth-note-icon { display: grid; place-items: center; flex: none; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: hsl(153 57% 92%); color: hsl(157 100% 28%); }
+.auth-shell .vp-auth-aside .vp-auth-note.vp-auth-note { box-shadow: 0 0 0 1px hsl(222 47% 11% / .06), 0 26px 50px -22px hsl(160 80% 4% / .65) !important; }
+.vp-auth-note-icon { display: grid; place-items: center; flex: none; width: 2.2rem; height: 2.2rem; border-radius: 12px; background: hsl(153 57% 92%); color: hsl(157 100% 28%); }
 .vp-auth-note-icon svg { width: 1.05rem; height: 1.05rem; }
 .vp-auth-note b { display: block; font-size: .9rem; font-weight: 800; }
 .vp-auth-note small { display: block; margin-top: .12rem; font-size: .82rem; color: hsl(218 13% 40%); }
-.vp-auth-stage figcaption { order: -1; margin: 0 0 1rem; font-size: 12.5px; color: hsl(var(--au-dim)); }
+.vp-auth-stage figcaption { order: -1; margin: 0 0 1rem; font-size: 12.5px; color: hsl(0 0% 100% / .74); }
 
-/* Recuperação: três paradas no mesmo trilho. */
-.vp-auth-steps { margin: 2.25rem 0 0; padding: 0; list-style: none; display: grid; gap: 1.5rem; }
+/* Recuperação */
+.vp-auth-steps { margin: 2.25rem 0 0; padding: 0; list-style: none; display: grid; gap: 1.4rem; }
 .vp-auth-steps li { position: relative; display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: 1rem; }
-.vp-auth-steps li:not(:last-child)::before { content: ""; position: absolute; left: calc(1.2rem - 1px); top: 2.7rem; bottom: -1.2rem; width: 2px; border-radius: 2px; background: hsl(var(--au-mint) / .35); }
-.vp-auth-dot { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 999px; font-size: 14px; font-weight: 700; border: 1px solid hsl(var(--au-mint) / .5); background: hsl(var(--au-mint) / .1); color: hsl(var(--au-mint)); font-variant-numeric: tabular-nums; }
-.vp-auth-callout { margin-top: 2.25rem; padding: 1rem 1.25rem; border-radius: 16px; border: 1px solid hsl(var(--au-hair) / .14); background: hsl(var(--au-pine-2) / .8); }
+.vp-auth-steps li:not(:last-child)::before { content: ""; position: absolute; left: calc(1.2rem - 1px); top: 2.7rem; bottom: -1.1rem; width: 2px; border-radius: 2px; background: hsl(0 0% 100% / .22); }
+.vp-auth-dot { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 999px; font-size: 14px; font-weight: 800; background: #fff; color: hsl(158 100% 22%); }
 
 /* Telas baixas (notebook de 768 px de altura): a prévia aperta para o motivo do passo continuar à vista. */
-@media (max-height: 860px) {
+@media (max-height: 960px) {
   .vp-auth-aside[data-mode="signup"] .vp-auth-title + .vp-auth-text { display: none; }
+  .vp-auth-aside[data-mode="signup"] > div { gap: 1.4rem; padding-top: 1.5rem; padding-bottom: 1.25rem; }
+  .vp-acct-row { min-height: 2.45rem; }
+}
+@media (max-height: 860px) {
   .vp-auth-aside[data-mode="signup"] > div { gap: 1.25rem; padding-top: 1.25rem; padding-bottom: 1rem; }
-  .vp-auth-aside .vp-acct { padding: 1.05rem 1.25rem 1.1rem; }
-  .vp-acct-head { padding-bottom: .85rem; }
-  .vp-auth-aside .vp-acct-row { min-height: 2.45rem; }
-  .vp-acct-balance { margin-top: .6rem; padding-top: .8rem; }
-  .vp-acct-money b { font-size: 1.45rem; }
+  .vp-acct { padding: 1rem; }
+  .vp-acct-head { padding-bottom: .8rem; }
+  .vp-acct-balance { padding: .8rem 1rem .85rem; }
+  .vp-acct-money b { font-size: 1.75rem; }
+  .vp-acct-row { min-height: 2.25rem; padding-top: .2rem; padding-bottom: .2rem; }
   .vp-auth-aside .auth-next[data-tone="green"] { gap: .5rem; font-size: 13.5px; }
 }
 /* Último passo: o painel troca o motivo pelo "depois de criar"; para caber (conta PJ tem uma linha a mais), saem o
    subtítulo e o saldo de exemplo, e a conta fica só com os dados conferidos. */
 .vp-auth-aside [data-final] .vp-auth-title + .vp-auth-text,
 .vp-auth-aside [data-final] .vp-acct-balance { display: none; }
-@media (prefers-reduced-motion: reduce) { .vp-auth-swap, .vp-acct-value, .vp-auth-note, .vp-auth-aside .vp-acct-row[data-active] .vp-acct-bar { animation: none; } .vp-acct-row, .vp-auth-aside .vp-acct-row::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .vp-auth-swap, .vp-acct-value, .vp-auth-note { animation: none; } .vp-acct-row { transition: none; } }
+
+/* O caminho até a primeira venda: quatro paradas; o trecho do cadastro enche conforme os passos andam. */
+.vp-auth-path { display: flex; margin: 0; padding: 0 .1rem; list-style: none; }
+.vp-auth-path li { position: relative; flex: 1; padding-top: 1.45rem; font-size: 12.5px; font-weight: 600; color: hsl(0 0% 100% / .72); }
+.vp-auth-path li:last-child { flex: none; width: 14px; }
+.vp-auth-path li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; background: hsl(158 100% 19%); border: 2px solid hsl(0 0% 100% / .45); }
+.vp-auth-path li[data-on]::before { background: #fff; border-color: #fff; }
+.vp-auth-path li[data-on] { color: #fff; font-weight: 700; }
+.vp-auth-path li:not(:last-child)::after { content: ""; position: absolute; left: 14px; right: 0; top: 6px; height: 2px; background: hsl(0 0% 100% / .24); }
+.vp-auth-path li:first-child::after { background: linear-gradient(90deg, #fff calc(var(--au-p, 0) * 100%), hsl(0 0% 100% / .24) calc(var(--au-p, 0) * 100%)); transition: background .4s ease; }
+.vp-auth-path li:last-child span { position: absolute; right: 0; white-space: nowrap; }
+@media (max-height: 860px) { .vp-auth-path { display: none; } }
+.vp-auth-callout { margin-top: 2.25rem; padding: 1rem 1.25rem; border-radius: 16px; background: hsl(0 0% 100% / .1); }
+@media (prefers-reduced-motion: reduce) { .vp-acct-ring circle + circle, .vp-auth-path li:first-child::after, .vp-acct-row dt svg { transition: none; } }
 
 /* Trilho do cadastro (formulário): seis paradas ligadas por uma linha. Feita = verde com o "confere" (é um botão
    para voltar a ela), atual = contorno verde com brilho, a fazer = cinza. */
@@ -234,3 +215,13 @@
 .auth-next[data-tone="green"] { gap: .8rem; font-size: 14.5px; color: hsl(156 18% 72%); }
 .auth-next[data-tone="green"] b { color: #fff; }
 .auth-next[data-tone="green"] .auth-next-n { width: 1.6rem; height: 1.6rem; background: hsl(150 84% 64% / .1); border: 1px solid hsl(150 84% 64% / .5); color: hsl(150 84% 64%); font-size: 12px; font-weight: 700; }
+
+/* Notebook baixo (720 px de altura): título menor e linhas mais juntas, para o motivo do passo caber inteiro. */
+@media (max-height: 760px) {
+  .auth-shell .vp-auth-aside[data-mode="signup"] { padding-top: 1.4rem; padding-bottom: 1.1rem; }
+  .vp-auth-aside[data-mode="signup"] .vp-auth-title { font-size: 1.6rem; }
+  .vp-auth-aside[data-mode="signup"] > div { gap: 1rem; padding-top: .9rem; padding-bottom: 0; }
+  .vp-acct-row { min-height: 2.1rem; }
+  .vp-acct-head { padding-bottom: .65rem; }
+  .vp-auth-reason { font-size: 13.5px; line-height: 1.5; }
+}

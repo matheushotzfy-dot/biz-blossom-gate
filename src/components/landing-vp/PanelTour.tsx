@@ -28,7 +28,7 @@ export function PanelTour() {
   };
 
   return (
-    <section id="painel" className="lp-section">
+    <section id="painel" className="lp-section lp-mist">
       <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
         <div className="lp-head">
           <h2 className="lp-h2 max-w-[14ch] text-foreground"><Tight>O painel por dentro.</Tight></h2>
@@ -70,7 +70,7 @@ export function PanelTour() {
                 hidden={active !== i}
                 className="lp-tour-panel"
               >
-                <PanelWindow eager={i === 0} src={t.image} alt={t.alt} label={t.id === "checkout" ? "Checkout do seu produto" : t.id === "membros" ? "Área do aluno" : "Painel do vendedor"} />
+                <PanelWindow src={t.image} alt={t.alt} label={t.id === "checkout" ? "Checkout do seu produto" : t.id === "membros" ? "Área do aluno" : "Painel do vendedor"} />
                 <h3>{t.title}</h3>
                 <ul className="lp-points">
                   {t.points.map((p) => (

@@ -10,11 +10,11 @@ import checkoutComputador from "@/assets/landing/checkout-computador.webp";
 import areaDoAluno from "@/assets/landing/area-do-aluno.webp";
 
 export const NAV_LINKS = [
-  { href: "#painel", label: "O painel" },
   { href: "#como-funciona", label: "Como funciona" },
-  { href: "#devs", label: "Para devs" },
-  { href: "#seguranca", label: "Segurança" },
+  { href: "#painel", label: "O painel" },
   { href: "#premiacoes", label: "Premiações" },
+  { href: "#seguranca", label: "Segurança" },
+  { href: "#devs", label: "Para devs" },
   { href: "#duvidas", label: "Dúvidas" },
 ] as const;
 

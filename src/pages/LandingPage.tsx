@@ -1,6 +1,5 @@
 /**
- * LandingPage — página pública da Vemprapay. Palco verde escuro no topo, nos devs e no fecho; papel branco no resto.
- * A peça principal é a rota de uma venda (`RouteBoard`): mostra o sistema trabalhando, com um exemplo avisado.
+ * LandingPage — página pública da Vemprapay (identidade fintech clara).
  * Apresentacional: sem consultas ao banco. As telas são capturas reais do painel com dados de exemplo, e a página avisa.
  * Credibilidade vem de prova: telas reais, links que o visitante confere (status, documentação, termos) e a empresa.
  * Só afirma o que o produto faz hoje: nada de taxa de aprovação, prazo de saque ou número que o painel não prove.
@@ -13,9 +12,9 @@ import { SiteNav } from "@/components/landing-vp/SiteNav";
 import { HeroSection } from "@/components/landing-vp/HeroSection";
 import { HowItWorks } from "@/components/landing-vp/ProofAndSteps";
 import { PanelTour } from "@/components/landing-vp/PanelTour";
-import { FeaturesSection, SpecSection } from "@/components/landing-vp/Features";
+import { FeaturesSection } from "@/components/landing-vp/Features";
 import { AwardsShelf } from "@/components/landing-vp/AwardsShelf";
-import { DevSection, SecuritySection } from "@/components/landing-vp/DevAndSecurity";
+import { DevSection, SecuritySection, SpecSection } from "@/components/landing-vp/DevAndSecurity";
 import { Closing, CompanySection, FAQ, FaqSection, SiteFooter } from "@/components/landing-vp/FaqAndFooter";
 
 const FAQ_JSONLD = {
@@ -47,13 +46,13 @@ export default function LandingPage() {
       <SiteNav onLogin={goLogin} onSignup={goSignup} />
       <main id="conteudo" tabIndex={-1} className="outline-none">
         <HeroSection onSignup={goSignup} />
-        <PanelTour />
         <HowItWorks />
+        <PanelTour />
         <FeaturesSection />
-        <SpecSection />
-        <DevSection />
-        <SecuritySection />
         <AwardsShelf />
+        <SecuritySection />
+        <DevSection />
+        <SpecSection />
         <FaqSection />
         <CompanySection />
         <Closing onSignup={goSignup} onLogin={goLogin} />

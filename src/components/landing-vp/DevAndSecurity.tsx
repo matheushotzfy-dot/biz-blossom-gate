@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { BadgeCheck, FileLock2, KeyRound, LockKeyhole, MonitorSmartphone, ScrollText, type LucideIcon } from "lucide-react";
 import { EVENT_GROUPS } from "@/components/integrations/webhookMeta";
 import { ProofStrip } from "./ProofAndSteps";
-import { SECURITY_POINTS } from "./landingData";
+import { SECURITY_POINTS, SPEC_SHEET } from "./landingData";
 import { Tight } from "./Tight";
 
 const SAMPLE = [
@@ -124,42 +124,68 @@ function CodePanel() {
   );
 }
 
-/** Para devs, no palco escuro: o webhook como ele chega, como conferir e o catálogo de eventos (lido do produto). */
+/** Para devs: o webhook como ele chega, como conferir a assinatura e o catálogo de eventos (lido do produto). */
 export function DevSection() {
   const events = EVENT_GROUPS.flatMap((g) => g.events);
   return (
-    <section id="devs" className="lp-devs lp-dark lp-fx">
+    <section id="devs" className="lp-section">
       <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
         <div className="grid items-center gap-12 lg:grid-cols-[minmax(0,.85fr)_minmax(0,1.15fr)] lg:gap-16">
-          <div className="lp-devs-copy">
-            <h2 className="lp-h2 max-w-[15ch]">
+          <div>
+            <h2 className="lp-h2 max-w-[15ch] text-foreground">
               <Tight>O seu sistema avisado a cada venda.</Tight>
             </h2>
-            <p className="mt-6 max-w-[32rem] text-[17px] leading-[1.7]">
+            <p className="mt-6 max-w-[32rem] text-[17px] leading-[1.7] text-muted-foreground">
               Cada venda, reembolso e saque vira um webhook para o endereço que você escolher. Você confere a assinatura, atualiza o pedido e responde 200.
             </p>
             <ul className="m-0 mt-7 grid gap-3 p-0" style={{ listStyle: "none" }}>
               {FACTS.map((f) => (
-                <li key={f} className="flex items-start gap-3 text-[15.5px] font-semibold text-white">
+                <li key={f} className="flex items-start gap-3 text-[15.5px] font-semibold text-foreground">
                   <span aria-hidden className="lp-tick mt-[0.3rem]" />{f}
                 </li>
               ))}
             </ul>
-            <p className="mt-7 max-w-[32rem] text-[14.5px] leading-relaxed">
+            <p className="mt-7 max-w-[32rem] text-[14.5px] leading-relaxed text-muted-foreground">
               A API para criar cobranças pelo seu código ainda não está aberta. Quando abrir, ela entra na documentação.
             </p>
-            <Link to="/documentacao" className="lp-link lp-link-light mt-5 inline-block text-[16px]">Ler a documentação</Link>
+            <Link to="/documentacao" className="lp-link mt-5 inline-block text-[16px]">Ler a documentação</Link>
           </div>
           <CodePanel />
         </div>
 
         <div className="lp-events">
-          <h3>Os {events.length} eventos</h3>
+          <h3>Os {events.length} eventos que o seu sistema pode ouvir</h3>
           <ul>
             {events.map((e) => (
               <li key={e.key}><code>{e.key}</code><span>{e.label}</span></li>
             ))}
           </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Ficha técnica: os limites e as regras do produto, por escrito. */
+export function SpecSection() {
+  return (
+    <section id="ficha" className="lp-section lp-mist">
+      <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
+        <div className="lp-head">
+          <h2 className="lp-h2 max-w-[13ch] text-foreground"><Tight>Os limites, por escrito.</Tight></h2>
+          <p className="lp-lead">As regras do produto como estão hoje. São as mesmas que o painel aplica na sua conta.</p>
+        </div>
+        <div className="lp-spec">
+          {SPEC_SHEET.map((group) => (
+            <div key={group.title}>
+              <h3>{group.title}</h3>
+              <dl>
+                {group.rows.map(([k, v]) => (
+                  <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
+                ))}
+              </dl>
+            </div>
+          ))}
         </div>
       </div>
     </section>
@@ -175,27 +201,48 @@ const RULE_ICONS: Record<string, LucideIcon> = {
   "Documento travado": FileLock2,
 };
 
-/** Segurança como tabela de controles: o que é, o que faz e em que lugar do painel o vendedor confere. */
+/** Os lançamentos de uma venda no extrato, com os mesmos valores do exemplo do topo. */
+const LEDGER = [
+  { label: "Venda aprovada", note: "Método Escala 10x, Pix", value: "+ R$ 297,00", tone: "in" },
+  { label: "Taxa da venda", note: "Descontada na aprovação", value: "− R$ 18,58", tone: "out" },
+  { label: "Parte do coprodutor", note: "30% do valor líquido", value: "− R$ 83,53", tone: "out" },
+] as const;
+
+/** Segurança: uma venda como ela fica no extrato, e os controles com o lugar do painel onde cada um se confere. */
 export function SecuritySection() {
   return (
-    <section id="seguranca" className="lp-section">
+    <section id="seguranca" className="lp-section lp-mist">
       <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
-        <div className="lp-head">
-          <h2 className="lp-h2 max-w-[14ch] text-foreground"><Tight>Segurança que dá para conferir.</Tight></h2>
-          <p className="lp-lead">Sem selo inventado nem número bonito. Estes são controles que o painel já aplica hoje, com o lugar onde você vê cada um na sua conta.</p>
+        <div className="lp-secure">
+          <div className="lp-secure-side">
+            <h2 className="lp-h2 max-w-[11ch] text-foreground"><Tight>Segurança que dá para conferir.</Tight></h2>
+            <p className="lp-lead mt-6 text-muted-foreground">Sem selo inventado nem número bonito. São regras que o painel já aplica hoje, e ao lado de cada uma está onde você a vê funcionando.</p>
+            <figure className="lp-ledger m-0" aria-label="Exemplo de uma venda no extrato">
+              <figcaption><b>Extrato</b><span>Exemplo</span></figcaption>
+              <ul>
+                {LEDGER.map((l) => (
+                  <li key={l.label}><span><b>{l.label}</b><small>{l.note}</small></span><em data-tone={l.tone}>{l.value}</em></li>
+                ))}
+              </ul>
+              <p><span>Fica no seu saldo</span><b>R$ 194,89</b></p>
+            </figure>
+          </div>
+          <ul className="lp-rules">
+            {SECURITY_POINTS.map((s) => {
+              const Icon = RULE_ICONS[s.t] ?? BadgeCheck;
+              return (
+                <li key={s.t}>
+                  <span className="lp-icon" aria-hidden="true"><Icon /></span>
+                  <div>
+                    <h3>{s.t}</h3>
+                    <p>{s.d}</p>
+                    <p className="lp-where"><span>Confira em</span> {s.where}, {s.tab}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         </div>
-        <ul className="lp-rules">
-          {SECURITY_POINTS.map((s) => {
-            const Icon = RULE_ICONS[s.t] ?? BadgeCheck;
-            return (
-              <li key={s.t}>
-                <h3><Icon aria-hidden="true" />{s.t}</h3>
-                <p>{s.d}</p>
-                <p className="lp-where">{s.where}<small>{s.tab}</small></p>
-              </li>
-            );
-          })}
-        </ul>
         <ProofStrip />
       </div>
     </section>

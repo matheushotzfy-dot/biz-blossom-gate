@@ -3,7 +3,6 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
 import { FAQ, NAV_LINKS, PROOFS, SECURITY_POINTS, SELL_FEATURES, SPEC_SHEET, STEPS, TOUR, hasCompany } from "@/components/landing-vp/landingData";
-import { ROUTE } from "@/components/landing-vp/RouteBoard";
 import { LANDING_VERIFY } from "@/components/landing-vp/DevAndSecurity";
 import { VERIFY_SNIPPET } from "@/components/integrations/SignatureGuide";
 import { ALL_EVENTS } from "@/components/integrations/webhookMeta";
@@ -17,24 +16,10 @@ describe("dados da landing", () => {
       expect(f.q.trim().endsWith("?")).toBe(true);
       expect(f.a.trim().length).toBeGreaterThan(30);
     }
-    const all = JSON.stringify([FAQ, SELL_FEATURES, SECURITY_POINTS, STEPS, PROOFS, SPEC_SHEET, ROUTE, TOUR.map((t) => [t.title, t.points, t.alt])]);
+    const all = JSON.stringify([FAQ, SELL_FEATURES, SECURITY_POINTS, STEPS, PROOFS, SPEC_SHEET, TOUR.map((t) => [t.title, t.points, t.alt])]);
     for (const banned of ["75%", "24/7", "24h", "instantâneo", "exclusiv", "antifraude"]) {
       expect(all.toLowerCase()).not.toContain(banned.toLowerCase());
     }
-  });
-
-  it("a ficha técnica e o exemplo de assinatura batem com o produto", () => {
-    const rows = Object.fromEntries(SPEC_SHEET.flatMap((g) => g.rows.map(([k, v]) => [k, v])));
-    expect(rows["Eventos"]).toMatch(new RegExp(`^${ALL_EVENTS.length},`));
-    expect(rows["Tentativas por entrega"]).toBe("Até 5, esperando 10 s, 30 s, 2 min e 10 min");
-    expect(LANDING_VERIFY).toBe(VERIFY_SNIPPET);
-  });
-
-  it("a rota de uma venda fecha a conta do exemplo", () => {
-    expect(ROUTE.map((s) => s.id)).toEqual(["checkout", "confirmacao", "extrato", "divisao", "entrega", "webhook", "saldo"]);
-    // R$ 278,42 líquidos, 30% para o coprodutor: 83,53 e 194,89
-    expect(Math.round(278.42 * 0.3 * 100) / 100).toBe(83.53);
-    expect(Math.round((278.42 - 83.53) * 100) / 100).toBe(194.89);
   });
 
   it("não repete âncoras no menu", () => {
@@ -121,37 +106,25 @@ describe("menu no celular", () => {
 });
 
 describe("topo e telas reais", () => {
-  it("o topo mostra a rota de uma venda, parada por parada, e avisa que é um exemplo", () => {
-    renderPage();
-    const board = screen.getByRole("figure", { name: "A rota de uma venda" });
-    const stops = within(board).getAllByRole("listitem");
-    expect(stops).toHaveLength(ROUTE.length);
-    expect(board.textContent).toMatch(/Exemplo\. Nomes e valores são ilustrativos/);
-    // Sem animação (o jsdom não observa a tela), a rota aparece inteira, na última parada.
-    expect(within(stops[ROUTE.length - 1]).getByRole("button").getAttribute("aria-current")).toBe("step");
-    // Cada parada é um botão que abre o que acontece nela.
-    fireEvent.click(within(stops[3]).getByRole("button"));
-    expect(within(stops[3]).getByRole("button").getAttribute("aria-current")).toBe("step");
-    expect(stops[2].getAttribute("data-state")).toBe("done");
-    expect(stops[4].getAttribute("data-state")).toBe("todo");
-    expect(board.querySelector(".lp-detail")?.textContent).toContain(ROUTE[3].detail);
-    // O botão de controle recomeça do início.
-    fireEvent.click(within(board).getByRole("button", { name: "Continuar" }));
-    expect(within(board).getByRole("button", { name: "Pausar" })).toBeTruthy();
-  });
-
-  it("as telas reais do painel têm texto alternativo", () => {
+  it("mostra o checkout e o painel com texto alternativo e avisa que os dados são exemplos", () => {
     const { container } = renderPage();
-    const imgs = Array.from(container.querySelectorAll<HTMLImageElement>("#painel img"));
-    expect(imgs).toHaveLength(TOUR.length);
+    const hero = container.querySelector(".lp-hero") as HTMLElement;
+    const imgs = Array.from(hero.querySelectorAll("img"));
+    expect(imgs).toHaveLength(2);
     for (const i of imgs) expect(i.alt.length).toBeGreaterThan(20);
-    expect(container.querySelector("#painel")?.textContent).toMatch(/Só os nomes e os valores são de exemplo/);
+    expect(hero.textContent).toMatch(/Nomes e valores são exemplos/);
+    // Os avisos repetem os títulos dos avisos reais do painel (Pix gerado e notify_transaction_paid).
+    const device = container.querySelector(".lp-device") as HTMLElement;
+    expect(device.textContent).toContain("Pix gerado");
+    expect(device.textContent).toContain("Venda aprovada");
+    expect(device.textContent).toContain("Você recebe R$ 278,42.");
   });
 
   it("as abas do painel também andam com as setas para cima e para baixo", () => {
     renderPage();
     const tabs = within(screen.getByRole("tablist", { name: "Telas do painel" })).getAllByRole("tab");
-    const visible = () => within(document.getElementById("painel") as HTMLElement).getAllByRole("tabpanel").filter((p) => !p.hasAttribute("hidden"));
+    const tour = document.getElementById("painel") as HTMLElement;
+    const visible = () => within(tour).getAllByRole("tabpanel").filter((p) => !p.hasAttribute("hidden"));
     fireEvent.keyDown(tabs[0], { key: "ArrowDown" });
     expect(visible()[0].textContent).toContain(TOUR[1].title);
     fireEvent.keyDown(tabs[1], { key: "ArrowUp" });
@@ -162,7 +135,8 @@ describe("topo e telas reais", () => {
     renderPage();
     const tabs = within(screen.getByRole("tablist", { name: "Telas do painel" })).getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(TOUR.map((t) => t.label));
-    const visible = () => within(document.getElementById("painel") as HTMLElement).getAllByRole("tabpanel").filter((p) => !p.hasAttribute("hidden"));
+    const tour = document.getElementById("painel") as HTMLElement;
+    const visible = () => within(tour).getAllByRole("tabpanel").filter((p) => !p.hasAttribute("hidden"));
     expect(visible()).toHaveLength(1);
     expect(visible()[0].textContent).toContain(TOUR[0].title);
 
@@ -191,8 +165,47 @@ describe("topo e telas reais", () => {
   });
 });
 
-describe("para devs", () => {
-  it("mostra o que chega, como conferir e os eventos do produto", () => {
+describe("recursos, segurança e devs", () => {
+  it("cada recurso tem a sua peça, e as peças respondem ao clique", () => {
+    renderPage();
+    const bento = document.querySelector(".lp-bento") as HTMLElement;
+    expect(within(bento).getAllByRole("heading", { level: 3 }).map((h) => h.textContent).sort()).toEqual(SELL_FEATURES.map((f) => f.t).sort());
+    expect(bento.querySelectorAll(".lp-demo:empty")).toHaveLength(0);
+
+    fireEvent.click(within(bento).getByRole("button", { name: "Copiar link" }));
+    expect(within(bento).getByRole("button", { name: "Copiado" })).toBeTruthy();
+
+    // 20% de R$ 297,00 = R$ 59,40 de desconto.
+    const text = () => (bento.textContent ?? "").replace(/\u00a0/g, " ");
+    expect(text()).toContain("R$ 237,60");
+    fireEvent.click(within(bento).getByRole("button", { name: "Tirar" }));
+    expect(text()).not.toContain("R$ 237,60");
+
+    const colors = within(bento).getAllByRole("radio");
+    fireEvent.click(colors[2]);
+    expect(colors[2].getAttribute("aria-checked")).toBe("true");
+    expect(colors[0].getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("o exemplo do extrato fecha a conta e cada controle diz onde se confere", () => {
+    renderPage();
+    const sec = document.getElementById("seguranca") as HTMLElement;
+    // 297,00 − 18,58 de taxa = 278,42 líquidos; 30% disso = 83,53; sobram 194,89.
+    expect(Math.round((297 - 18.58) * 100) / 100).toBe(278.42);
+    expect(Math.round(278.42 * 30) / 100).toBe(83.53);
+    expect(Math.round((278.42 - 83.53) * 100) / 100).toBe(194.89);
+    for (const v of ["R$ 297,00", "R$ 18,58", "R$ 83,53", "R$ 194,89"]) expect(sec.textContent).toContain(v);
+    for (const p of SECURITY_POINTS) expect(sec.textContent).toContain(`${p.where}, ${p.tab}`);
+  });
+
+  it("a ficha técnica e o exemplo de assinatura batem com o produto", () => {
+    const rows = Object.fromEntries(SPEC_SHEET.flatMap((g) => g.rows.map(([k, v]) => [k, v])));
+    expect(rows["Eventos"]).toMatch(new RegExp(`^${ALL_EVENTS.length},`));
+    expect(rows["Tentativas por entrega"]).toBe("Até 5, esperando 10 s, 30 s, 2 min e 10 min");
+    expect(LANDING_VERIFY).toBe(VERIFY_SNIPPET);
+  });
+
+  it("para devs mostra o que chega, como conferir e os eventos do produto", () => {
     renderPage();
     const devs = document.getElementById("devs") as HTMLElement;
     const tabs = within(devs).getAllByRole("tab");
@@ -203,6 +216,7 @@ describe("para devs", () => {
     expect(shown()).toHaveLength(1);
     expect(shown()[0].textContent).toContain("timingSafeEqual");
     for (const key of ALL_EVENTS) expect(devs.textContent).toContain(key);
+    expect(devs.textContent).not.toMatch(/mesmo instante|na hora/);
   });
 });
 
