@@ -1,9 +1,12 @@
-import { Check, Copy, ExternalLink, Eye, Link2, Pencil, ShoppingBag, Trash2 } from "lucide-react";
+import { Archive, Check, Copy, ExternalLink, Link2, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import { Money } from "@/components/home/Money";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
+import { SellerMenuItem, sellerMenuContent } from "@/components/seller-ui/menu";
 import { StatusPill } from "@/components/seller-ui/tx";
 import type { TxTone } from "@/components/seller-ui/txMeta";
+import { cn } from "@/lib/utils";
 import type { PaymentLink } from "./types";
 
 interface PaymentLinkListProps {
@@ -20,17 +23,33 @@ interface PaymentLinkListProps {
   onClearFilters: () => void;
 }
 
-function statusFor(link: PaymentLink): { label: string; tone: TxTone } {
+export function linkStatus(link: PaymentLink, now = Date.now()): { label: string; tone: TxTone } {
   if (link.archived_at) return { label: "Arquivado", tone: "idle" };
   if (link.admin_status === "blocked") return { label: "Bloqueado", tone: "alert" };
   if (link.admin_status === "review") return { label: "Em revisão", tone: "wait" };
-  if (link.expires_at && new Date(link.expires_at).getTime() <= Date.now()) return { label: "Expirado", tone: "wait" };
+  if (link.expires_at && new Date(link.expires_at).getTime() <= now) return { label: "Expirado", tone: "wait" };
   if (link.max_uses && link.current_uses >= link.max_uses) return { label: "Esgotado", tone: "wait" };
   if (!link.is_active) return { label: "Pausado", tone: "idle" };
   return { label: "Ativo", tone: "ok" };
 }
 
-const iconBtn = "grid h-10 w-10 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:pointer-events-none disabled:opacity-40";
+/** De cada 100 cliques, quantos pagaram. Sem clique não há conta; nunca passa de 100 (pagamento sem clique contado). */
+export function linkConversion(link: Pick<PaymentLink, "clicks" | "current_uses">): number | null {
+  if (!link.clicks || link.clicks <= 0) return null;
+  return Math.min(100, (link.current_uses / link.clicks) * 100);
+}
+
+/** "Expira em 9 dias", "Expira amanhã", "Expira hoje"; nada para link sem validade ou já vencido. */
+export function expiryNote(link: Pick<PaymentLink, "expires_at">, now = Date.now()): string | null {
+  if (!link.expires_at) return null;
+  const left = new Date(link.expires_at).getTime() - now;
+  if (!(left > 0)) return null;
+  const days = Math.floor(left / 864e5);
+  return days === 0 ? "Expira hoje" : days === 1 ? "Expira amanhã" : `Expira em ${days} dias`;
+}
+
+const pctText = (v: number) => `${v.toFixed(1).replace(".", ",").replace(",0", "")}%`;
+const COLS = "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1.15fr)_minmax(110px,auto)_auto]";
 
 export function PaymentLinkList({ links, loading, hasAny, copiedId, onCopy, onEdit, onToggle, onRemove, onCreate, onClearFilters }: PaymentLinkListProps) {
   if (loading && links.length === 0) return <div className="space-y-3 border-t border-border px-5 py-5 sm:px-7">{Array.from({ length: 4 }, (_, i) => <div key={i} className="vp-skel h-24" />)}</div>;
@@ -48,54 +67,93 @@ export function PaymentLinkList({ links, loading, hasAny, copiedId, onCopy, onEd
   }
 
   return (
-    <ul className="border-t border-border">
-      {links.map((link) => {
-        const status = statusFor(link);
-        const locked = link.admin_status === "blocked" || Boolean(link.archived_at);
-        return (
-          <li key={link.id} className="border-t border-border px-5 py-5 first:border-t-0 sm:px-7">
-            <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 lg:grid-cols-[auto_minmax(0,1fr)_auto_auto] lg:items-center lg:gap-x-6">
-              {link.cover_url ? (
-                <img src={link.cover_url} alt="" className="h-16 w-16 rounded-2xl border border-border object-cover" />
-              ) : (
-                <span className="grid h-16 w-16 place-items-center rounded-2xl bg-accent text-accent-foreground"><Link2 className="h-6 w-6" /></span>
+    <div aria-busy={loading} className={cn(loading && "opacity-70 transition-opacity")}>
+      <div aria-hidden className={cn("hidden border-y border-border bg-muted/50 px-7 py-2.5 text-[12.5px] font-semibold text-muted-foreground lg:grid lg:items-center lg:gap-6", COLS)}>
+        <span>Link</span>
+        <span>Dos cliques aos pagamentos</span>
+        <span className="text-right">Receita</span>
+        <span className="w-[214px]" />
+      </div>
+      <ul className="border-t border-border lg:border-t-0">
+        {links.map((link) => {
+          const status = linkStatus(link);
+          const archived = Boolean(link.archived_at);
+          const locked = link.admin_status === "blocked" || archived;
+          const conv = linkConversion(link);
+          const expiry = status.label === "Ativo" ? expiryNote(link) : null;
+          const copied = copiedId === link.id;
+          const archive = link.current_uses > 0;
+          return (
+            <li key={link.id} className="border-t border-border px-5 py-5 first:border-t-0 sm:px-7">
+              <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-y-4 lg:items-center lg:gap-x-6", COLS)}>
+                <div className="flex min-w-0 items-center gap-4">
+                  {link.cover_url ? (
+                    <img src={link.cover_url} alt="" className="h-14 w-14 shrink-0 rounded-[16px] object-cover" />
+                  ) : (
+                    <span className="grid h-14 w-14 shrink-0 place-items-center rounded-[16px] bg-accent text-accent-foreground"><Link2 className="h-[22px] w-[22px]" /></span>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                      <h3 className="min-w-0 truncate text-[15.5px] font-extrabold tracking-[-0.02em] text-foreground">{link.title}</h3>
+                      <StatusPill label={status.label} tone={status.tone} className="!h-6 !px-2.5 !text-[12px]" />
+                    </div>
+                    <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-[13px] text-muted-foreground">
+                      <Money value={Number(link.amount)} className="text-[14px] font-bold text-foreground" centsClassName="opacity-70" />
+                      <span className="min-w-0 truncate">/pl/{link.slug}</span>
+                    </p>
+                    {expiry && <p className="mt-0.5 text-[12.5px] font-medium text-warning">{expiry}</p>}
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <p className="flex items-baseline justify-between gap-3 text-[13.5px] text-foreground">
+                    <span className="tabular-nums">
+                      <b className="font-extrabold">{link.clicks.toLocaleString("pt-BR")}</b> {link.clicks === 1 ? "clique" : "cliques"}, <b className="font-extrabold">{link.current_uses.toLocaleString("pt-BR")}</b>{link.max_uses ? ` de ${link.max_uses.toLocaleString("pt-BR")}` : ""} {link.current_uses === 1 && !link.max_uses ? "pagamento" : "pagamentos"}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">{conv === null ? "Sem clique ainda" : pctText(conv)}</span>
+                  </p>
+                  <span aria-hidden className="mt-2 block h-1.5 overflow-hidden rounded-full bg-muted">
+                    {conv !== null && conv > 0 && <span className="block h-full rounded-full bg-primary" style={{ width: `${Math.max(2, conv)}%` }} />}
+                  </span>
+                </div>
+
+                <div className="flex items-baseline justify-between gap-3 lg:block lg:text-right">
+                  <p className="text-[13px] text-muted-foreground lg:hidden">Receita</p>
+                  <Money value={Number(link.total_revenue)} className={cn("text-[17px] font-extrabold tracking-[-0.03em]", Number(link.total_revenue) > 0 ? "vp-green-ink" : "text-muted-foreground")} centsClassName="opacity-70" />
+                </div>
+
+                <div className="flex items-center gap-2 lg:w-[214px] lg:justify-end">
+                  <button type="button" onClick={() => onCopy(link)} className="vp-ghost !h-10 flex-1 !px-4 text-[13.5px] lg:flex-none" aria-label={copied ? `Link de ${link.title} copiado` : `Copiar o link de ${link.title}`}>
+                    {copied ? <Check className="h-4 w-4 text-primary" /> : <Copy className="h-4 w-4" />}
+                    {copied ? "Copiado" : "Copiar link"}
+                  </button>
+                  <span className="grid h-10 place-items-center px-1"><Switch checked={link.is_active} disabled={locked} onCheckedChange={() => onToggle(link)} aria-label={link.is_active ? `Pausar ${link.title}` : `Ativar ${link.title}`} /></span>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button type="button" aria-label={`Mais ações de ${link.title}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:bg-muted data-[state=open]:text-foreground">
+                        <MoreHorizontal className="h-[18px] w-[18px]" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" collisionPadding={16} className={sellerMenuContent}>
+                      <SellerMenuItem icon={ExternalLink} label="Abrir a página" onSelect={() => window.open(`/pl/${link.slug}`, "_blank", "noopener,noreferrer")} />
+                      <SellerMenuItem icon={Pencil} label="Editar" disabled={archived} onSelect={() => onEdit(link)} />
+                      {!archived && (
+                        <>
+                          <DropdownMenuSeparator className="my-1.5" />
+                          <SellerMenuItem icon={archive ? Archive : Trash2} label={archive ? "Arquivar" : "Remover"} destructive onSelect={() => onRemove(link)} />
+                        </>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </div>
+              {link.admin_status === "blocked" && link.admin_block_reason && (
+                <p role="status" className="mt-4 rounded-[14px] bg-destructive/10 px-4 py-3 text-[13px] font-medium text-destructive">Bloqueado pela equipe. Motivo: {link.admin_block_reason}</p>
               )}
-
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                  <h3 className="truncate text-[16px] font-extrabold tracking-[-0.02em] text-foreground">{link.title}</h3>
-                  <StatusPill label={status.label} tone={status.tone} />
-                </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13.5px] text-muted-foreground">
-                  <Money value={Number(link.amount)} className="text-[15px] font-extrabold tracking-[-0.02em] text-foreground" centsClassName="opacity-60" />
-                  <span className="inline-flex items-center gap-1.5"><Eye className="h-4 w-4" />{link.clicks.toLocaleString("pt-BR")} {link.clicks === 1 ? "clique" : "cliques"}</span>
-                  <span className="inline-flex items-center gap-1.5"><ShoppingBag className="h-4 w-4" />{link.current_uses}{link.max_uses ? ` de ${link.max_uses}` : ""} {link.current_uses === 1 && !link.max_uses ? "pagamento" : "pagamentos"}</span>
-                </div>
-                <p className="mt-1.5 truncate font-mono text-[12.5px] text-muted-foreground">/pl/{link.slug}</p>
-              </div>
-
-              <div className="col-span-2 flex items-baseline justify-between border-t border-border pt-4 lg:col-span-1 lg:block lg:border-0 lg:pt-0 lg:text-right">
-                <p className="text-[13px] text-muted-foreground">Receita</p>
-                <Money value={Number(link.total_revenue)} className="text-[19px] font-extrabold tracking-[-0.03em] text-foreground" centsClassName="opacity-60" />
-              </div>
-
-              <div className="col-span-2 flex items-center gap-1 lg:col-span-1 lg:justify-end">
-                <button type="button" onClick={() => onCopy(link)} className="vp-ghost !h-10 !px-4 text-[13.5px]">
-                  {copiedId === link.id ? <Check className="h-4 w-4 text-primary" /> : <Copy className="h-4 w-4" />}
-                  {copiedId === link.id ? "Copiado" : "Copiar link"}
-                </button>
-                <span className="mx-2"><Switch checked={link.is_active} disabled={locked} onCheckedChange={() => onToggle(link)} aria-label={link.is_active ? `Pausar ${link.title}` : `Ativar ${link.title}`} /></span>
-                <button type="button" className={iconBtn} onClick={() => onEdit(link)} disabled={Boolean(link.archived_at)} aria-label={`Editar ${link.title}`} title="Editar"><Pencil className="h-[18px] w-[18px]" /></button>
-                <button type="button" className={iconBtn} onClick={() => window.open(`/pl/${link.slug}`, "_blank", "noopener,noreferrer")} aria-label={`Abrir ${link.title}`} title="Abrir página"><ExternalLink className="h-[18px] w-[18px]" /></button>
-                <button type="button" className={`${iconBtn} hover:!bg-destructive/10 hover:!text-destructive`} onClick={() => onRemove(link)} aria-label={link.current_uses > 0 ? `Arquivar ${link.title}` : `Remover ${link.title}`} title={link.current_uses > 0 ? "Arquivar" : "Remover"}><Trash2 className="h-[18px] w-[18px]" /></button>
-              </div>
-            </div>
-            {link.admin_status === "blocked" && link.admin_block_reason && (
-              <p className="mt-4 rounded-2xl bg-destructive/10 px-4 py-3 text-[13px] text-destructive">Motivo do bloqueio: {link.admin_block_reason}</p>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

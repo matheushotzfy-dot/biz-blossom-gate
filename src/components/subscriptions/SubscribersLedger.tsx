@@ -24,7 +24,7 @@ export function SubscribersLedger({ subs, plans, loading, searching, onSeePlans 
       <section className="vp-sheet">
         <EmptyPanel
           title={searching ? "Nenhum assinante encontrado" : "Ainda não há assinantes"}
-          text={searching ? "Tente outro nome ou e-mail." : "Quando alguém assinar um dos seus planos, ele aparece aqui com o status de cada cobrança."}
+          text={searching ? "Tente outro nome ou e-mail." : "Quando alguém assinar um dos seus planos, a assinatura aparece aqui com a situação dela."}
           action={searching ? undefined : <button type="button" className="vp-ghost" onClick={onSeePlans}>Ver meus planos</button>}
         />
       </section>

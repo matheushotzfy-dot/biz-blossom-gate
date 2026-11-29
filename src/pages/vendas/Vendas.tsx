@@ -10,11 +10,11 @@ import { deriveTransactionStatus } from "@/lib/utils";
 import { format, differenceInDays } from "date-fns";
 import type { DateRange } from "react-day-picker";
 import { PageHead } from "@/components/seller-ui/PageHead";
-import { StatBand } from "@/components/seller-ui/StatBand";
+import { SalesOverview } from "@/components/sales/SalesOverview";
+import { buildSeries } from "@/components/home/series";
 import { SectionTabs } from "@/components/seller-ui/SectionTabs";
 import { SalesLedger } from "@/components/sales/SalesLedger";
 import type { SalesStatusKey } from "@/lib/sales-status-filter";
-import { Money } from "@/components/home/Money";
 import { PeriodPicker } from "@/components/PeriodPicker";
 import { buildPeriod, periodLabel, yearPeriod, type PeriodValue } from "@/components/period/periodMeta";
 import ExcelJS from "exceljs";
@@ -96,6 +96,7 @@ export default function Vendas() {
   // Agregados idênticos aos do Dashboard (mesma RPC, mesma janela) — sem cálculo no cliente.
   const { data: dashStats, isError: statsError, refetch: refetchStats } = useDashboardStats(rangeStart, rangeEnd, bucket);
   const cur = dashStats?.current;
+  const points = useMemo(() => buildSeries(dashStats?.series ?? [], rangeStart, rangeEnd, bucket), [dashStats, rangeStart, rangeEnd, bucket]);
 
   const {
     data: pageData,
@@ -251,29 +252,7 @@ export default function Vendas() {
   };
 
 
-  // Agregados vindos da RPC — mesma fórmula do Dashboard e do painel admin.
-  const stats = useMemo(() => {
-    const totalCount = Number(cur?.total_count ?? 0);
-    const approvedCount = Number(cur?.approved_count ?? 0);
-    const netRevenue = Number(cur?.net_revenue ?? 0);
-    const grossRevenue = Number(cur?.revenue ?? 0);
-    const pixTotal = Number(cur?.pix_total ?? 0);
-    const pixApproved = Number(cur?.pix_approved ?? 0);
-    return {
-      count: approvedCount,
-      totalCount,
-      revenue: netRevenue,
-      gross: grossRevenue,
-      avg: approvedCount > 0 ? netRevenue / approvedCount : 0,
-      conversion: totalCount > 0 ? (approvedCount / totalCount) * 100 : 0,
-      pixConversion: pixTotal > 0 ? (pixApproved / pixTotal) * 100 : 0,
-      pixApproved,
-      pixTotal,
-    };
-  }, [cur]);
-
   const rangeLabel = periodLabel(periodValue);
-  const mask = (v: string) => (privacyHidden ? "••••" : v);
 
   return (
     <div className="vp-fade space-y-5 pb-6 md:space-y-6">
@@ -312,15 +291,7 @@ export default function Vendas() {
           <button type="button" onClick={() => void refetchStats()} className="vp-ghost h-10 px-4 text-[13.5px]">Tentar de novo</button>
         </div>
       ) : (
-        <StatBand
-          label="Resumo do período"
-          cells={[
-            { label: "Faturamento líquido", featured: true, loading: !cur, value: privacyHidden ? "R$ ••••" : <Money value={stats.revenue} centsClassName="opacity-70" />, sub: "Depois das taxas" },
-            { label: "Vendas pagas", loading: !cur, value: mask(stats.count.toLocaleString("pt-BR")), sub: privacyHidden ? "••••" : `de ${stats.totalCount.toLocaleString("pt-BR")} tentativas` },
-            { label: "Ticket médio", loading: !cur, value: privacyHidden ? "R$ ••••" : <Money value={stats.avg} centsClassName="opacity-70" />, sub: "Média por venda paga" },
-            { label: "Taxa de aprovação", loading: !cur, value: stats.totalCount === 0 ? "—" : mask(`${stats.conversion.toFixed(1).replace(".", ",")}%`), meter: privacyHidden || stats.totalCount === 0 ? undefined : stats.conversion, sub: privacyHidden ? "••••" : stats.totalCount === 0 ? "Sem tentativas no período" : `Pix aprova ${stats.pixConversion.toFixed(0)}%` },
-          ]}
-        />
+        <SalesOverview stats={dashStats} points={points} bucket={bucket} hidden={privacyHidden} />
       )}
 
       <SalesLedger

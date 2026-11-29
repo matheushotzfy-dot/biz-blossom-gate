@@ -4,11 +4,12 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 type Row = Record<string, unknown>;
-const state: { plans: Row[]; subs: Row[]; updateError: { message: string } | null } = { plans: [], subs: [], updateError: null };
+const state: { plans: Row[]; subs: Row[]; updateError: { message: string } | null; loadError: { message: string } | null } = { plans: [], subs: [], updateError: null, loadError: null };
 const updates: Row[] = [];
 
 vi.mock("@/integrations/supabase/client", () => {
-  const select = (table: string) => ({ eq: () => ({ order: async () => ({ data: table === "subscription_plans" ? state.plans : state.subs, error: null }) }) });
+  const rows = (table: string) => (table === "subscription_plans" ? state.plans : state.subs);
+  const select = (table: string) => ({ eq: () => ({ order: () => ({ limit: async () => ({ data: rows(table), count: rows(table).length, error: state.loadError }) }) }) });
   const update = (patch: Row) => ({ eq: () => ({ eq: async () => { updates.push(patch); return { error: state.updateError }; } }) });
   return { supabase: { from: (t: string) => ({ select: () => select(t), update, insert: async () => ({ error: null }) }), channel: () => ({ on: () => ({ subscribe: () => ({}) }) }), removeChannel: vi.fn(), rpc: vi.fn() } };
 });
@@ -87,7 +88,7 @@ describe("Assinaturas (seller): pausar e ativar plano", () => {
   );
 
   beforeEach(() => {
-    updates.length = 0; state.updateError = null; state.subs = [];
+    updates.length = 0; state.updateError = null; state.loadError = null; state.subs = [];
     state.plans = [plan(), held];
     vi.mocked(toast.error).mockClear(); vi.mocked(toast.success).mockClear();
   });
@@ -114,6 +115,24 @@ describe("Assinaturas (seller): pausar e ativar plano", () => {
     fireEvent.click(sw);
     expect(updates).toEqual([]);
     // planos ativos = 1 (o outro está retido), de 2 criados
-    expect(screen.getByText("2 planos criados")).toBeInTheDocument();
+    expect(screen.getByText("de 2 planos criados")).toBeInTheDocument();
+  });
+
+  it("diz de frente que a cobrança automática ainda não existe e não promete receita", async () => {
+    renderPage();
+    await screen.findByRole("switch", { name: "Plano Bronze está pausado pela equipe" });
+    expect(screen.getByText("As assinaturas ainda não cobram sozinhas.")).toBeInTheDocument();
+    expect(screen.getByText("Receita mensal estimada")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/pagam sozinhos|entra todo mês|Receita mensal recorrente/);
+  });
+
+  it("falha ao carregar vira aviso com Tentar de novo, nunca uma tela vazia de planos", async () => {
+    state.loadError = { message: "network" };
+    renderPage();
+    expect(await screen.findByText("Não foi possível carregar seus planos e assinantes.")).toBeInTheDocument();
+    expect(screen.queryByText("Crie seu primeiro plano")).toBeNull();
+    state.loadError = null;
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    await screen.findByRole("switch", { name: "Plano Bronze está pausado pela equipe" });
   });
 });

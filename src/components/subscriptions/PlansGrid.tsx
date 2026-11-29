@@ -3,6 +3,7 @@ import { Switch } from "@/components/ui/switch";
 import { Money } from "@/components/home/Money";
 import { cn } from "@/lib/utils";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
+import { planMonthlyValue } from "./planMeta";
 import { INTERVAL_UNIT, isHeldPlan, type Plan, type Subscription } from "./types";
 
 export interface PlansGridProps {
@@ -19,14 +20,14 @@ export interface PlansGridProps {
 /** Planos em cartões: o preço é a informação principal, o resto é apoio. */
 export function PlansGrid({ plans, subs, loading, searching, onToggle, onCreate }: PlansGridProps) {
   if (loading && plans.length === 0) {
-    return <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 3 }, (_, i) => <div key={i} className="vp-skel h-[210px] !rounded-[22px]" />)}</div>;
+    return <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 3 }, (_, i) => <div key={i} className="vp-skel h-[236px] !rounded-[22px]" />)}</div>;
   }
   if (plans.length === 0) {
     return (
       <section className="vp-sheet">
         <EmptyPanel
           title={searching ? "Nenhum plano encontrado" : "Crie seu primeiro plano"}
-          text={searching ? "Tente outro nome na busca." : "Defina preço, periodicidade e dias de teste. Os assinantes pagam sozinhos a cada ciclo."}
+          text={searching ? "Tente outro nome na busca." : "Defina o preço, de quanto em quanto tempo ele se repete e os dias de teste."}
           action={searching ? undefined : <button type="button" className="vp-cta" onClick={onCreate}><Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />Novo plano</button>}
         />
       </section>
@@ -49,6 +50,9 @@ export function PlansGrid({ plans, subs, loading, searching, onToggle, onCreate 
               <Money value={plan.price} className={cn("text-[34px] font-extrabold leading-none tracking-[-0.045em]", plan.is_active ? "text-foreground" : "text-muted-foreground")} centsClassName="opacity-60" />
               <span className="text-[14px] font-medium text-muted-foreground">por {INTERVAL_UNIT[plan.interval] ?? plan.interval}</span>
             </p>
+            <p className="mt-1.5 min-h-[20px] text-[13px] tabular-nums text-muted-foreground">
+              {plan.interval !== "monthly" && planMonthlyValue(plan) > 0 && `Equivale a ${planMonthlyValue(plan).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} por mês`}
+            </p>
 
             {held && (
               <p role="status" className="mt-4 rounded-[14px] bg-destructive/10 px-3.5 py-2.5 text-[13px] font-medium leading-snug text-destructive">
@@ -66,7 +70,7 @@ export function PlansGrid({ plans, subs, loading, searching, onToggle, onCreate 
         );
       })}
       <li>
-        <button type="button" onClick={onCreate} className="grid min-h-[210px] w-full place-items-center rounded-[22px] border-2 border-dashed border-border text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/40 hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+        <button type="button" onClick={onCreate} className="grid min-h-[236px] w-full place-items-center rounded-[22px] border-2 border-dashed border-border text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/40 hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
           <span className="grid place-items-center gap-2 text-[14px] font-bold"><span className="grid h-11 w-11 place-items-center rounded-full bg-muted"><Plus className="h-5 w-5" /></span>Novo plano</span>
         </button>
       </li>

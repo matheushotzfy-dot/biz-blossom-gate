@@ -1,5 +1,5 @@
 import { parseBRL } from "@/components/seller-ui/money";
-import type { PlanFormValues } from "./types";
+import type { Plan, PlanFormValues, Subscription } from "./types";
 
 export const PLAN_INTERVALS = [
   { value: "daily", label: "Todo dia", per: "por dia" },
@@ -50,4 +50,25 @@ export function planErrorMessage(err: { message?: string } | null | undefined, f
   if (m.includes("jwt") || m.includes("401")) return "Sua sessão expirou. Entre de novo para continuar.";
   if (m.includes("permission") || m.includes("row-level")) return "Você não tem permissão para esta ação.";
   return fallback;
+}
+
+/**
+ * Quanto um plano vale por mês, a mesma conta do painel admin (`app_private.plan_monthly_value`):
+ * dia = 30 dias, semana = 52/12, ano = 1/12, respeitando `interval_count` (ex.: a cada 3 meses).
+ */
+export function planMonthlyValue(plan: Pick<Plan, "price" | "interval" | "interval_count">): number {
+  const every = Math.max(1, Number(plan.interval_count) || 1);
+  const price = Number(plan.price) || 0;
+  const perMonth = plan.interval === "daily" ? 30 : plan.interval === "weekly" ? 52 / 12 : plan.interval === "yearly" ? 1 / 12 : plan.interval === "monthly" ? 1 : 0;
+  return (price * perMonth) / every;
+}
+
+/** Receita mensal ESTIMADA: só assinatura `active` conta (em teste ainda não paga), pelo preço do plano. */
+export function estimatedMonthly(subs: Pick<Subscription, "status" | "plan_id">[], plans: Plan[]): number {
+  const byId = new Map(plans.map((p) => [p.id, p]));
+  const total = subs.reduce((sum, s) => {
+    const plan = s.status === "active" ? byId.get(s.plan_id) : undefined;
+    return plan ? sum + planMonthlyValue(plan) : sum;
+  }, 0);
+  return Math.round(total * 100) / 100;
 }

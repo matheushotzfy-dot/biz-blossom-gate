@@ -3,7 +3,7 @@ import type { Tables } from "@/integrations/supabase/types";
 import { cn, deriveTransactionStatus, isApprovedTransaction } from "@/lib/utils";
 import { Money } from "@/components/home/Money";
 import { Avatar, MethodMark, StatusPill } from "@/components/seller-ui/tx";
-import { txStatusMeta, whenLabel } from "@/components/seller-ui/txMeta";
+import { groupByDay, timeLabel, txStatusMeta } from "@/components/seller-ui/txMeta";
 import { FilterPills } from "@/components/seller-ui/FilterPills";
 import { SearchField } from "@/components/seller-ui/SearchField";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
@@ -32,7 +32,7 @@ export interface SalesLedgerProps {
   onCreateLink: () => void;
 }
 
-const COLS = "lg:grid-cols-[minmax(0,1.8fr)_110px_170px_150px_minmax(130px,0.8fr)]";
+const COLS = "lg:grid-cols-[minmax(0,1.8fr)_110px_170px_90px_minmax(130px,0.8fr)]";
 
 /** Livro de vendas: busca, filtros por status, linhas no padrão do extrato e paginação. */
 export function SalesLedger(p: SalesLedgerProps) {
@@ -78,11 +78,14 @@ export function SalesLedger(p: SalesLedgerProps) {
             <span role="columnheader">Cliente</span>
             <span role="columnheader">Método</span>
             <span role="columnheader">Status</span>
-            <span role="columnheader">Quando</span>
+            <span role="columnheader">Hora</span>
             <span role="columnheader" className="text-right">Valor</span>
           </div>
-          <ul className="border-t border-border lg:border-t-0">
-            {p.items.map((t) => {
+          {groupByDay(p.items, (t) => t.created_at).map((group, gi) => (
+            <div key={group.day} role="rowgroup">
+              <h3 className={cn("bg-card px-5 pb-1.5 pt-5 text-[13.5px] font-bold text-foreground sm:px-7", gi === 0 ? "border-t border-border lg:border-t-0" : "border-t border-border")}>{group.day}</h3>
+              <ul>
+            {group.items.map((t) => {
               const st = deriveTransactionStatus(t);
               const ok = isApprovedTransaction(st);
               const meta = txStatusMeta(st);
@@ -106,12 +109,12 @@ export function SalesLedger(p: SalesLedgerProps) {
 
                     <span role="cell" className="hidden lg:flex"><MethodMark method={t.payment_method} /></span>
                     <span role="cell" className="hidden lg:flex"><StatusPill label={meta.label} tone={meta.tone} /></span>
-                    <span role="cell" className="hidden text-[13.5px] text-muted-foreground lg:block">{whenLabel(t.created_at)}</span>
+                    <span role="cell" className="hidden text-[13.5px] tabular-nums text-muted-foreground lg:block">{timeLabel(t.created_at)}</span>
 
                     <span role="cell" className="text-right">
                       <Money value={Number(t.amount)} hidden={p.hidden} signed={ok} className={cn("block text-[15px] font-extrabold tracking-[-0.02em]", ok ? "vp-green-ink" : "text-muted-foreground")} centsClassName="opacity-70" />
                       <span className="block text-[12px] text-muted-foreground">
-                        <span className="lg:hidden">{whenLabel(t.created_at)}</span>
+                        <span className="tabular-nums lg:hidden">{timeLabel(t.created_at)}</span>
                         {ok && t.net_amount != null && <span className="hidden lg:inline">{p.hidden ? "líquido ••••" : `líquido ${Number(t.net_amount).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`}</span>}
                       </span>
                     </span>
@@ -119,7 +122,9 @@ export function SalesLedger(p: SalesLedgerProps) {
                 </li>
               );
             })}
-          </ul>
+              </ul>
+            </div>
+          ))}
         </div>
       )}
 
