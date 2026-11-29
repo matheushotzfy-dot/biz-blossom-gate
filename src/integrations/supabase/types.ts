@@ -2250,7 +2250,11 @@ export type Database = {
           created_by: string | null
           id: string
           is_read: boolean
+          link_path: string | null
           message: string
+          meta: Json | null
+          read_at: string | null
+          requires_ack: boolean
           title: string
           type: string
           user_id: string | null
@@ -2261,7 +2265,11 @@ export type Database = {
           created_by?: string | null
           id?: string
           is_read?: boolean
+          link_path?: string | null
           message: string
+          meta?: Json | null
+          read_at?: string | null
+          requires_ack?: boolean
           title: string
           type?: string
           user_id?: string | null
@@ -2272,7 +2280,11 @@ export type Database = {
           created_by?: string | null
           id?: string
           is_read?: boolean
+          link_path?: string | null
           message?: string
+          meta?: Json | null
+          read_at?: string | null
+          requires_ack?: boolean
           title?: string
           type?: string
           user_id?: string | null
@@ -5684,6 +5696,10 @@ export type Database = {
       }
     }
     Functions: {
+      acknowledge_notification: {
+        Args: { _id: string }
+        Returns: Json
+      }
       admin_abuse_block_ip: {
         Args: { _ip_hash: string; _minutes: number; _reason: string }
         Returns: Json
@@ -5704,6 +5720,10 @@ export type Database = {
       admin_approve_seller_with_manager: {
         Args: { _manager?: string; _seller: string }
         Returns: undefined
+      }
+      admin_ban_seller: {
+        Args: { _reason: string; _target: string }
+        Returns: Json
       }
       admin_blacklist_add: {
         Args: { _reason: string; _type: string; _value: string }
@@ -6009,6 +6029,7 @@ export type Database = {
       admin_send_notification: {
         Args: {
           _audience: string
+          _link?: string
           _message: string
           _title: string
           _type?: string
@@ -6944,6 +6965,10 @@ export type Database = {
         Returns: string
       }
       mark_kyc_submitted: { Args: never; Returns: undefined }
+      mark_notifications_read: {
+        Args: never
+        Returns: number
+      }
       mark_my_ticket_read: { Args: { _ticket_id: string }; Returns: undefined }
       mask_pix: { Args: { _kind: string; _v: string }; Returns: string }
       mask_tail: { Args: { _keep?: number; _v: string }; Returns: string }

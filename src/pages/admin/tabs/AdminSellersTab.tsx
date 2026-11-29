@@ -366,19 +366,36 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
     }
   };
 
-  const handleBanSeller = (userId: string) => {
+  // Banir passa por uma função só no banco (conta, saldo, produtos, links, login e sessões numa transação), com
+  // motivo e a senha confirmada há pouco (o servidor confere).
+  const handleBanSeller = async (userId: string) => {
     if (!isAdmin) return;
-    confirm("Banir este seller, congelar seu saldo e suspender seus checkouts.", async () => {
-      const { data, error } = await supabase.functions.invoke("admin-ban-seller", { body: { targetUserId: userId } });
-      if (error || !data?.success) { toast.error(await functionErrorMessage(error, data, "Não foi possível banir o seller.")); return; }
-      toast.success("Seller banido. Conta bloqueada, saldo congelado e checkouts suspensos.");
-      await logAdminAction("ban_seller", "profile", userId, { action: "atomic_block+freeze+suspend" });
+    const reason = await askReason({
+      title: "Banir este seller?",
+      description: "A conta é bloqueada, o saldo congelado, os produtos e links de pagamento saem do ar, o login é barrado e as sessões abertas caem. O motivo fica na auditoria.",
+      label: "Motivo",
+      placeholder: "Ex.: fraude confirmada nas vendas de outubro",
+      minLength: 5,
+      confirmLabel: "Continuar e banir",
+      tone: "danger",
+    });
+    if (!reason) return;
+    confirm("Banir este seller.", async () => {
+      const { data, error } = await supabase.rpc("admin_ban_seller", { _target: userId, _reason: reason.trim() });
+      if (error) { toast.error(friendlyError(error)); return; }
+      const result = (data ?? {}) as { products?: number; payment_links?: number };
+      toast.success(`Seller banido. ${result.products ?? 0} produto(s) e ${result.payment_links ?? 0} link(s) saíram do ar.`);
       reloadSeller(); ++detailRequestRef.current; setSelectedUser(null);
     });
   };
 
-  const handleImpersonate = async (userId: string) => {
+  // Entrar como o seller pede a senha de novo (o servidor confere que foi digitada há menos de 10 minutos).
+  const handleImpersonate = (userId: string) => {
     if (!isAdmin) return;
+    confirm("Você vai entrar no painel como este usuário. Tudo fica registrado na auditoria.", () => openImpersonation(userId));
+  };
+
+  const openImpersonation = async (userId: string) => {
     setImpersonating(true);
     try {
       const { data, error } = await supabase.functions.invoke("admin-impersonate", { body: { targetUserId: userId } });
@@ -425,23 +442,6 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
     if (error) { toast.error("Não foi possível salvar as observações."); return; }
     toast.success("Observações salvas.");
     await logAdminAction("update_admin_notes", "profile", selectedUser.user_id, { length: notes.length });
-  };
-
-  const handleUserStatus = async (userId: string, status: string) => {
-    if (!isAdmin) { toast.error("Sem permissão"); return; }
-    const approving = status === "approved";
-    const ok = await askConfirm({
-      title: approving ? "Aprovar esta conta?" : "Bloquear esta conta?",
-      description: approving ? "O seller passa a poder vender e sacar." : "O seller perde o acesso até você liberar de novo.",
-      confirmLabel: approving ? "Aprovar conta" : "Bloquear conta",
-      tone: approving ? "default" : "danger",
-    });
-    if (!ok) return;
-    const { error } = await supabase.from("profiles").update({ account_status: status }).eq("user_id", userId);
-    if (error) { toast.error("Erro ao atualizar"); return; }
-    toast.success(`Conta ${status === "approved" ? "aprovada" : "bloqueada"}!`);
-    await logAdminAction(status === "approved" ? "approve_user" : "block_user", "profile", userId, { new_status: status });
-    reloadSeller();
   };
 
   const handleSetSellerType = async (userId: string, sellerType: string | null) => {

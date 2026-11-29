@@ -77,8 +77,10 @@ Deno.serve(async (req) => {
     for (const [sellerId, count] of sellerAbandonedMap) {
       await supabase.from("notifications").insert({
         user_id: sellerId,
-        title: `🛒 ${count} carrinho(s) abandonado(s)`,
-        message: `${count} pagamento(s) expiraram nas últimas horas. Considere criar uma campanha de recuperação.`,
+        title: count === 1 ? "1 pagamento expirou" : `${count} pagamentos expiraram`,
+        message: count === 1
+          ? "Um Pix ou boleto gerado no seu checkout venceu sem ser pago."
+          : `${count} Pix ou boletos gerados no seu checkout venceram sem ser pagos.`,
         type: "abandoned_cart",
       });
     }

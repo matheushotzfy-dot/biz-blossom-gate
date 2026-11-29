@@ -47,7 +47,7 @@ Deno.serve(async (req) => {
       if (profileError) return new Response(JSON.stringify({ error: "Falha ao atualizar acesso staff." }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       // Force-invalidate all active sessions when freezing so revocation is immediate
       if (frozen) {
-        try { await admin.auth.admin.signOut(target_user_id, "global"); } catch (_) {}
+        try { await admin.rpc("revoke_user_sessions", { _user: target_user_id }); } catch (_) {}
       }
       await admin.from("staff_audit_log").insert({
         staff_user_id: callerId,
@@ -68,7 +68,7 @@ Deno.serve(async (req) => {
         return new Response(JSON.stringify({ error: "Não foi possível concluir a ação. Tente novamente." }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
       // Kill existing sessions so old JWT can't linger with the previous password
-      try { await admin.auth.admin.signOut(target_user_id, "global"); } catch (_) {}
+      try { await admin.rpc("revoke_user_sessions", { _user: target_user_id }); } catch (_) {}
       await admin.from("staff_audit_log").insert({
         staff_user_id: callerId,
         action: "reset_staff_password",

@@ -7,6 +7,8 @@ import { MobileRevenueBar } from "./MobileRevenueBar";
 import { GlobalSearchDialog } from "./GlobalSearchDialog";
 import { NotificationPanel, useNotificationCount } from "@/components/NotificationPanel";
 import { KycOnboardingPopup } from "@/components/KycOnboardingPopup";
+import { PinnedNotices } from "@/features/notifications/PinnedNotices";
+import { useNotificationsLive } from "@/features/notifications/useNotificationsLive";
 import { Outlet, useNavigate } from "react-router-dom";
 
 import { AlertTriangle, ArrowRight, X as XIcon, CheckCircle2, Wallet, Search, Loader2 } from "lucide-react";
@@ -47,6 +49,8 @@ function DashboardLayoutInner() {
  usePrefetchDashboardData();
  useRealtimeSync();
  useSupportAlerts();
+ // Sino, avisos fixados da equipe e "Venda aprovada" / "Pix gerado" na tela.
+ useNotificationsLive();
  // Aquece os chunks das abas mais usadas em segundo plano (evita "só carregando").
  useEffect(() => { prefetchIdleRoutes(); }, []);
  // Identidade do seller: clara (a do cadastro) por padrão; escura só se o perfil escolher "escuro".
@@ -171,6 +175,7 @@ function DashboardLayoutInner() {
 
              <div ref={scrollRef} className={cn("dashboard-scroll-field relative z-10 flex-1 min-h-0", pathname === "/suporte" ? "flex flex-col overflow-hidden pb-20 xl:pb-0" : "overflow-y-auto overscroll-contain px-3 sm:px-5 md:px-8 pb-28 xl:pb-12")}>
    <div className={cn("mx-auto w-full", pathname === "/suporte" ? "flex min-h-0 flex-1 flex-col max-w-none" : "py-3 md:pb-8 md:pt-1", pathname !== "/suporte" && (pathname.startsWith("/premiacoes") ? "max-w-none" : "max-w-[1440px]"))}>
+  <PinnedNotices className={cn("shrink-0", pathname === "/suporte" ? "px-3 pt-3 sm:px-5 md:px-8" : "mb-4 md:mt-2")} />
   <div key={routeKey} className={cn("page-fluid", pathname === "/suporte" && "flex min-h-0 flex-1 flex-col")}>
   <Suspense fallback={<PageFallback />}><Outlet /></Suspense>
   </div>

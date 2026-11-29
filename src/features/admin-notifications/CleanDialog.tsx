@@ -54,7 +54,7 @@ export function CleanDialog({ open, onClose, readOld, readAll }: { open: boolean
       <div>
         <FieldLabel htmlFor="notifications-clean-scope">O que apagar</FieldLabel>
         <div id="notifications-clean-scope" role="group" aria-label="O que apagar" className="flex flex-wrap gap-2">
-          {CLEAN_SCOPES.map((s) => <Chip key={s.value} active={scope === s.value} onClick={() => setScope(s.value)}>{`${s.label} · ${fmt(s.value === "read_old" ? readOld : readAll)}`}</Chip>)}
+          {CLEAN_SCOPES.map((s) => <Chip key={s.value} active={scope === s.value} onClick={() => setScope(s.value)}>{`${s.label} (${fmt(s.value === "read_old" ? readOld : readAll)})`}</Chip>)}
         </div>
         <p className="mt-2 text-[13.5px] leading-relaxed text-muted-foreground">{current.effect} As que o seller ainda não abriu ficam. Não dá para desfazer.</p>
         {n === 0 && <p role="alert" className="mt-2 text-[13px] font-medium text-destructive">Não há notificações nesta opção.</p>}

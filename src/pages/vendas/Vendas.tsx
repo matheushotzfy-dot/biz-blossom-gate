@@ -63,6 +63,22 @@ export default function Vendas() {
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportFilters, setExportFilters] = useState<SalesExportFilters>({ search: "", statuses: [], productId: "", customerName: "", customerEmail: "" });
 
+  // `?venda=<id>` (aviso de venda, sino) abre o detalhe daquela venda. A RLS só devolve venda da própria conta.
+  const [linkedSale] = useState(() => {
+    const v = (params.get("venda") ?? "").trim();
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v : null;
+  });
+  useEffect(() => {
+    if (!linkedSale) return;
+    let alive = true;
+    void supabase.from("transactions").select("*").eq("id", linkedSale).maybeSingle().then(({ data, error }) => {
+      if (!alive) return;
+      if (data) setDetailTx(data as Tables<"transactions">);
+      else toast.error(error ? "Não foi possível abrir a venda agora." : "Não encontramos essa venda na sua conta.");
+    });
+    return () => { alive = false; };
+  }, [linkedSale]);
+
   // Debounce da busca: cada tecla dispara uma query no servidor.
   useEffect(() => {
     const id = window.setTimeout(() => setDebouncedSearch(search.trim()), 350);

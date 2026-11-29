@@ -112,9 +112,12 @@ Deno.serve(async (req) => {
       admin.rpc("bump_rate_limit", { _bucket_key: `sfa_user:${user.id}`, _window_seconds: 900, _max_count: 10 }),
       admin.rpc("bump_rate_limit", { _bucket_key: `sfa_ip:${requestIp}`, _window_seconds: 900, _max_count: 30 }),
     ]);
-    const allowed = (r: { data: unknown }) => {
+    // Falha fechada: se o limite não puder ser conferido, a senha não é testada (antes um erro no banco liberava
+    // tentativas ilimitadas de senha por aqui).
+    const allowed = (r: { data: unknown; error?: unknown }) => {
+      if (r.error) return false;
       const row = Array.isArray(r.data) ? r.data[0] : r.data;
-      return row == null || (row as { allowed?: boolean }).allowed !== false;
+      return row != null && (row as { allowed?: boolean }).allowed !== false;
     };
     if (!allowed(byUser) || !allowed(byIp)) {
       await admin.from("security_audit_log").insert({
@@ -133,6 +136,8 @@ Deno.serve(async (req) => {
       email: user.email,
       password: parsed.data.password,
     });
+    // A conferência da senha abre uma sessão nova; ela é encerrada na hora para não sobrar sessão sem dono.
+    if (verified?.session) await verificationClient.auth.signOut({ scope: "local" }).catch(() => undefined);
     if (verificationError || verified.user?.id !== user.id) {
       await admin.from("security_audit_log").insert({
         event_type: "sensitive_financial_bad_password",

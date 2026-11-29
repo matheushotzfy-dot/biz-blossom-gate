@@ -10,8 +10,12 @@ import { dateLabel } from "@/features/admin-disputes/disputesModel";
 import { Info } from "@/features/admin-disputes/parts";
 import { Block, Figure, ToneTag } from "@/features/admin-products/parts";
 import { friendlyError } from "@/lib/friendlyError";
+import { linkLabel } from "@/features/notifications/noticeModel";
 import { BATCH_KEY, callRpc, useRefreshNotifications } from "./notificationsApi";
 import { parseBatch, readPct, readText, retractedText, sellersText, typeInfo, type AvisoItem, type BatchDetail } from "./notificationsModel";
+
+/** "Para 40 sellers, enviado há 2 h" (sem separadores soltos). */
+const sentLine = (n: number, at: string) => `Para ${sellersText(n)}, enviado ${agoLabel(at)}`;
 
 function Loading() {
   return <p className="flex items-center gap-2 py-8 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando o aviso…</p>;
@@ -69,7 +73,7 @@ function Body({ id, seed, onClose }: { id: string; seed: AvisoItem | null; onClo
   return (
     <>
       <DialogHead icon={<Megaphone className="h-5 w-5" />} title={d?.title ?? seed?.title ?? "Aviso enviado"}
-        subtitle={d ? `${sellersText(d.recipients)} · ${agoLabel(d.sent_at)}` : seed ? `${sellersText(seed.recipients)} · ${agoLabel(seed.sent_at)}` : "Aviso enviado"}
+        subtitle={d ? sentLine(d.recipients, d.sent_at) : seed ? sentLine(seed.recipients, seed.sent_at) : "Aviso enviado"}
         aside={<ToneTag tone={t.tone}>{t.label}</ToneTag>} />
       <div className="flex min-h-0 flex-1 flex-col">
         <DialogBody>
@@ -110,7 +114,10 @@ function Detail({ d }: { d: BatchDetail }) {
                   <p className="truncate text-[13.5px] font-semibold text-foreground">{r.name}</p>
                   {r.email && r.email !== r.name && <p className="truncate text-[12.5px] text-muted-foreground">{r.email}</p>}
                 </div>
-                <ToneTag tone={r.is_read ? "success" : "warning"}>{r.is_read ? "Leu" : "Não leu"}</ToneTag>
+                <div className="flex shrink-0 items-center gap-2">
+                  {r.is_read && r.read_at && <span className="hidden text-[12.5px] text-muted-foreground sm:inline">{agoLabel(r.read_at)}</span>}
+                  <ToneTag tone={r.is_read ? "success" : "warning"}>{r.is_read ? "Leu" : "Não leu"}</ToneTag>
+                </div>
               </li>
             ))}
           </ul>
@@ -122,6 +129,8 @@ function Detail({ d }: { d: BatchDetail }) {
         <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">
           <Info label="Enviado em">{dateLabel(d.sent_at)}</Info>
           <Info label="Enviado por">{d.sent_by_name ?? "Equipe"}</Info>
+          <Info label="Botão no aviso">{d.link_path ? `${linkLabel(d.link_path)} (${d.link_path})` : "Sem botão"}</Info>
+          <Info label="No painel do seller">Fixado no topo até ele clicar em Li e entendi</Info>
         </div>
       </Block>
     </>

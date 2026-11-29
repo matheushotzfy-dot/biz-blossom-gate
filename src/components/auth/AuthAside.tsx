@@ -171,7 +171,7 @@ export function AuthAside({ mode = "login", step = 1, preview, className }: Auth
             </div>
             <div className="vp-auth-note" aria-hidden="true">
               <span className="vp-auth-note-icon"><Bell /></span>
-              <span className="min-w-0"><b>Nova venda aprovada</b><small>Você recebeu R$ 278,42 líquidos.</small></span>
+              <span className="min-w-0"><b>Venda aprovada</b><small>Você recebe R$ 278,42.</small></span>
             </div>
             <figcaption>Tela real do painel. Nomes e valores são exemplos.</figcaption>
           </figure>

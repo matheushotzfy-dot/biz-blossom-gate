@@ -63,7 +63,10 @@ export function applyDiscount(type: string, value: number, price: number): { dis
 export function parseAmount(raw: string): number {
   const s = raw.trim().replace(/\s/g, "");
   if (s === "") return NaN;
-  return Number(s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s);
+  if (s.includes(",")) return Number(s.replace(/\./g, "").replace(",", "."));
+  // "1.500" é mil e quinhentos no Brasil (antes virava R$ 1,50); ponto com 1 ou 2 casas continua decimal ("10.50").
+  if (/^\d{1,3}(\.\d{3})+$/.test(s)) return Number(s.replace(/\./g, ""));
+  return Number(s);
 }
 
 /** Hoje em São Paulo no formato AAAA-MM-DD (o que o campo de data usa). */

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Info, Loader2, Megaphone, Send, XCircle } from "lucide-react";
+import { Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { DialogBody, DialogError, DialogFoot, DialogHead, FieldHint, FieldLabel, dialogBox } from "@/components/seller-ui/form";
@@ -10,34 +10,12 @@ import { SellerPicker } from "@/features/admin-settings/SellerPicker";
 import type { SellerHit } from "@/features/admin-referrals/referralsModel";
 import { friendlyError } from "@/lib/friendlyError";
 import { cn } from "@/lib/utils";
+import { PinnedNotice } from "@/features/notifications/PinnedNotice";
 import { AUDIENCES_KEY, callRpc, useRefreshNotifications } from "./notificationsApi";
 import {
-  AUDIENCES, COMPOSE_TYPES, MESSAGE_MAX, TITLE_MAX, audienceCount, checkCompose, cleanText, parseAudiences, parseSendResult, sellersText, sendConfirmText, sentText,
+  AUDIENCES, COMPOSE_TYPES, LINK_MAX, LINK_PRESETS, MESSAGE_MAX, TITLE_MAX, audienceCount, checkCompose, cleanText, parseAudiences, parseSendResult, sellersText, sendConfirmText, sentText,
   type AudienceKey, type ComposeType,
 } from "./notificationsModel";
-
-const TYPE_ICON = { info: Info, announcement: Megaphone, warning: AlertTriangle, success: CheckCircle2, alert: XCircle } as const;
-const TYPE_DOT = {
-  info: "bg-info/15 text-info", announcement: "bg-primary/15 text-primary", warning: "bg-warning/15 text-warning",
-  success: "bg-success/15 text-success", alert: "bg-destructive/15 text-destructive",
-} as const;
-
-/** Como o aviso aparece no sino do painel do seller. */
-function Preview({ type, title, message }: { type: ComposeType; title: string; message: string }) {
-  const Icon = TYPE_ICON[type];
-  const t = cleanText(title);
-  const m = cleanText(message);
-  return (
-    <div className="flex gap-3 rounded-[14px] bg-muted/40 p-4" aria-label="Prévia do aviso">
-      <span aria-hidden className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-full", TYPE_DOT[type])}><Icon className="h-4 w-4" /></span>
-      <div className="min-w-0 flex-1">
-        <p className={cn("break-words text-[13.5px] font-bold leading-snug", t ? "text-foreground" : "text-muted-foreground/70")}>{t || "Título do aviso"}</p>
-        <p className={cn("mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-relaxed", m ? "text-muted-foreground" : "text-muted-foreground/70")}>{m || "A mensagem aparece aqui."}</p>
-        <p className="mt-1.5 text-[12px] text-muted-foreground/80">agora há pouco</p>
-      </div>
-    </div>
-  );
-}
 
 /** Novo aviso para os sellers. Para vários sellers pede a senha de novo; para um só, não. */
 export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -48,12 +26,14 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [type, setType] = useState<ComposeType>("info");
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
+  const [linkChoice, setLinkChoice] = useState("");
+  const [customLink, setCustomLink] = useState("");
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setAudience("all"); setSeller(null); setType("info"); setTitle(""); setMessage(""); setTouched(false); setServerError(null);
+    setAudience("all"); setSeller(null); setType("info"); setTitle(""); setMessage(""); setLinkChoice(""); setCustomLink(""); setTouched(false); setServerError(null);
   }, [open]);
 
   const aq = useQuery({
@@ -62,7 +42,8 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
     queryFn: async () => parseAudiences(await callRpc("get_admin_notification_audiences")),
   });
   const count = audienceCount(aq.data, audience);
-  const problems = checkCompose({ audience, seller, title, message, count });
+  const link = (linkChoice === "custom" ? customLink : linkChoice).trim();
+  const problems = checkCompose({ audience, seller, title, message, count, link });
   const invalid = Object.keys(problems).length > 0;
   const typeNow = COMPOSE_TYPES.find((t) => t.value === type)!;
   const changed = cleanText(title) !== title.trim() || cleanText(message) !== message.trim();
@@ -70,6 +51,7 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
   const send = useMutation({
     mutationFn: async () => parseSendResult(await callRpc("admin_send_notification", {
       _audience: audience, _user_id: audience === "one" ? seller?.user_id ?? null : null, _title: cleanText(title), _message: cleanText(message), _type: type,
+      _link: link || null,
     })),
     onSuccess: (r) => {
       toast.success(sentText(r.delivered, r.name));
@@ -94,7 +76,7 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
     <>
       <Dialog open={open} onOpenChange={(o) => { if (!o && !send.isPending) onClose(); }}>
         <DialogContent className={dialogBox("lg")}>
-          <DialogHead icon={<Send className="h-5 w-5" />} title="Novo aviso" subtitle="Aparece no sino do painel do seller, com o selo de não lido." />
+          <DialogHead icon={<Send className="h-5 w-5" />} title="Novo aviso" subtitle="Fica fixado no topo do painel do seller até ele clicar em Li e entendi." />
           <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
             <DialogBody>
               <div>
@@ -102,7 +84,7 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
                 <div role="group" aria-label="Para quem" className="flex flex-wrap gap-2">
                   {AUDIENCES.map((a) => {
                     const n = a.value === "one" ? null : audienceCount(aq.data, a.value);
-                    return <Chip key={a.value} active={audience === a.value} onClick={() => { setAudience(a.value); setServerError(null); }}>{n === null ? a.label : `${a.label} · ${n.toLocaleString("pt-BR")}`}</Chip>;
+                    return <Chip key={a.value} active={audience === a.value} onClick={() => { setAudience(a.value); setServerError(null); }}>{n === null ? a.label : `${a.label} (${n.toLocaleString("pt-BR")})`}</Chip>;
                   })}
                 </div>
                 {touched && problems.audience ? <p role="alert" className="mt-1.5 text-[12.5px] font-medium text-destructive">{problems.audience}</p>
@@ -141,8 +123,24 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
               </div>
 
               <div>
+                <FieldLabel>Botão no aviso</FieldLabel>
+                <div role="group" aria-label="Página que o aviso abre" className="flex flex-wrap gap-2">
+                  {LINK_PRESETS.map((l) => <Chip key={l.value || "none"} active={linkChoice === l.value} onClick={() => setLinkChoice(l.value)}>{l.label}</Chip>)}
+                </div>
+                {linkChoice === "custom" && (
+                  <input id="notification-link" className="vp-field mt-2.5" autoComplete="off" spellCheck={false} maxLength={LINK_MAX + 20} value={customLink}
+                    onChange={(e) => setCustomLink(e.target.value)} placeholder="/vendas/cupons" aria-label="Caminho da página"
+                    aria-invalid={touched && !!problems.link} aria-describedby="notification-link-msg" />
+                )}
+                {touched && problems.link
+                  ? <p id="notification-link-msg" role="alert" className="mt-1.5 text-[12.5px] font-medium text-destructive">{problems.link}</p>
+                  : <FieldHint>{link ? "O seller vê um botão que abre essa página do painel. Abrir não conta como lido." : "Sem botão: o aviso só tem o Li e entendi."}</FieldHint>}
+              </div>
+
+              <div>
                 <FieldLabel>Prévia</FieldLabel>
-                <Preview type={type} title={title} message={message} />
+                <div role="group" aria-label="Prévia do aviso"><PinnedNotice preview compact notice={{ title: cleanText(title), message: cleanText(message), type, created_at: new Date().toISOString(), link_path: problems.link ? null : link || null, batch_id: "preview" }} /></div>
+                <FieldHint>É assim que aparece no topo do painel do seller, em todas as páginas.</FieldHint>
               </div>
             </DialogBody>
             {serverError && <DialogError>{serverError}</DialogError>}

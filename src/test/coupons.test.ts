@@ -27,6 +27,11 @@ describe("cupons: entrada do vendedor", () => {
     expect(parseAmount("1.250,50")).toBe(1250.5);
     expect(parseAmount("12,5")).toBe(12.5);
     expect(parseAmount("30")).toBe(30);
+    // milhar com ponto, como se escreve no Brasil, e decimal com ponto continuam valendo
+    expect(parseAmount("1.500")).toBe(1500);
+    expect(parseAmount("12.345.678")).toBe(12345678);
+    expect(parseAmount("10.50")).toBe(10.5);
+    expect(parseAmount("10.5")).toBe(10.5);
     expect(Number.isNaN(parseAmount(""))).toBe(true);
     expect(Number.isNaN(parseAmount("abc"))).toBe(true);
   });

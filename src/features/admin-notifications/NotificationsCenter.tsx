@@ -73,7 +73,7 @@ function Center() {
         : { tone: "neutral" as const, label: "Nenhum aviso enviado ainda" };
 
   const pills = useMemo(() => VIEW_PILLS.map((p) => ({
-    ...p, label: prog ? `${p.label} · ${(p.value === "avisos" ? prog.avisos : prog.total).toLocaleString("pt-BR")}` : p.label,
+    ...p, label: prog ? `${p.label} (${(p.value === "avisos" ? prog.avisos : prog.total).toLocaleString("pt-BR")})` : p.label,
   })), [prog]);
   // só os tipos que existem nesta busca (mais o escolhido, para ele poder ser desligado)
   const typeChips = useMemo(() => Object.entries(typeCounts).filter(([, c]) => c > 0 || false)
@@ -117,7 +117,7 @@ function Center() {
           <div role="group" aria-label="Tipo de notificação" className="mb-4 flex flex-wrap gap-2">
             <Chip active={type === "all"} onClick={() => { setType("all"); setPage(1); }} className="!h-9 px-3.5 text-[13px]">Todos os tipos</Chip>
             {typeChips.map(([t, c]) => (
-              <Chip key={t} active={type === t} onClick={() => { setType(t); setPage(1); }} className="!h-9 px-3.5 text-[13px]">{typeInfo(t).label} · {c.toLocaleString("pt-BR")}</Chip>
+              <Chip key={t} active={type === t} onClick={() => { setType(t); setPage(1); }} className="!h-9 px-3.5 text-[13px]">{typeInfo(t).label} ({c.toLocaleString("pt-BR")})</Chip>
             ))}
           </div>
         )}

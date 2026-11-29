@@ -16,6 +16,11 @@ function getLoginFailure(authError: { code?: string; message?: string } | null) 
   const message = String(authError?.message ?? "").toLowerCase();
   // Anti-enumeração: a resposta ao cliente é sempre idêntica. O motivo real
   // fica apenas no `internalCode`, gravado no log de segurança do servidor.
+  // Conta banida no Auth (banimento da equipe): o Auth só diz isso depois de conferir a senha, então aqui a
+  // mensagem pode ser a de conta bloqueada, igual à de quem entra com a conta bloqueada no perfil.
+  if (code === "user_banned" || message.includes("banned")) {
+    return { status: 403, code: "account_blocked", internalCode: "user_banned", error: "Conta bloqueada. Fale com o suporte." };
+  }
   const internalCode = (code === "email_not_confirmed" || message.includes("email not confirmed"))
     ? "email_not_confirmed"
     : "invalid_credentials";
@@ -170,7 +175,8 @@ Deno.serve(async (req) => {
         email: trimmedEmail, success: false, scope,
       });
       // Revoke any leftover sessions so a banned user can't reuse an old refresh token
-      try { await adminClient.auth.admin.signOut(authData.user.id, "global"); } catch (_) {}
+      // auth.admin.signOut recebe um JWT (o id da conta não encerrava nada): encerra as sessões pelo banco.
+      try { await adminClient.rpc("revoke_user_sessions", { _user: authData.user.id }); } catch (_) {}
       const msg = isBlocked
         ? "Conta bloqueada. Contate o suporte."
         : "Conta congelada. Contate o suporte.";

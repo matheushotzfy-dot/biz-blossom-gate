@@ -36,7 +36,7 @@ export function AvisosList({ rows, onOpen }: { rows: AvisoItem[]; onOpen: (a: Av
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px] text-muted-foreground">
                   <ToneTag tone={t.tone}>{t.label}</ToneTag>
                   <span className="inline-flex items-center gap-1"><Users className="h-3.5 w-3.5" aria-hidden /> {recipientsLabel(a)}</span>
-                  <span title={dateLabel(a.sent_at)}>{agoLabel(a.sent_at)}{a.sent_by_name ? ` · ${a.sent_by_name}` : ""}</span>
+                  <span title={dateLabel(a.sent_at)}>{agoLabel(a.sent_at)}{a.sent_by_name ? `, por ${a.sent_by_name}` : ""}</span>
                 </div>
               </div>
             </div>
@@ -76,7 +76,7 @@ export function AllList({ rows }: { rows: NotifItem[] }) {
               <p className="mt-0.5 line-clamp-3 break-words text-[13px] leading-relaxed text-muted-foreground" title={n.message}>{n.message}</p>
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px] text-muted-foreground">
                 <ToneTag tone={t.tone}>{t.label}</ToneTag>
-                <span className="min-w-0 truncate">Para {who}{n.user_email && n.user_name ? ` · ${n.user_email}` : ""}</span>
+                <span className="min-w-0 truncate">Para {who}{n.user_email && n.user_name ? ` (${n.user_email})` : ""}</span>
               </div>
             </div>
             <div className="shrink-0 text-right">

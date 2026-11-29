@@ -19,14 +19,40 @@ export const VIEW_PILLS: { value: ViewKey; label: string }[] = [
   { value: "todas", label: "Todas as notificações" },
 ];
 
-/** Os tipos que a equipe pode mandar. O painel do seller põe comunicado, atenção e urgente em destaque até serem abertos. */
+/** Os tipos que a equipe pode mandar. Todo aviso fica fixado no topo do painel do seller até ele clicar em "Li e entendi"; o tipo muda a cor e o nome. */
 export const COMPOSE_TYPES: { value: ComposeType; label: string; hint: string; tone: Tone }[] = [
-  { value: "info", label: "Aviso", hint: "Informação comum. Aparece no sino do painel.", tone: "info" },
-  { value: "announcement", label: "Comunicado", hint: "Fica em destaque no topo do sino até o seller abrir.", tone: "info" },
-  { value: "warning", label: "Atenção", hint: "Pede cuidado. Fica em destaque no sino até o seller abrir.", tone: "warning" },
+  { value: "info", label: "Aviso", hint: "Informação comum, em verde.", tone: "info" },
+  { value: "announcement", label: "Comunicado", hint: "Novidade ou mudança na plataforma, em verde.", tone: "info" },
+  { value: "warning", label: "Atenção", hint: "Pede cuidado. Aparece em amarelo.", tone: "warning" },
   { value: "success", label: "Boa notícia", hint: "Algo positivo, como uma liberação.", tone: "success" },
-  { value: "alert", label: "Urgente", hint: "Problema que precisa de ação. Fica em destaque, em vermelho.", tone: "destructive" },
+  { value: "alert", label: "Urgente", hint: "Problema que precisa de ação. Aparece em vermelho.", tone: "destructive" },
 ];
+
+/** Páginas do painel do seller que o aviso pode abrir. "custom" deixa digitar outro caminho. */
+export const LINK_PRESETS: { value: string; label: string }[] = [
+  { value: "", label: "Sem link" },
+  { value: "/financeiro/saques", label: "Saldo e saques" },
+  { value: "/vendas", label: "Vendas" },
+  { value: "/financeiro/taxas", label: "Taxas" },
+  { value: "/perfil?tab=identidade", label: "Verificação" },
+  { value: "/vendas/produtos", label: "Produtos" },
+  { value: "/suporte", label: "Suporte" },
+  { value: "custom", label: "Outra página" },
+];
+export const LINK_MAX = 200;
+const LINK_RE = /^\/[A-Za-z0-9/_?=&.%#-]*$/;
+
+/** Mesma regra do banco: caminho do painel, começando com "/". Painel do admin e da equipe ficam de fora. */
+export function checkLink(raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return null;
+  if (/^https?:/i.test(v) || v.startsWith("//")) return "Use só o caminho da página, por exemplo /financeiro/saques.";
+  if (!v.startsWith("/")) return "O caminho começa com /, por exemplo /vendas.";
+  if (v.length > LINK_MAX) return `O caminho passa de ${LINK_MAX} caracteres.`;
+  if (!LINK_RE.test(v)) return "Use só letras sem acento, números e / ? = & - _ .";
+  if (/^\/(admin|gerentes|socio)/i.test(v)) return "Use uma página do painel do seller.";
+  return null;
+}
 
 const TYPE_INFO: Record<string, { label: string; tone: Tone }> = {
   info: { label: "Aviso", tone: "info" },
@@ -128,9 +154,9 @@ export function parseAudiences(raw: unknown): Audiences {
   return { all: num(raw.all), approved: num(raw.approved), pending: num(raw.pending) };
 }
 
-export interface BatchRecipient { user_id: string; name: string; email: string | null; is_read: boolean }
+export interface BatchRecipient { user_id: string; name: string; email: string | null; is_read: boolean; read_at: string | null }
 export interface BatchDetail {
-  batch_id: string; title: string; message: string; type: string; sent_at: string; sent_by_name: string | null;
+  batch_id: string; title: string; message: string; type: string; sent_at: string; sent_by_name: string | null; link_path: string | null;
   recipients: number; read: number; items: BatchRecipient[];
 }
 export function parseBatch(raw: unknown): BatchDetail {
@@ -138,8 +164,8 @@ export function parseBatch(raw: unknown): BatchDetail {
   const items = Array.isArray(raw.items) ? raw.items.filter(isObj) : [];
   return {
     batch_id: str(raw.batch_id), title: str(raw.title), message: str(raw.message), type: str(raw.type) || "info", sent_at: str(raw.sent_at),
-    sent_by_name: strOrNull(raw.sent_by_name), recipients: Math.max(0, num(raw.recipients)), read: Math.max(0, num(raw.read)),
-    items: items.map((i) => ({ user_id: str(i.user_id), name: str(i.name) || "Seller sem nome", email: strOrNull(i.email), is_read: i.is_read === true })),
+    sent_by_name: strOrNull(raw.sent_by_name), link_path: strOrNull(raw.link_path), recipients: Math.max(0, num(raw.recipients)), read: Math.max(0, num(raw.read)),
+    items: items.map((i) => ({ user_id: str(i.user_id), name: str(i.name) || "Seller sem nome", email: strOrNull(i.email), is_read: i.is_read === true, read_at: strOrNull(i.read_at) })),
   };
 }
 
@@ -184,8 +210,8 @@ export function cleanText(s: string): string {
   return s.replace(/<[^>]*>/g, "").replace(/javascript:/gi, "").trim();
 }
 
-export interface ComposeInput { audience: AudienceKey; seller: SellerHit | null; title: string; message: string; count: number | null }
-export type ComposeProblems = Partial<Record<"seller" | "title" | "message" | "audience", string>>;
+export interface ComposeInput { audience: AudienceKey; seller: SellerHit | null; title: string; message: string; count: number | null; link?: string }
+export type ComposeProblems = Partial<Record<"seller" | "title" | "message" | "audience" | "link", string>>;
 
 export function checkCompose(i: ComposeInput): ComposeProblems {
   const p: ComposeProblems = {};
@@ -197,6 +223,8 @@ export function checkCompose(i: ComposeInput): ComposeProblems {
   else if (title.length > TITLE_MAX) p.title = `O título passa de ${TITLE_MAX} caracteres.`;
   if (!message) p.message = "Escreva a mensagem do aviso.";
   else if (message.length > MESSAGE_MAX) p.message = `A mensagem passa de ${MESSAGE_MAX} caracteres.`;
+  const link = checkLink(i.link ?? "");
+  if (link) p.link = link;
   return p;
 }
 

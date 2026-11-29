@@ -19,7 +19,7 @@ vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
 import { toast } from "sonner";
 import NotificationsCenter from "@/features/admin-notifications/NotificationsCenter";
 import {
-  audienceCount, checkCompose, cleanText, cleanedText, parseAudiences, parseBatch, parseCleanResult, parseNotificationsPage, parseSendResult, readPct, readText,
+  audienceCount, checkCompose, checkLink, cleanText, cleanedText, parseAudiences, parseBatch, parseCleanResult, parseNotificationsPage, parseSendResult, readPct, readText,
   recipientsLabel, retractedText, sellersText, sendConfirmText, sentText, typeInfo,
 } from "@/features/admin-notifications/notificationsModel";
 
@@ -100,7 +100,10 @@ describe("notificationsModel", () => {
     expect(parseAudiences({ all: "10", approved: 4, pending: "x" })).toEqual({ all: 10, approved: 4, pending: 0 });
     expect(() => parseAudiences(null)).toThrow();
     const b = parseBatch(batch({ items: [{ user_id: "s1", name: "", email: null, is_read: 1 }] }));
-    expect(b.items[0]).toEqual({ user_id: "s1", name: "Seller sem nome", email: null, is_read: false });
+    expect(b.items[0]).toEqual({ user_id: "s1", name: "Seller sem nome", email: null, is_read: false, read_at: null });
+    const r = parseBatch(batch({ link_path: "/financeiro/saques", items: [{ user_id: "s2", name: "Caio", email: null, is_read: true, read_at: "2026-11-28T12:00:00Z" }] }));
+    expect(r.link_path).toBe("/financeiro/saques");
+    expect(r.items[0].read_at).toBe("2026-11-28T12:00:00Z");
     expect(() => parseBatch({})).toThrow();
     expect(parseSendResult({ delivered: "7", name: "" })).toEqual({ delivered: 7, name: null });
     expect(parseSendResult(null)).toEqual({ delivered: 0, name: null });
@@ -177,8 +180,8 @@ describe("NotificationsCenter", () => {
     expect(await screen.findByText("Manutenção programada no sábado")).toBeInTheDocument();
     expect(calls("get_admin_notifications_page")[0]).toEqual({ _view: "avisos", _type: null, _search: null, _page: 1, _page_size: 25 });
     expect(from).not.toHaveBeenCalled();
-    expect(screen.getByText("Avisos enviados · 3")).toBeInTheDocument();
-    expect(screen.getByText("Todas as notificações · 1.204")).toBeInTheDocument();
+    expect(screen.getByText("Avisos enviados (3)")).toBeInTheDocument();
+    expect(screen.getByText("Todas as notificações (1.204)")).toBeInTheDocument();
     expect(screen.getByText("65%")).toBeInTheDocument();
     expect(screen.getByText("338 de 520")).toBeInTheDocument();
     expect(screen.getByText("301 de 482 leram")).toBeInTheDocument();
@@ -196,7 +199,7 @@ describe("NotificationsCenter", () => {
     expect(calls("get_admin_notifications_page").at(-1)).toMatchObject({ _view: "todas", _type: null, _search: null, _page: 1 });
     expect(screen.getByText("Aviso da equipe")).toBeInTheDocument();
     expect(screen.getByText("Para Sem destinatário (registro antigo)")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Disputa aberta · 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Disputa aberta (1)" }));
     await waitFor(() => expect(calls("get_admin_notifications_page").at(-1)).toMatchObject({ _view: "todas", _type: "dispute_opened" }));
     fireEvent.change(screen.getByLabelText("Buscar notificações"), { target: { value: "  caio " } });
     await waitFor(() => expect(calls("get_admin_notifications_page").at(-1)).toMatchObject({ _view: "todas", _type: "dispute_opened", _search: "caio", _page: 1 }));
@@ -210,7 +213,7 @@ describe("NotificationsCenter", () => {
     await screen.findByText("Manutenção programada no sábado");
     fireEvent.click(screen.getByRole("button", { name: /Todas as notificações/ }));
     await screen.findByText("Análise aberta em uma venda");
-    fireEvent.click(screen.getByRole("button", { name: "Disputa aberta · 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Disputa aberta (1)" }));
     fireEvent.click(screen.getByRole("button", { name: /Avisos enviados/ }));
     await waitFor(() => expect(calls("get_admin_notifications_page").at(-1)).toMatchObject({ _view: "avisos", _type: null }));
   });
@@ -240,7 +243,7 @@ describe("NotificationsCenter", () => {
     handlers.get_admin_notifications_page = () => ({ data: avisosPage(avisos(), { program: program({ total: 315573, size_bytes: 135_000_000 }) }), error: null });
     wrap(<NotificationsCenter />);
     expect(await screen.findByText(/Registro grande: /)).toBeInTheDocument();
-    expect(screen.getByText("Todas as notificações · 315.573")).toBeInTheDocument();
+    expect(screen.getByText("Todas as notificações (315.573)")).toBeInTheDocument();
   });
 });
 
@@ -256,9 +259,9 @@ describe("novo aviso", () => {
 
   it("mostra quantos sellers recebem e a prévia com o texto já limpo", async () => {
     const dlg = await open();
-    expect(await within(dlg).findByRole("button", { name: "Todos os sellers · 482" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(dlg).getByRole("button", { name: "Cadastro aprovado · 440" })).toBeInTheDocument();
-    expect(within(dlg).getByRole("button", { name: "Aguardando aprovação · 42" })).toBeInTheDocument();
+    expect(await within(dlg).findByRole("button", { name: "Todos os sellers (482)" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dlg).getByRole("button", { name: "Cadastro aprovado (440)" })).toBeInTheDocument();
+    expect(within(dlg).getByRole("button", { name: "Aguardando aprovação (42)" })).toBeInTheDocument();
     expect(within(dlg).getByText("Vai chegar para 482 sellers.")).toBeInTheDocument();
     fireEvent.change(within(dlg).getByLabelText("Título"), { target: { value: "Oi <b>time</b>" } });
     fireEvent.change(within(dlg).getByLabelText("Mensagem"), { target: { value: "Texto javascript:x" } });
@@ -281,14 +284,14 @@ describe("novo aviso", () => {
   it("para todos: pede a senha, manda o tipo escolhido e avisa quantos receberam", async () => {
     handlers.admin_send_notification = () => ({ data: { delivered: 482, name: null, batch_id: "b9" }, error: null });
     const dlg = await open();
-    await within(dlg).findByRole("button", { name: "Todos os sellers · 482" });
+    await within(dlg).findByRole("button", { name: "Todos os sellers (482)" });
     fireEvent.click(within(dlg).getByRole("button", { name: "Comunicado" }));
-    expect(within(dlg).getByText(/Fica em destaque no topo do sino/)).toBeInTheDocument();
+    expect(within(dlg).getByText(/Novidade ou mudança na plataforma/)).toBeInTheDocument();
     fireEvent.change(within(dlg).getByLabelText("Título"), { target: { value: "Manutenção no sábado" } });
     fireEvent.change(within(dlg).getByLabelText("Mensagem"), { target: { value: "Ficamos fora do ar por 2 horas." } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Enviar aviso" }));
     await waitFor(() => expect(calls("admin_send_notification")).toHaveLength(1));
-    expect(calls("admin_send_notification")[0]).toEqual({ _audience: "all", _user_id: null, _title: "Manutenção no sábado", _message: "Ficamos fora do ar por 2 horas.", _type: "announcement" });
+    expect(calls("admin_send_notification")[0]).toEqual({ _audience: "all", _user_id: null, _title: "Manutenção no sábado", _message: "Ficamos fora do ar por 2 horas.", _type: "announcement", _link: null });
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(confirmSpy.mock.calls[0][0]).toMatch(/Enviar o aviso “Manutenção no sábado” para 482 sellers\./);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Aviso enviado para 482 sellers."));
@@ -299,7 +302,7 @@ describe("novo aviso", () => {
   it("só cadastro aprovado: manda o público certo, com a contagem dele na confirmação", async () => {
     handlers.admin_send_notification = () => ({ data: { delivered: 440, name: null }, error: null });
     const dlg = await open();
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Cadastro aprovado · 440" }));
+    fireEvent.click(await within(dlg).findByRole("button", { name: "Cadastro aprovado (440)" }));
     expect(within(dlg).getByText("Vai chegar para 440 sellers.")).toBeInTheDocument();
     fireEvent.change(within(dlg).getByLabelText("Título"), { target: { value: "Novidade" } });
     fireEvent.change(within(dlg).getByLabelText("Mensagem"), { target: { value: "Chegou o recurso novo." } });
@@ -312,12 +315,41 @@ describe("novo aviso", () => {
   it("público vazio barra o envio", async () => {
     handlers.get_admin_notification_audiences = () => ({ data: { all: 482, approved: 440, pending: 0 }, error: null });
     const dlg = await open();
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Aguardando aprovação · 0" }));
+    fireEvent.click(await within(dlg).findByRole("button", { name: "Aguardando aprovação (0)" }));
     fireEvent.change(within(dlg).getByLabelText("Título"), { target: { value: "Oi" } });
     fireEvent.change(within(dlg).getByLabelText("Mensagem"), { target: { value: "Tudo certo" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Enviar aviso" }));
     expect(await within(dlg).findByText("Ninguém está nessa lista agora.")).toBeInTheDocument();
     expect(calls("admin_send_notification")).toHaveLength(0);
+  });
+
+  it("botão no aviso: página pronta vai junto; caminho de fora é barrado", async () => {
+    handlers.admin_send_notification = () => ({ data: { delivered: 482, name: null, batch_id: "b9" }, error: null });
+    const dlg = await open();
+    await within(dlg).findByRole("button", { name: "Todos os sellers (482)" });
+    fireEvent.change(within(dlg).getByLabelText("Título"), { target: { value: "Confira seus dados" } });
+    fireEvent.change(within(dlg).getByLabelText("Mensagem"), { target: { value: "Revise a chave Pix." } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Outra página" }));
+    fireEvent.change(within(dlg).getByLabelText("Caminho da página"), { target: { value: "https://golpe.com" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Enviar aviso" }));
+    expect(await within(dlg).findByText("Use só o caminho da página, por exemplo /financeiro/saques.")).toBeInTheDocument();
+    expect(calls("admin_send_notification")).toHaveLength(0);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Saldo e saques" }));
+    const preview = within(dlg).getByLabelText("Prévia do aviso");
+    expect(within(preview).getByText("Abrir Saldo e saques")).toBeInTheDocument();
+    expect(within(preview).getByText("Li e entendi")).toBeInTheDocument();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Enviar aviso" }));
+    await waitFor(() => expect(calls("admin_send_notification")).toHaveLength(1));
+    expect(calls("admin_send_notification")[0]).toMatchObject({ _audience: "all", _link: "/financeiro/saques" });
+  });
+
+  it("checkLink espelha a regra do banco", () => {
+    expect(checkLink("")).toBeNull();
+    expect(checkLink("/vendas/cupons")).toBeNull();
+    expect(checkLink("vendas")).toBe("O caminho começa com /, por exemplo /vendas.");
+    expect(checkLink("//golpe.com")).toBe("Use só o caminho da página, por exemplo /financeiro/saques.");
+    expect(checkLink("/promoção")).toBe("Use só letras sem acento, números e / ? = & - _ .");
+    expect(checkLink("/admin-matheus")).toBe("Use uma página do painel do seller.");
   });
 
   it("para um seller: busca no servidor, não pede senha de novo e avisa o nome", async () => {
@@ -335,7 +367,7 @@ describe("novo aviso", () => {
     expect(within(dlg).getByText("Vai para Marina Duarte.")).toBeInTheDocument();
     fireEvent.click(within(dlg).getByRole("button", { name: "Enviar aviso" }));
     await waitFor(() => expect(calls("admin_send_notification")).toHaveLength(1));
-    expect(calls("admin_send_notification")[0]).toEqual({ _audience: "one", _user_id: "s1", _title: "Cadastro aprovado", _message: "Já dá para vender.", _type: "info" });
+    expect(calls("admin_send_notification")[0]).toEqual({ _audience: "one", _user_id: "s1", _title: "Cadastro aprovado", _message: "Já dá para vender.", _type: "info", _link: null });
     expect(confirmSpy).not.toHaveBeenCalled();
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Aviso enviado para Marina Duarte."));
   });
@@ -343,7 +375,7 @@ describe("novo aviso", () => {
   it("erro do servidor fica dentro da janela, que continua aberta com o texto", async () => {
     handlers.admin_send_notification = () => ({ data: null, error: { message: "reautenticação necessária: confirme sua senha" } });
     const dlg = await open();
-    await within(dlg).findByRole("button", { name: "Todos os sellers · 482" });
+    await within(dlg).findByRole("button", { name: "Todos os sellers (482)" });
     fireEvent.change(within(dlg).getByLabelText("Título"), { target: { value: "Oi" } });
     fireEvent.change(within(dlg).getByLabelText("Mensagem"), { target: { value: "Tudo certo" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Enviar aviso" }));
@@ -355,7 +387,7 @@ describe("novo aviso", () => {
   it("quando o servidor devolve um erro sem texto útil, a mensagem não vaza SQL", async () => {
     handlers.admin_send_notification = () => ({ data: null, error: { message: 'relation "public.notifications" does not exist' } });
     const dlg = await open();
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Todos os sellers · 482" }));
+    fireEvent.click(await within(dlg).findByRole("button", { name: "Todos os sellers (482)" }));
     fireEvent.change(within(dlg).getByLabelText("Título"), { target: { value: "Oi" } });
     fireEvent.change(within(dlg).getByLabelText("Mensagem"), { target: { value: "Tudo certo" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Enviar aviso" }));
@@ -465,13 +497,13 @@ describe("limpeza", () => {
     const dlg = await openClean();
     expect(within(dlg).getByText("Apagar notificações lidas?")).toBeInTheDocument();
     expect(within(dlg).getByText("792 notificações lidas hoje")).toBeInTheDocument();
-    expect(within(dlg).getByRole("button", { name: "Lidas há mais de 30 dias · 640" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dlg).getByRole("button", { name: "Lidas há mais de 30 dias (640)" })).toHaveAttribute("aria-pressed", "true");
     expect(within(dlg).getByText(/As que o seller ainda não abriu ficam/)).toBeInTheDocument();
     fireEvent.click(within(dlg).getByRole("button", { name: "Apagar" }));
     expect(await within(dlg).findByRole("alert")).toHaveTextContent(/mínimo 5/);
     expect(calls("admin_clean_notifications")).toHaveLength(0);
     expect(confirmSpy).not.toHaveBeenCalled();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Todas as lidas · 792" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Todas as lidas (792)" }));
     fireEvent.click(within(dlg).getByRole("button", { name: "Registros de teste" }));
     fireEvent.click(within(dlg).getByRole("button", { name: "Apagar" }));
     await waitFor(() => expect(calls("admin_clean_notifications")).toHaveLength(1));

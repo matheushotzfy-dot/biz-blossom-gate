@@ -401,11 +401,13 @@ export default function CourseBuilder() {
     setUploadingVideo({ lessonId, name: file.name });
     // {dono}/{curso}/…: é o que a política do storage exige para gravar e para o aluno matriculado ler.
     const path = courseFilePath(user.id, courseId, "videos", file.name.split(".").pop() || "mp4");
-    const { error } = await supabase.storage.from("course-content").upload(path, file);
+    const { error } = await supabase.storage.from("course-content").upload(path, file, { contentType: file.type || "application/octet-stream" });
     if (error) {
       uploadingVideoRef.current = false;
       setUploadingVideo(null);
-      toast.error("Não foi possível enviar o vídeo. Confira a conexão e tente de novo.");
+      toast.error(/mime type/i.test(error.message)
+        ? "Este formato de vídeo não é aceito. Envie MP4, WebM ou MOV."
+        : "Não foi possível enviar o vídeo. Confira a conexão e tente de novo.");
       return;
     }
     const { data: urlData } = supabase.storage.from("course-content").getPublicUrl(path);
@@ -430,10 +432,12 @@ export default function CourseBuilder() {
     if (file.size > MAX_ATTACHMENT_BYTES) { toast.error("O arquivo passa de 50 MB."); return; }
     setUploadingAttachment(true);
     const path = courseFilePath(user.id, courseId, "attachments", file.name.split(".").pop() || "bin");
-    const { error: uploadError } = await supabase.storage.from("course-content").upload(path, file);
+    const { error: uploadError } = await supabase.storage.from("course-content").upload(path, file, { contentType: file.type || "application/octet-stream" });
     if (uploadError) {
       setUploadingAttachment(false);
-      toast.error("Não foi possível enviar o arquivo. Confira a conexão e tente de novo.");
+      toast.error(/mime type/i.test(uploadError.message)
+        ? "Este tipo de arquivo não é aceito. Envie PDF, documento, planilha, apresentação, imagem, áudio, vídeo ou arquivo compactado."
+        : "Não foi possível enviar o arquivo. Confira a conexão e tente de novo.");
       return;
     }
     const { data: urlData } = supabase.storage.from("course-content").getPublicUrl(path);

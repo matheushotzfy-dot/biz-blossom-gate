@@ -23,8 +23,8 @@ export function PanelWindow({ src, alt, eager = false, label = "Painel do vended
 
 /**
  * Topo: o verde da marca com o que é e para quem, e embaixo as duas pontas de uma venda — o cliente pagando
- * o Pix no celular, o painel do vendedor e o aviso "Nova venda aprovada" que o painel mostra (mesmo texto da
- * notificação real). As telas são capturas reais com dados de exemplo, e a legenda avisa.
+ * o Pix no celular, o painel do vendedor e o aviso "Venda aprovada" que o painel mostra (título e fim do texto da
+ * notificação real, `notify_transaction_paid`). As telas são capturas reais com dados de exemplo, e a legenda avisa.
  */
 export function HeroSection({ onSignup }: { onSignup: () => void }) {
   return (
@@ -60,8 +60,8 @@ export function HeroSection({ onSignup }: { onSignup: () => void }) {
             <div className="lp-toast">
               <span className="lp-toast-icon" aria-hidden="true"><Bell /></span>
               <span className="min-w-0">
-                <b>Nova venda aprovada</b>
-                <small>Você recebeu R$ 278,42 líquidos.</small>
+                <b>Venda aprovada</b>
+                <small>Você recebe R$ 278,42.</small>
               </span>
               <time aria-hidden="true">agora</time>
             </div>

@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { isRecentAuth, REAUTH_MESSAGE } from "../_shared/recent-auth.ts";
+import { isAllowedOrigin } from "../_shared/security.ts";
 
 const ALLOWED_ORIGINS = new Set([
   "https://hotzfy.com.br",
@@ -17,7 +19,7 @@ const CORS_BASE_HEADERS: Record<string, string> = {
 };
 function buildCors(req: Request): Record<string, string> {
   const origin = req.headers.get("Origin") ?? "";
-  const allowed = !origin || ALLOWED_ORIGINS.has(origin) || LOVABLE_PREVIEW_RE.test(origin);
+  const allowed = !origin || ALLOWED_ORIGINS.has(origin) || LOVABLE_PREVIEW_RE.test(origin) || isAllowedOrigin(origin);
   return allowed && origin
     ? { ...CORS_BASE_HEADERS, "Access-Control-Allow-Origin": origin }
     : CORS_BASE_HEADERS;
@@ -80,6 +82,14 @@ Deno.serve(async (req) => {
       return new Response(
         JSON.stringify({ success: false, error: "Forbidden" }),
         { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // Entrar como outra pessoa exige a senha do admin digitada nos últimos 10 minutos (conferido aqui no servidor).
+    if (!isRecentAuth(authHeader)) {
+      return new Response(
+        JSON.stringify({ success: false, error: REAUTH_MESSAGE, reauth: true }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 

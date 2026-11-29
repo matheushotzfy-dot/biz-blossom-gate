@@ -111,7 +111,8 @@ describe("topo e telas reais", () => {
     for (const i of imgs) expect(i.alt.length).toBeGreaterThan(20);
     expect(scene.textContent).toMatch(/Nomes e valores são exemplos/);
     // O aviso da venda repete o título da notificação real do painel (notify_transaction_paid).
-    expect(scene.textContent).toContain("Nova venda aprovada");
+    expect(scene.textContent).toContain("Venda aprovada");
+    expect(scene.textContent).toContain("Você recebe R$ 278,42.");
   });
 
   it("as abas do painel também andam com as setas para cima e para baixo", () => {

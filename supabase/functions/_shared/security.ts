@@ -16,9 +16,21 @@ const ALLOWED_ORIGINS = new Set<string>([
 // are trusted, not every *.lovable.app tenant.
 const PREVIEW_PROJECT_ID = "8b85380d-bbad-44c2-8000-ac99dd36affb";
 
-function isAllowedOrigin(origin: string | null): boolean {
+// Domínio novo do site (marca nova, domínio próprio) entra pelo segredo SITE_ORIGINS no Lovable, separado por
+// vírgula (ex.: "https://vemprapay.com.br,https://www.vemprapay.com.br"), sem precisar mudar código. Só https.
+export function extraOrigins(): Set<string> {
+  try {
+    const raw = (globalThis as { Deno?: { env: { get(k: string): string | undefined } } }).Deno?.env.get("SITE_ORIGINS") ?? "";
+    return new Set(raw.split(",").map((value) => value.trim().replace(/\/+$/, "")).filter((value) => /^https:\/\/[a-z0-9.-]+$/i.test(value)));
+  } catch {
+    return new Set();
+  }
+}
+
+export function isAllowedOrigin(origin: string | null): boolean {
   if (!origin) return false;
   if (ALLOWED_ORIGINS.has(origin)) return true;
+  if (extraOrigins().has(origin)) return true;
   try {
     const u = new URL(origin);
     if (u.protocol !== "https:") return false;

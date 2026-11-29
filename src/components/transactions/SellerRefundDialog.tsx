@@ -7,6 +7,7 @@ import { DialogBody, DialogError, DialogFoot, DialogHead, FormField, dialogBox }
 import { maskBRL, parseBRL, toMaskedBRL } from "@/components/seller-ui/money";
 import { supabase } from "@/integrations/supabase/client";
 import { formatCurrency } from "@/lib/utils";
+import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
 import type { Tables } from "@/integrations/supabase/types";
 
 export interface SellerRefundDialogProps {
@@ -53,17 +54,25 @@ export function SellerRefundDialog({ tx, onClose, onDone }: SellerRefundDialogPr
   const amountError = value <= 0 ? "Informe um valor maior que zero." : value > remaining + 0.004 ? `O máximo para esta venda é ${formatCurrency(remaining)}.` : null;
   const reasonError = cleanReason.length < REASON_MIN ? `Escreva pelo menos ${REASON_MIN} caracteres.` : null;
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!tx || busy) return;
-    setTouched(true);
-    if (amountError || reasonError) return;
+  const reauth = useSensitiveConfirm("Confirme sua senha");
+
+  // Devolver dinheiro pede a senha digitada nos últimos 10 minutos (o servidor confere); quando ele pede, a
+  // janela da senha abre e o mesmo reembolso é enviado de novo.
+  const send = async (txId: string, amountValue: number, why: string) => {
     setBusy(true); setError(null);
     const { error: err } = await supabase.rpc("seller_refund_transaction", {
-      _transaction_id: tx.id, _amount: Math.round(value * 100) / 100, _reason: cleanReason,
+      _transaction_id: txId, _amount: Math.round(amountValue * 100) / 100, _reason: why,
     });
     setBusy(false);
     if (err) {
+      if (/reautentica/i.test(err.message)) {
+        reauth.confirm(
+          "Para devolver dinheiro do seu saldo, digite a sua senha.",
+          () => send(txId, amountValue, why),
+          () => setError("O reembolso não foi feito: a senha não foi confirmada."),
+        );
+        return;
+      }
       const text = err.message.replace(/^P\d{4}:\s*/, "").trim();
       setError(text ? text.charAt(0).toUpperCase() + text.slice(1) : "Não foi possível reembolsar.");
       return;
@@ -72,6 +81,14 @@ export function SellerRefundDialog({ tx, onClose, onDone }: SellerRefundDialogPr
     await qc.invalidateQueries();
     onDone?.();
     onClose();
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tx || busy) return;
+    setTouched(true);
+    if (amountError || reasonError) return;
+    await send(tx.id, value, cleanReason);
   };
 
   return (
@@ -137,6 +154,7 @@ export function SellerRefundDialog({ tx, onClose, onDone }: SellerRefundDialogPr
           </DialogFoot>
         </form>
       </DialogContent>
+      {reauth.dialog}
     </Dialog>
   );
 }
