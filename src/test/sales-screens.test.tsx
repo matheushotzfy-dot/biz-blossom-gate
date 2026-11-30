@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { render, screen, within } from "@testing-library/react";
-import { SalesOverview, deltaText, pointLabel } from "@/components/sales/SalesOverview";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { approvalByMethod, approvalRate, deltaText, pctText } from "@/components/sales/salesSummary";
+import { SalesLedger } from "@/components/sales/SalesLedger";
 import { buildSeries } from "@/components/home/series";
-import { dayHeading, groupByDay, timeLabel } from "@/components/seller-ui/txMeta";
 import { expiryNote, linkConversion, linkStatus } from "@/features/payment-links/PaymentLinkList";
 import { estimatedMonthly, planMonthlyValue } from "@/components/subscriptions/planMeta";
 import type { Plan } from "@/components/subscriptions/types";
@@ -11,44 +11,26 @@ import type { PaymentLink } from "@/features/payment-links/types";
 
 const text = (el: HTMLElement) => (el.textContent ?? "").replace(/\u00a0/g, " ");
 
-const STATS: DashboardStats = {
-  current: {
-    total_count: 11, approved_count: 9, revenue: 897.3, net_revenue: 835.03, unique_customers: 6, chargeback_count: 0,
-    pix_total: 5, pix_approved: 5, card_total: 6, card_approved: 4, boleto_total: 0, boleto_approved: 0,
-  },
-  previous: { approved_count: 7, revenue: 600 },
-  series: [],
-  global: { pending_balance: 0, received_today: 0, disputed_amount: 0 },
+const CUR: DashboardStats["current"] = {
+  total_count: 11, approved_count: 9, revenue: 897.3, net_revenue: 835.03, unique_customers: 6, chargeback_count: 0,
+  pix_total: 5, pix_approved: 5, card_total: 6, card_approved: 4, boleto_total: 0, boleto_approved: 0,
 };
 
 describe("resumo de vendas", () => {
-  it("mostra o líquido, o que os clientes pagaram e a aprovação só das formas que tiveram cobrança", () => {
-    render(<SalesOverview stats={STATS} points={[]} bucket="hour" hidden={false} />);
-    const box = screen.getByRole("region", { name: "Resumo do período" });
-    expect(text(box)).toContain("835,03");
-    expect(text(box)).toContain("Os clientes pagaram R$ 897,30.");
-    expect(text(box)).toContain("de 11 tentativas, 2 a mais que no período anterior");
-    // 835,03 ÷ 9 vendas pagas
-    expect(text(box)).toContain("92,78");
-    const methods = within(box).getAllByRole("listitem").map((li) => text(li));
-    expect(methods).toHaveLength(2);
-    expect(methods[0]).toContain("Pix100%5 de 5 cobranças pagas");
-    expect(methods[1]).toContain("Cartão66,7%4 de 6 cobranças pagas");
-    expect(text(box)).toContain("81,8% no geral");
-    expect(text(box)).not.toContain("Boleto");
+  it("a aprovação é a parte das cobranças que foi paga", () => {
+    expect(pctText(approvalRate(CUR))).toBe("81,8%");
+    expect(approvalRate({ approved_count: 0, total_count: 0 })).toBe(0);
+    expect(approvalRate(undefined)).toBe(0);
+    expect(pctText(100)).toBe("100%");
   });
 
-  it("com os valores ocultos não vaza número nenhum", () => {
-    render(<SalesOverview stats={STATS} points={[]} bucket="hour" hidden />);
-    const box = screen.getByRole("region", { name: "Resumo do período" });
-    for (const leak of ["835", "897", "92,78", "81,8", "66,7", "de 11"]) expect(text(box)).not.toContain(leak);
-  });
-
-  it("sem cobrança no período diz isso em vez de mostrar barras vazias", () => {
-    const empty = { ...STATS, current: { ...STATS.current, total_count: 0, approved_count: 0, revenue: 0, net_revenue: 0, unique_customers: 0, pix_total: 0, pix_approved: 0, card_total: 0, card_approved: 0 } };
-    render(<SalesOverview stats={empty} points={[]} bucket="day" hidden={false} />);
-    expect(screen.getByText("Nenhuma cobrança foi gerada neste período.")).toBeTruthy();
-    expect(screen.getByText("Sem venda paga neste período.")).toBeTruthy();
+  it("separa a aprovação por forma de pagamento só quando mais de uma teve cobrança", () => {
+    expect(approvalByMethod(CUR)).toBe("Pix 100%, cartão 66,7%");
+    expect(approvalByMethod({ ...CUR, boleto_total: 2, boleto_approved: 1 })).toBe("Pix 100%, cartão 66,7%, boleto 50%");
+    // Com uma forma só, repetiria o número grande da célula.
+    expect(approvalByMethod({ ...CUR, card_total: 0, card_approved: 0 })).toBe("");
+    expect(approvalByMethod({ ...CUR, pix_total: 0, pix_approved: 0 })).toBe("");
+    expect(approvalByMethod(undefined)).toBe("");
   });
 
   it("compara com o período anterior sem inventar porcentagem", () => {
@@ -58,36 +40,44 @@ describe("resumo de vendas", () => {
     expect(deltaText(5, 0)).toBe("nenhuma no período anterior");
   });
 
-  it("a série sempre tem todos os intervalos e o mês leva o ano no rótulo", () => {
+  it("a série do Início sempre tem todos os intervalos", () => {
     const day = new Date(2026, 10, 29);
     const hours = buildSeries([{ bucket: "2026-11-29T05:00:00", revenue: 100, count: 1 }], day, day, "hour");
     expect(hours).toHaveLength(24);
     expect(hours[5].revenue).toBe(100);
-    const months = buildSeries([], new Date(2025, 10, 30), new Date(2026, 10, 29), "month");
-    expect(months).toHaveLength(13);
-    expect(pointLabel(months[0], "month")).toBe("nov 2025");
-    expect(pointLabel(months[12], "month")).toBe("nov 2026");
-    expect(pointLabel(hours[5], "hour")).toBe("5h");
+    expect(buildSeries([], new Date(2025, 10, 30), new Date(2026, 10, 29), "month")).toHaveLength(13);
   });
 });
 
-describe("lista de vendas por dia", () => {
-  const now = new Date("2026-11-29T15:00:00-03:00");
-  it("dá nome ao dia pelo horário de Brasília", () => {
-    expect(dayHeading("2026-11-29T09:00:00-03:00", now)).toBe("Hoje");
-    expect(dayHeading("2026-11-28T23:59:00-03:00", now)).toBe("Ontem");
-    expect(dayHeading("2026-11-26T12:00:00-03:00", now)).toBe("26 de novembro");
-    expect(dayHeading("2025-12-31T12:00:00-03:00", now)).toBe("31 de dezembro de 2025");
-    // 01:30 UTC do dia 29 ainda é dia 28 em Brasília.
-    expect(dayHeading("2026-11-29T01:30:00Z", now)).toBe("Ontem");
-    expect(dayHeading("nada", now)).toBe("Sem data");
-    expect(timeLabel("2026-11-29T12:05:00Z")).toBe("09:05");
+describe("lista de vendas", () => {
+  const tx = (o: Record<string, unknown>) => ({ id: "t1", created_at: new Date().toISOString(), status: "approved", amount: 297, net_amount: 278.42, payment_method: "pix", customer_name: "Mariana Costa", customer_email: "m@exemplo.com", product_id: "p1", is_simulated: false, ...o }) as never;
+  const base = { items: [tx({})], products: { p1: "Método Escala 10x" }, hidden: false, loading: false, error: false, onRetry: () => {}, onOpen: () => {}, search: "", onSearch: () => {}, status: "all" as const, onStatus: () => {}, productId: "", onProduct: () => {}, page: 1, pageSize: 25, total: 1, onPage: () => {}, onCreateLink: () => {} };
+  const two = [{ id: "p1", name: "Método Escala 10x" }, { id: "p2", name: "Comunidade Premium" }];
+
+  it("segue o padrão das outras listas: filtros, cabeçalho de colunas e uma linha por venda", () => {
+    render(<SalesLedger {...base} productOptions={two} />);
+    const table = screen.getByRole("table", { name: "Vendas" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Cliente", "Método", "Status", "Quando", "Valor"]);
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(2);
+    expect(text(rows[1])).toContain("Mariana Costa");
+    expect(text(rows[1])).toMatch(/Hoje, \d{2}:\d{2}/);
+    expect(text(rows[1])).toContain("líquido R$ 278,42");
   });
 
-  it("junta as vendas seguidas do mesmo dia sem mudar a ordem", () => {
-    const rows = [{ id: "a", at: "2026-11-29T10:00:00-03:00" }, { id: "b", at: "2026-11-29T08:00:00-03:00" }, { id: "c", at: "2026-11-28T08:00:00-03:00" }];
-    const groups = groupByDay(rows, (r) => r.at, now);
-    expect(groups.map((g) => [g.day, g.items.map((i) => i.id)])).toEqual([["Hoje", ["a", "b"]], ["Ontem", ["c"]]]);
+  it("o filtro de produto só aparece quando há mais de um produto", () => {
+    const { rerender } = render(<SalesLedger {...base} productOptions={[two[0]]} />);
+    expect(screen.queryByRole("combobox", { name: "Filtrar por produto" })).toBeNull();
+    rerender(<SalesLedger {...base} productOptions={two} />);
+    expect(screen.getByRole("combobox", { name: "Filtrar por produto" }).textContent).toContain("Todos os produtos");
+  });
+
+  it("sem resultado com produto escolhido, Limpar filtros tira também o produto", () => {
+    const calls: string[] = [];
+    render(<SalesLedger {...base} items={[]} total={0} productId="p2" productOptions={two} onProduct={(v) => calls.push(`produto:${v}`)} onStatus={(v) => calls.push(`status:${v}`)} onSearch={(v) => calls.push(`busca:${v}`)} />);
+    expect(screen.getByText("Nenhuma venda encontrada")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    expect(calls.sort()).toEqual(["busca:", "produto:", "status:all"]);
   });
 });
 

@@ -72,7 +72,7 @@ export function PaymentLinkList({ links, loading, hasAny, copiedId, onCopy, onEd
         <span>Link</span>
         <span>Dos cliques aos pagamentos</span>
         <span className="text-right">Receita</span>
-        <span className="w-[214px]" />
+        <span className="w-[226px]" />
       </div>
       <ul className="border-t border-border lg:border-t-0">
         {links.map((link) => {
@@ -122,7 +122,7 @@ export function PaymentLinkList({ links, loading, hasAny, copiedId, onCopy, onEd
                   <Money value={Number(link.total_revenue)} className={cn("text-[17px] font-extrabold tracking-[-0.03em]", Number(link.total_revenue) > 0 ? "vp-green-ink" : "text-muted-foreground")} centsClassName="opacity-70" />
                 </div>
 
-                <div className="flex items-center gap-2 lg:w-[214px] lg:justify-end">
+                <div className="flex items-center gap-2 lg:w-[226px] lg:justify-end">
                   <button type="button" onClick={() => onCopy(link)} className="vp-ghost !h-10 flex-1 !px-4 text-[13.5px] lg:flex-none" aria-label={copied ? `Link de ${link.title} copiado` : `Copiar o link de ${link.title}`}>
                     {copied ? <Check className="h-4 w-4 text-primary" /> : <Copy className="h-4 w-4" />}
                     {copied ? "Copiado" : "Copiar link"}

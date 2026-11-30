@@ -10,8 +10,9 @@ import { deriveTransactionStatus } from "@/lib/utils";
 import { format, differenceInDays } from "date-fns";
 import type { DateRange } from "react-day-picker";
 import { PageHead } from "@/components/seller-ui/PageHead";
-import { SalesOverview } from "@/components/sales/SalesOverview";
-import { buildSeries } from "@/components/home/series";
+import { StatBand } from "@/components/seller-ui/StatBand";
+import { Money } from "@/components/home/Money";
+import { approvalByMethod, approvalRate, deltaText, pctText } from "@/components/sales/salesSummary";
 import { SectionTabs } from "@/components/seller-ui/SectionTabs";
 import { SalesLedger } from "@/components/sales/SalesLedger";
 import type { SalesStatusKey } from "@/lib/sales-status-filter";
@@ -41,6 +42,8 @@ const EXPORT_STATUS_LABEL: Record<string, string> = {
 
 const PAGE_SIZE = 25;
 
+const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
 export default function Vendas() {
   const { data: products = [] } = useProducts();
   // A busca global (Ctrl-K) chega aqui com `?search=`: já abre filtrado e olhando o último ano, não só o dia de hoje.
@@ -56,6 +59,7 @@ export default function Vendas() {
   const range = useMemo<DateRange>(() => ({ from: periodValue.from, to: periodValue.to }), [periodValue]);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<SalesStatusKey>("all");
+  const [productId, setProductId] = useState("");
   const navigate = useNavigate();
   const [exporting, setExporting] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -96,19 +100,21 @@ export default function Vendas() {
   // Agregados idênticos aos do Dashboard (mesma RPC, mesma janela) — sem cálculo no cliente.
   const { data: dashStats, isError: statsError, refetch: refetchStats } = useDashboardStats(rangeStart, rangeEnd, bucket);
   const cur = dashStats?.current;
-  const points = useMemo(() => buildSeries(dashStats?.series ?? [], rangeStart, rangeEnd, bucket), [dashStats, rangeStart, rangeEnd, bucket]);
 
   const {
     data: pageData,
     isLoading: txLoading,
     isError: txError,
     refetch: refetchTx,
-  } = useTransactionsPage({ from: rangeStart, to: rangeEnd, page, pageSize: PAGE_SIZE, search: debouncedSearch, status });
+  } = useTransactionsPage({ from: rangeStart, to: rangeEnd, page, pageSize: PAGE_SIZE, search: debouncedSearch, status, productId: productId || undefined });
 
   const paged = pageData?.rows ?? [];
   const totalRows = pageData?.total ?? 0;
 
   const applyPeriod = (v: PeriodValue) => setPeriodValue(v);
+
+  // O filtro por produto só lista o que pode ter venda: produtos da conta, em ordem alfabética.
+  const productOptions = useMemo(() => products.map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name, "pt-BR")), [products]);
 
   const prodsMap = useMemo(() => {
     const m: Record<string, string> = {};
@@ -116,7 +122,7 @@ export default function Vendas() {
     return m;
   }, [products]);
 
-  useEffect(() => { setPage(1); }, [debouncedSearch, rangeStart, rangeEnd, status]);
+  useEffect(() => { setPage(1); }, [debouncedSearch, rangeStart, rangeEnd, status, productId]);
 
 
 
@@ -252,6 +258,18 @@ export default function Vendas() {
   };
 
 
+  // Tudo vem do agregado do servidor (`get_seller_dashboard_stats`), nunca da lista paginada.
+  const summary = useMemo(() => ({
+    net: Number(cur?.net_revenue ?? 0),
+    gross: Number(cur?.revenue ?? 0),
+    approved: Number(cur?.approved_count ?? 0),
+    total: Number(cur?.total_count ?? 0),
+    previous: Number(dashStats?.previous?.approved_count ?? 0),
+    rate: approvalRate(cur),
+    byMethod: approvalByMethod(cur),
+  }), [cur, dashStats]);
+  const mask = (v: string) => (privacyHidden ? "••••" : v);
+
   const rangeLabel = periodLabel(periodValue);
 
   return (
@@ -291,7 +309,15 @@ export default function Vendas() {
           <button type="button" onClick={() => void refetchStats()} className="vp-ghost h-10 px-4 text-[13.5px]">Tentar de novo</button>
         </div>
       ) : (
-        <SalesOverview stats={dashStats} points={points} bucket={bucket} hidden={privacyHidden} />
+        <StatBand
+          label="Resumo do período"
+          cells={[
+            { label: "Faturamento líquido", featured: true, loading: !cur, value: privacyHidden ? "R$ ••••" : <Money value={summary.net} centsClassName="opacity-70" />, sub: privacyHidden ? "Depois das taxas" : summary.gross > 0 ? `Os clientes pagaram ${brl(summary.gross)}` : "Depois das taxas" },
+            { label: "Vendas pagas", loading: !cur, value: mask(summary.approved.toLocaleString("pt-BR")), sub: privacyHidden ? "No período escolhido" : deltaText(summary.approved, summary.previous).replace(/^./, (c) => c.toUpperCase()) },
+            { label: "Ticket médio", loading: !cur, value: privacyHidden ? "R$ ••••" : <Money value={summary.approved > 0 ? summary.net / summary.approved : 0} centsClassName="opacity-70" />, sub: "Líquido por venda paga" },
+            { label: "Aprovação", loading: !cur, value: mask(pctText(summary.rate)), meter: privacyHidden ? 0 : summary.rate, sub: privacyHidden ? "Das cobranças geradas" : summary.total === 0 ? "Nenhuma cobrança no período" : summary.byMethod || `${summary.approved.toLocaleString("pt-BR")} de ${summary.total.toLocaleString("pt-BR")} ${summary.total === 1 ? "cobrança paga" : "cobranças pagas"}` },
+          ]}
+        />
       )}
 
       <SalesLedger
@@ -306,6 +332,9 @@ export default function Vendas() {
         onSearch={setSearch}
         status={status}
         onStatus={setStatus}
+        productId={productId}
+        onProduct={setProductId}
+        productOptions={productOptions}
         page={page}
         pageSize={PAGE_SIZE}
         total={totalRows}

@@ -124,6 +124,8 @@ export type TransactionsPageParams = {
   pageSize: number;
   search?: string;
   status?: SalesStatusKey;
+  /** Só as vendas deste produto (vazio = todos). */
+  productId?: string;
 };
 
 /**
@@ -131,14 +133,14 @@ export type TransactionsPageParams = {
  * Evita divergência entre a lista e os agregados: ambos passam a olhar a mesma janela
  * de datas, sem o teto de 500 linhas no cliente.
  */
-export function useTransactionsPage({ from, to, page, pageSize, search, status = "all" }: TransactionsPageParams) {
+export function useTransactionsPage({ from, to, page, pageSize, search, status = "all", productId }: TransactionsPageParams) {
   const { user } = useAuth();
   const fromIso = from.toISOString();
   const toIso = to.toISOString();
   const term = (search ?? "").trim();
 
   return useQuery({
-    queryKey: ["transactions_page", user?.id, fromIso, toIso, page, pageSize, term, status],
+    queryKey: ["transactions_page", user?.id, fromIso, toIso, page, pageSize, term, status, productId ?? ""],
     queryFn: async ({ signal }) => {
       if (!user) throw new Error("Sessão necessária");
       const offset = (page - 1) * pageSize;
@@ -148,6 +150,8 @@ export function useTransactionsPage({ from, to, page, pageSize, search, status =
         .eq("user_id", user.id)
         .gte("created_at", fromIso)
         .lte("created_at", toIso);
+
+      if (productId) query = query.eq("product_id", productId);
 
       const clause = salesStatusClause(status);
       if (clause.statusIn) query = query.in("status", clause.statusIn);

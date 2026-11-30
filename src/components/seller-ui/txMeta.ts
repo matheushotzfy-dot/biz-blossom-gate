@@ -30,34 +30,3 @@ export function whenLabel(iso: string): string {
   if (key === new Date(Date.now() - 864e5).toLocaleDateString("pt-BR", { timeZone: SP })) return `Ontem, ${t}`;
   return `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short", timeZone: SP }).replace(".", "")}, ${t}`;
 }
-
-const spDay = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone: SP });
-
-/** Só a hora, no horário de Brasília: "14:32". */
-export function timeLabel(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: SP });
-}
-
-/** Título do dia de uma lista: "Hoje", "Ontem" ou "26 de novembro" (com o ano quando não é o atual). Dia de Brasília. */
-export function dayHeading(iso: string, now: Date = new Date()): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "Sem data";
-  const key = spDay(d);
-  if (key === spDay(now)) return "Hoje";
-  if (key === spDay(new Date(now.getTime() - 864e5))) return "Ontem";
-  const sameYear = key.slice(-4) === spDay(now).slice(-4);
-  return d.toLocaleDateString("pt-BR", { day: "numeric", month: "long", timeZone: SP, ...(sameYear ? {} : { year: "numeric" }) });
-}
-
-/** Junta itens seguidos do mesmo dia, mantendo a ordem em que vieram. */
-export function groupByDay<T>(items: T[], dateOf: (item: T) => string, now: Date = new Date()): { day: string; items: T[] }[] {
-  const out: { day: string; items: T[] }[] = [];
-  for (const item of items) {
-    const day = dayHeading(dateOf(item), now);
-    const last = out[out.length - 1];
-    if (last && last.day === day) last.items.push(item);
-    else out.push({ day, items: [item] });
-  }
-  return out;
-}

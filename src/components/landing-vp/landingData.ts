@@ -70,7 +70,7 @@ export const TOUR: readonly TourTab[] = [
     title: "Cada pagamento com o status real.",
     points: ["Filtros por período, status e produto", "Valor cobrado e líquido de cada venda", "Exporta a lista em CSV ou Excel"],
     image: painelVendas,
-    alt: "Vendas: faturamento do período, aprovação por forma de pagamento e a lista de vendas com o status de cada uma",
+    alt: "Vendas: faturamento, ticket médio e aprovação do período, e a lista de vendas com forma de pagamento, status e valor",
   },
   {
     id: "checkout",
