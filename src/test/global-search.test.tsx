@@ -43,6 +43,7 @@ function setup() {
 const type = (input: HTMLInputElement, value: string) => fireEvent.change(input, { target: { value } });
 
 beforeEach(() => {
+  localStorage.clear();
   mock.calls.length = 0;
   mock.responses = {};
 });

@@ -161,8 +161,8 @@ export default function Produtos() {
       .update({ status: next })
       .eq("id", product.id)
       .eq("user_id", user.id);
-    if (error) { toast.error("Erro ao alterar status"); return; }
-    toast.success(next === "active" ? "Vendas reativadas!" : "Vendas pausadas. Produto fora do checkout público.");
+    if (error) { toast.error(/^A equipe /.test(error.message ?? "") ? error.message : "Não foi possível mudar a situação do produto. Tente de novo."); return; }
+    toast.success(next === "active" ? "Vendas reativadas" : "Vendas pausadas. O link de venda fica fora do ar.");
     await loadProducts();
   }, [user, loadProducts]);
 

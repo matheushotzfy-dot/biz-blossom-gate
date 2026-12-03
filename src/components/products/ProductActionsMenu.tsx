@@ -11,21 +11,17 @@ import {
   Files,
   Pause,
   Play,
-  type LucideIcon,
+  Package,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { SellerMenuItem } from "@/components/seller-ui/menu";
+import { StatusPill } from "@/components/seller-ui/tx";
 import { cn } from "@/lib/utils";
 
 import type { Product } from "./productPresentation";
-import { formatCurrency, getEffectiveStatus, isCheckoutLive } from "./productPresentation";
+import { STATUS_META, formatCurrency, getEffectiveStatus, isCheckoutLive } from "./productPresentation";
 
 export type ProductMenuHandlers = {
   onCopyLink: (product: Product) => void;
@@ -45,12 +41,12 @@ type ProductActionsMenuProps = ProductMenuHandlers & {
   triggerLabel?: string;
 };
 
-type Row = {
-  icon: LucideIcon;
-  label: string;
-  action: () => void;
-  variant?: "default" | "destructive";
-};
+/** Pausar só existe para produto no ar; reativar, só para o que o próprio vendedor pausou. Rascunho e produto em revisão não têm o que ligar. */
+export function toggleAction(product: Product): "pause" | "resume" | null {
+  if (product.status === "active") return "pause";
+  if (product.status === "inactive") return "resume";
+  return null;
+}
 
 export function ProductActionsMenu({
   copied,
@@ -67,48 +63,11 @@ export function ProductActionsMenu({
   onToggleStatus,
 }: ProductActionsMenuProps) {
   const navigate = useNavigate();
-  const isActive = getEffectiveStatus(product) === "active";
-
-  const manage: Row[] = [
-    { icon: Pencil, label: "Editar produto", action: () => onEditProduct(product) },
-    { icon: Files, label: "Duplicar", action: () => onDuplicateProduct(product) },
-    { icon: isActive ? Pause : Play, label: isActive ? "Pausar vendas" : "Reativar vendas", action: () => onToggleStatus(product) },
-    { icon: Palette, label: "Checkout builder", action: () => navigate(`/vendas/produtos/${product.id}/checkout-builder`, { state: { product } }) },
-    { icon: GraduationCap, label: "Área de membros", action: () => onOpenMembers(product) },
-  ];
-
-  const distribute: Row[] = [
-    ...(isCheckoutLive(product)
-      ? [
-          { icon: copied ? CheckCircle2 : Copy, label: copied ? "Link copiado" : "Copiar checkout", action: () => onCopyLink(product) },
-          { icon: ExternalLink, label: "Abrir checkout", action: () => onOpenCheckout(product) },
-        ]
-      : []),
-    { icon: Crosshair, label: "Pixels e rastreamento", action: () => onOpenPixels(product) },
-  ];
-
+  const status = getEffectiveStatus(product);
+  const meta = STATUS_META[status] ?? STATUS_META.draft;
+  const live = isCheckoutLive(product);
+  const toggle = toggleAction(product);
   const labeledTrigger = Boolean(triggerLabel);
-
-  const renderRow = (row: Row) => {
-    const isDestructive = row.variant === "destructive";
-    return (
-      <DropdownMenuItem
-        key={row.label}
-        onClick={row.action}
-        className={cn(
-          "group flex h-12 cursor-pointer items-center gap-3 rounded-[16px] px-2.5 text-[14.5px] font-semibold outline-none transition-colors",
-          isDestructive
-            ? "text-destructive focus:bg-destructive/10 data-[highlighted]:bg-destructive/10"
-            : "text-foreground/85 focus:bg-muted data-[highlighted]:bg-muted focus:text-foreground",
-        )}
-      >
-        <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors", isDestructive ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground group-data-[highlighted]:bg-primary group-data-[highlighted]:text-primary-foreground")}>
-          <row.icon className="h-[18px] w-[18px]" strokeWidth={2} />
-        </span>
-        <span className="truncate">{row.label}</span>
-      </DropdownMenuItem>
-    );
-  };
 
   return (
     <DropdownMenu modal={false}>
@@ -130,37 +89,53 @@ export function ProductActionsMenu({
         </button>
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent
-        align="end"
-        side="bottom"
-        sideOffset={6}
-        collisionPadding={16}
-        className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-72 overflow-y-auto rounded-[22px] border border-border bg-popover p-2 shadow-[0_24px_48px_-24px_hsl(222_47%_11%/.35)]"
-      >
-        <div className="px-3 pb-2 pt-2">
-          <p className="truncate font-heading text-[16px] font-extrabold tracking-[-0.02em] text-foreground">
-            {product.name || "Sem nome"}
-          </p>
-          <p className="text-[13px] text-muted-foreground">{formatCurrency(Number(product.price))}</p>
+      <DropdownMenuContent align="end" side="bottom" sideOffset={8} collisionPadding={16} className="vp-menu max-h-[var(--radix-dropdown-menu-content-available-height)] w-[304px] overflow-y-auto">
+        {/* De qual produto é o menu, e em que situação ele está. */}
+        <div className="flex items-center gap-3 px-2 pb-2.5 pt-1.5">
+          <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-[13px] bg-muted text-muted-foreground">
+            {product.image_url ? <img src={product.image_url} alt="" className="h-full w-full object-cover" /> : <Package className="h-5 w-5" aria-hidden />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[15px] font-extrabold tracking-[-0.02em] text-foreground">{product.name || "Sem nome"}</p>
+            <p className="mt-0.5 flex items-center gap-2 text-[13px] text-muted-foreground">
+              <span className="tabular-nums">{formatCurrency(Number(product.price))}</span>
+              <StatusPill tone={meta.tone} label={meta.label} />
+            </p>
+          </div>
         </div>
-        <DropdownMenuSeparator className="my-1 bg-border" />
 
-        {manage.map(renderRow)}
-
-        {distribute.length > 0 && (
-          <>
-            <DropdownMenuSeparator className="my-1 bg-border" />
-            {distribute.map(renderRow)}
-          </>
+        {/* O link de venda é o que mais se usa: fica em cima, em dois botões. Sem link no ar, o menu diz por quê. */}
+        {live ? (
+          <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2 px-1 pb-1.5">
+            <DropdownMenuItem onSelect={(e) => { e.preventDefault(); onCopyLink(product); }} className="vp-menu-tile rounded-[14px]">
+              {copied ? <CheckCircle2 aria-hidden /> : <Copy aria-hidden />}
+              {copied ? "Link copiado" : "Copiar link"}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onOpenCheckout(product)} className="vp-menu-tile rounded-[14px]">
+              <ExternalLink aria-hidden />
+              Abrir checkout
+            </DropdownMenuItem>
+          </div>
+        ) : (
+          <p className="mx-1 mb-1.5 rounded-[14px] bg-muted px-3.5 py-2.5 text-[12.5px] leading-snug text-muted-foreground">
+            {status === "pending_review" ? "Em análise pela equipe. O link de venda abre quando o produto for aprovado."
+              : status === "inactive" ? "Vendas pausadas: o link de venda está fora do ar."
+              : "Rascunho: termine o cadastro para ter o link de venda."}
+          </p>
         )}
 
-        <DropdownMenuSeparator className="my-1 bg-border" />
-        {renderRow({
-          icon: Trash2,
-          label: "Excluir produto",
-          variant: "destructive",
-          action: () => onDeleteProduct(product),
-        })}
+        <div role="separator" className="vp-menu-sep" />
+        <SellerMenuItem icon={Pencil} label="Editar produto" onSelect={() => onEditProduct(product)} />
+        <SellerMenuItem icon={Palette} label="Personalizar checkout" onSelect={() => navigate(`/vendas/produtos/${product.id}/checkout-builder`, { state: { product } })} />
+        <SellerMenuItem icon={GraduationCap} label="Área de membros" onSelect={() => onOpenMembers(product)} />
+        <SellerMenuItem icon={Crosshair} label="Pixels e rastreamento" onSelect={() => onOpenPixels(product)} />
+
+        <div role="separator" className="vp-menu-sep" />
+        <SellerMenuItem icon={Files} label="Duplicar" onSelect={() => onDuplicateProduct(product)} />
+        {toggle && <SellerMenuItem icon={toggle === "pause" ? Pause : Play} label={toggle === "pause" ? "Pausar vendas" : "Reativar vendas"} onSelect={() => onToggleStatus(product)} />}
+
+        <div role="separator" className="vp-menu-sep" />
+        <SellerMenuItem icon={Trash2} label="Excluir produto" destructive onSelect={() => onDeleteProduct(product)} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

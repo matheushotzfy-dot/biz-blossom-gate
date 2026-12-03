@@ -5,7 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { Money } from "@/components/home/Money";
 import { useSignOut } from "@/hooks/useSignOut";
 import type { KycKey } from "@/components/account/accountMeta";
-import { AccountMenuContent } from "./AccountMenu";
+import { AccountMenuContent, accountMenuPanel } from "./AccountMenu";
 import { firstNameOf, initialOf } from "./accountMenu";
 import { useTheme } from "@/hooks/useTheme";
 import { cn } from "@/lib/utils";
@@ -29,7 +29,7 @@ export interface SellerTopbarProps {
   onToggleHidden: () => void;
 }
 
-/** Barra superior do conteúdo: busca, saldo à mão, aparência, avisos e conta. Só desktop/tablet. */
+/** Barra superior do conteúdo: a lupa da busca (Ctrl K), saldo à mão, aparência, avisos e conta. Só no computador. */
 export function SellerTopbar(p: SellerTopbarProps) {
   const { theme, toggleTheme } = useTheme();
   const first = firstNameOf(p.name);
@@ -39,17 +39,10 @@ export function SellerTopbar(p: SellerTopbarProps) {
 
   return (
     <header className="sticky top-0 z-30 hidden h-[84px] shrink-0 items-center gap-3 bg-background/85 px-8 backdrop-blur-xl xl:flex">
-      <button
-        onClick={p.onOpenSearch}
-        aria-label="Buscar (Ctrl K)"
-        className="flex h-[46px] w-full min-w-0 max-w-[440px] items-center gap-3 rounded-full border border-border bg-card px-4 text-left text-[14px] text-muted-foreground shadow-[0_1px_2px_hsl(222_47%_11%/.04)] transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-      >
-        <Search className="h-[18px] w-[18px] shrink-0 text-foreground" />
-        <span className="flex-1 truncate">Buscar vendas, produtos ou clientes</span>
-        <kbd className="hidden whitespace-nowrap rounded-md border border-border bg-muted px-1.5 py-0.5 font-sans text-[11px] font-semibold xl:inline">Ctrl K</kbd>
-      </button>
-
       <div className="ml-auto flex items-center gap-2.5">
+        <button onClick={p.onOpenSearch} className="vp-orb !h-[46px] !w-[46px]" aria-label="Buscar" aria-keyshortcuts="Control+K Meta+K" title="Buscar (Ctrl K)">
+          <Search className="h-[18px] w-[18px]" />
+        </button>
         {/* Saldo sempre à vista; o olho oculta valores em todas as telas. */}
         <div className="flex h-[46px] items-center rounded-full bg-accent pl-1.5 pr-1.5 text-accent-foreground">
           <Link to="/financeiro/saques" className="flex items-center gap-2.5 rounded-full py-1 pl-0.5 pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" aria-label="Ver saldo e saques">
@@ -95,7 +88,7 @@ export function SellerTopbar(p: SellerTopbarProps) {
             </span>
             <ChevronDown className="h-4 w-4 text-muted-foreground" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" sideOffset={8} className="w-[336px] max-w-[calc(100vw-24px)] rounded-[20px] p-2">
+          <DropdownMenuContent align="end" sideOffset={10} collisionPadding={12} className={accountMenuPanel}>
             <AccountMenuContent name={p.name} email={p.email} avatarUrl={p.avatarUrl} kyc={p.kyc ?? (p.kycApproved ? "approved" : "pending")} onSignOut={() => void signOut()} />
           </DropdownMenuContent>
         </DropdownMenu>

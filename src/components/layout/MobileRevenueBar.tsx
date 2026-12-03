@@ -8,7 +8,7 @@ import { useLedgerBalance } from "@/hooks/useQueryData";
 import { NotificationPanel, useNotificationCount } from "@/components/NotificationPanel";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { AccountMenuContent } from "@/components/seller-shell/AccountMenu";
+import { AccountMenuContent, accountMenuPanel } from "@/components/seller-shell/AccountMenu";
 import { initialOf } from "@/components/seller-shell/accountMenu";
 import { useKycStatus } from "@/hooks/useKycStatus";
 import { useSignOut } from "@/hooks/useSignOut";
@@ -60,7 +60,7 @@ export function MobileRevenueBar() {
                 <AvatarFallback className="bg-accent text-[14px] font-bold text-accent-foreground">{initialOf(profile?.full_name)}</AvatarFallback>
               </Avatar>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={8} className="w-[316px] max-w-[calc(100vw-24px)] rounded-[20px] p-2">
+            <DropdownMenuContent align="end" sideOffset={8} collisionPadding={12} className={accountMenuPanel}>
               <AccountMenuContent
                 name={profile?.full_name}
                 email={profile?.email}
@@ -69,11 +69,9 @@ export function MobileRevenueBar() {
                 onSignOut={() => void signOut()}
                 extra={
                   <>
-                    <DropdownMenuItem className="rounded-[14px] px-2.5 py-2" onSelect={(e) => { e.preventDefault(); toggleTheme(); }}>
-                      <span className="flex items-center gap-3">
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent text-accent-foreground">{theme === "dark" ? <Sun className="h-[17px] w-[17px]" aria-hidden /> : <Moon className="h-[17px] w-[17px]" aria-hidden />}</span>
-                        <span className="text-[14px] font-semibold text-foreground">{theme === "dark" ? "Usar tema claro" : "Usar tema escuro"}</span>
-                      </span>
+                    <DropdownMenuItem className="vp-menu-item rounded-[14px]" onSelect={(e) => { e.preventDefault(); toggleTheme(); }}>
+                      <span className="vp-menu-chip">{theme === "dark" ? <Sun aria-hidden /> : <Moon aria-hidden />}</span>
+                      {theme === "dark" ? "Usar tema claro" : "Usar tema escuro"}
                     </DropdownMenuItem>
                   </>
                 }

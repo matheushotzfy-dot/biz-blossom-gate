@@ -48,3 +48,63 @@ describe("menu lateral", () => {
     expect(screen.getByRole("link", { name: "Início" }).getAttribute("href")).toBe("/dashboard");
   });
 });
+
+// O jsdom não tem PointerEvent; sem ele o tipo do ponteiro (mouse ou toque) não chega ao componente.
+if (typeof window.PointerEvent === "undefined") {
+  class PointerEventShim extends MouseEvent {
+    pointerType: string;
+    constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerType = init.pointerType ?? ""; }
+  }
+  (window as unknown as { PointerEvent: unknown }).PointerEvent = PointerEventShim;
+}
+
+describe("menu lateral: fixar e soltar", () => {
+  const rail = () => screen.getByRole("complementary", { name: "Menu principal" });
+
+  it("vem fixado e aberto; soltar guarda a escolha e o menu recolhe quando o mouse sai", async () => {
+    localStorage.clear();
+    setup("/dashboard");
+    expect(rail().getAttribute("data-open")).toBe("true");
+    fireEvent.pointerMove(rail(), { pointerType: "mouse" });
+    fireEvent.click(screen.getByRole("button", { name: "Soltar o menu" }));
+    expect(localStorage.getItem("vp-rail-pinned")).toBe("0");
+    // Continua aberto enquanto o mouse está em cima.
+    expect(rail().getAttribute("data-open")).toBe("true");
+    expect(screen.getByRole("button", { name: "Fixar o menu aberto" }).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.pointerLeave(rail(), { pointerType: "mouse" });
+    await new Promise((r) => setTimeout(r, 320));
+    expect(rail().getAttribute("data-open")).toBe("false");
+  });
+
+  it("solto, abre ao passar o mouse (não ao só atravessar), e fixar de novo segura aberto", async () => {
+    localStorage.setItem("vp-rail-pinned", "0");
+    setup("/dashboard");
+    expect(rail().getAttribute("data-open")).toBe("false");
+    // Atravessou e saiu antes do tempo: não abre.
+    fireEvent.pointerMove(rail(), { pointerType: "mouse" });
+    fireEvent.pointerLeave(rail(), { pointerType: "mouse" });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(rail().getAttribute("data-open")).toBe("false");
+    // Ficou em cima: abre.
+    fireEvent.pointerMove(rail(), { pointerType: "mouse" });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(rail().getAttribute("data-open")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Fixar o menu aberto" }));
+    expect(localStorage.getItem("vp-rail-pinned")).toBe("1");
+    fireEvent.pointerLeave(rail(), { pointerType: "mouse" });
+    await new Promise((r) => setTimeout(r, 320));
+    expect(rail().getAttribute("data-open")).toBe("true");
+    localStorage.clear();
+  });
+
+  it("solto e aberto, o Esc recolhe", async () => {
+    localStorage.setItem("vp-rail-pinned", "0");
+    setup("/dashboard");
+    fireEvent.pointerMove(rail(), { pointerType: "mouse" });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(rail().getAttribute("data-open")).toBe("true");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(rail().getAttribute("data-open")).toBe("false");
+    localStorage.clear();
+  });
+});

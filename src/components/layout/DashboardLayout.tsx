@@ -11,9 +11,7 @@ import { PinnedNotices } from "@/features/notifications/PinnedNotices";
 import { useNotificationsLive } from "@/features/notifications/useNotificationsLive";
 import { Outlet, useNavigate } from "react-router-dom";
 
-import { AlertTriangle, ArrowRight, X as XIcon, CheckCircle2, Wallet, Search, Loader2 } from "lucide-react";
-import { IrisIcon, SunDialIcon, MoonDialIcon, SignalBellIcon, PanelToggleIcon } from "@/components/icons/ShellIcons";
-import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { AlertTriangle, ArrowRight, Loader2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/hooks/useTheme";
 import { ProfileProvider, useProfile } from "@/hooks/useProfile";
@@ -68,57 +66,19 @@ function DashboardLayoutInner() {
   // trocar a query ali não pode remontar a tela.
   const routeKey = pathname === "/suporte" ? pathname : pathname + search;
  const scrollRef = useRef<HTMLDivElement>(null);
- const [showApproved, setShowApproved] = useState(false);
  const [searchOpen, setSearchOpen] = useState(false);
  const [notifOpen, setNotifOpen] = useState(false);
    const unreadCount = useNotificationCount();
    const { data: withdrawals = [] } = useWithdrawals();
    const { data: ledgerBalance = 0 } = useLedgerBalance();
    const { hidden: privacyHidden, toggle: togglePrivacy } = usePrivacyMode();
-   // Sidebar: fixada (pino) ou reduzida com expansão no hover
-   const [sidebarPinned, setSidebarPinned] = useState(() => {
-     try { return localStorage.getItem("sidebar_pinned") !== "false"; } catch { return true; }
-   });
-    const [sidebarHover, setSidebarHover] = useState(false);
-    const sidebarHoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const handleSidebarHover = (hovering: boolean) => {
-      if (sidebarHoverTimer.current) clearTimeout(sidebarHoverTimer.current);
-      // A abertura responde imediatamente; uma tolerância curta no fechamento evita
-      // oscilações quando o cursor cruza a borda do painel.
-      sidebarHoverTimer.current = setTimeout(
-        () => setSidebarHover(hovering),
-        hovering ? 0 : 100,
-      );
-    };
-   const togglePin = () => {
-     setSidebarPinned((prev) => {
-       const next = !prev;
-       try { localStorage.setItem("sidebar_pinned", String(next)); } catch { /* noop */ }
-       return next;
-     });
-   };
-
-
    // Single source of truth: ledger RPC (same as Dashboard / Extrato / Saques)
    const balance = ledgerBalance;
 
-   const formatBRL = (v: number) =>
-     v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
   useEffect(() => {
   scrollRef.current?.scrollTo({ top: 0, left: 0 });
    }, [routeKey]);
-
- useEffect(() => {
- if (!user?.id || !profile?.account_status) return;
- const key = `venxpay_account_approved_shown_${user.id}`;
- // Only show once ever per user. If the flag already exists, never show again.
- if (profile.account_status === "approved" && !localStorage.getItem(key)) {
- // Mark as seen immediately so future logins don't trigger it, even if user dismisses via reload.
- localStorage.setItem(key, "1");
- // Do not auto-open on first login of an already-approved account — only when the transition is fresh (created_at within last 10 min AND matches updated_at meaning nothing else touched it). This avoids re-showing on every session.
- }
- }, [profile?.account_status, user?.id]);
 
  // Cmd+K shortcut
  useEffect(() => {
@@ -188,37 +148,6 @@ function DashboardLayoutInner() {
 
  <GlobalSearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
  <NotificationPanel open={notifOpen} onClose={() => setNotifOpen(false)} />
-
- {/* ─── ACCOUNT APPROVED POPUP ─── */}
- {showApproved && (
- <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
- <div className="absolute inset-0 bg-background/60 backdrop-blur-md" onClick={() => setShowApproved(false)} />
- <div className="relative w-full max-w-sm rounded-[12px] border border-primary/30 bg-card  animate-scale-in overflow-hidden">
- <div className="absolute inset-0 bg-gradient-to-b from-primary/5 to-transparent pointer-events-none" />
- <button
- onClick={() => setShowApproved(false)}
- className="absolute top-4 right-4 h-8 w-8 rounded-xl bg-muted/60 flex items-center justify-center hover:bg-muted z-10"
- >
- <XIcon className="h-4 w-4 text-muted-foreground" />
- </button>
- <div className="relative p-8 text-center">
- <div className="mx-auto mb-5 h-20 w-20 rounded-full bg-primary/10 flex items-center justify-center">
- <CheckCircle2 className="h-10 w-10 text-primary" />
- </div>
- <h2 className="text-2xl font-display font-bold text-foreground mb-2">CONTA APROVADA! ✅</h2>
- <p className="text-muted-foreground text-sm mb-6">
- Sua conta foi verificada com sucesso. Agora você pode realizar saques e utilizar todas as funcionalidades da plataforma!
- </p>
- <button
- onClick={() => setShowApproved(false)}
- className="w-full h-11 rounded-xl gradient-primary text-primary-foreground font-bold "
- >
- Concluir
- </button>
- </div>
- </div>
- </div>
- )}
 
  <KycOnboardingPopup />
  </SidebarProvider>
