@@ -125,7 +125,7 @@ export function ClaimsList({ claims, awards, loading, failed, onRetry }: ClaimsL
         <div className="mt-5 flex items-center gap-4 rounded-[18px] bg-muted/60 px-5 py-4">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-accent text-accent-foreground"><Package className="h-5 w-5" aria-hidden /></span>
           <p className="min-w-0 text-[14.5px] leading-snug text-muted-foreground">
-            <span className="font-bold text-foreground">Nenhum resgate ainda.</span> Quando você conquistar uma peça, peça o resgate no palco acima. O pedido e o rastreio aparecem aqui.
+            <span className="font-bold text-foreground">Nenhum resgate ainda.</span> Quando você conquistar uma peça, o botão de resgate aparece ao lado dela. O pedido e o rastreio ficam aqui.
           </p>
         </div>
       ) : (

@@ -1,5 +1,5 @@
 /*
- * Peças compartilhadas do palco escuro (a sala das premiações está em hall.css; a corrida de faturamento também usa estas).
+ * Peças compartilhadas do palco escuro (a sala das premiações está em gala.css; a corrida de faturamento também usa estas).
  * O palco é escuro nos dois temas (é uma sala de exposição), o resto da página segue o tema.
  * Prefixo vw- para não colidir com as regras legadas; nenhuma classe aqui contém "border" de propósito,
  * porque uma regra antiga recolore qualquer elemento cujo class tenha esse trecho.

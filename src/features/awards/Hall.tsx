@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion, type PanInfo } from "framer-motion";
-import { Check, ChevronLeft, ChevronRight, Flag, Gift, Lock, Play, Share2, Truck } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleHelp, Flag, Gift, Lock, Package, Play, Share2, Truck, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Dust } from "./Dust";
 import { PieceArt } from "./PieceArt";
@@ -8,10 +8,10 @@ import type { AwardItem } from "./awards-data";
 import { claimHeadline, goalFraction, goalPercent, maskedBRL, railFraction, spokenBRL, type PieceState } from "./awardMeta";
 
 /**
- * A sala das premiações: um palco escuro (nos dois temas) com as peças lado a lado em profundidade.
- * A peça do meio é a escolhida; as vizinhas ficam menores e apagadas e levam a ela com um clique.
- * Embaixo, o que importa agora (quanto falta, resgatar ou o andamento do pedido), a trilha com todos os marcos
- * e os detalhes da peça. As regras (situação da peça, valores, travas de resgate) vêm prontas da página.
+ * A sala das premiações, dentro do popup de tela cheia: um palco de cinema, sempre escuro.
+ * À direita a peça escolhida, grande, debaixo do holofote; à esquerda o nome dela e o que fazer agora
+ * (quanto falta, resgatar ou o andamento do pedido); embaixo a prateleira com todas as peças e a linha
+ * acesa até onde o faturamento chegou. As regras (situação da peça, valores, travas de resgate) vêm prontas da página.
  */
 export interface HallProps {
   awards: AwardItem[];
@@ -25,15 +25,21 @@ export interface HallProps {
   states: PieceState[];
   /** A sala só acende depois que a abertura chega à cena final (ou de cara, sem abertura). */
   show: boolean;
+  /** Quantos pedidos de resgate a conta tem (aparece no botão "Seus resgates"). */
+  claimsCount: number;
   onClaim: (award: AwardItem) => void;
   onShare: (award: AwardItem, state: PieceState) => void;
-  onTrack: () => void;
-  /** "Rever abertura"; ausente quando não há como tocar (movimento reduzido já é tratado pela página). */
+  /** Abre os bastidores do popup: os resgates ou as regras. */
+  onBackstage: (section: "resgates" | "regras") => void;
+  onClose: () => void;
+  /** "Rever abertura"; ausente quando não há como tocar. */
   onReplay?: () => void;
+  /** Avisos da página (falha ao conferir, peça liberada), mostrados logo abaixo do topo. */
+  notice?: ReactNode;
 }
 
 function Chip({ children, tone }: { children: ReactNode; tone: "glow" | "dim" }) {
-  return <span className="kn-chip" data-tone={tone}>{children}</span>;
+  return <span className="gl-chip" data-tone={tone}>{children}</span>;
 }
 
 export function stateLabel(state: PieceState): string {
@@ -74,7 +80,7 @@ function Action({ award, state, revenue, revenueKnown, claimsKnown, hidden, onCl
         <div className="flex items-end justify-between gap-4">
           <div className="min-w-0">
             <p className="vw-dim text-[13.5px] font-medium">Faltam</p>
-            <p className="vw-ink vp-num kn-figure mt-1 truncate">{maskedBRL(missing, hidden)}</p>
+            <p className="vw-ink vp-num gl-figure mt-1 truncate">{maskedBRL(missing, hidden)}</p>
           </div>
           <p className="vw-dim vp-num shrink-0 pb-1 text-[15px] font-semibold">{pct}%</p>
         </div>
@@ -121,23 +127,32 @@ function Action({ award, state, revenue, revenueKnown, claimsKnown, hidden, onCl
   );
 }
 
-function trackCaption(state: PieceState, isNext: boolean, pct: number): string {
+function shelfCaption(state: PieceState, isNext: boolean, pct: number): string {
   if (state.kind === "sealed") return isNext && pct > 0 ? `${pct}% da meta` : "Selada";
   return state.kind === "ready" ? "Pronta" : state.kind === "active" ? "A caminho" : state.kind === "delivered" ? "Entregue" : "Cancelado";
 }
 
-/** A trilha: um ponto de partida e um por peça, com a linha acesa até onde o faturamento chegou. */
-function Track({ awards, states, index, revenue, revenueKnown, hidden, onSelect }: Pick<HallProps, "awards" | "states" | "index" | "revenue" | "revenueKnown" | "hidden" | "onSelect">) {
+/**
+ * Onde o faturamento cai na linha da prateleira (0 a 1 da largura). A linha sai da borda esquerda (primeira venda)
+ * e cada peça fica no meio da sua coluna, então o primeiro trecho tem metade do tamanho dos outros.
+ */
+export function shelfX(fraction: number, pieces: number): number {
+  if (pieces <= 0) return 0;
+  const f = Math.min(Math.max(fraction, 0), 1);
+  return f <= 1 / pieces ? f / 2 : (f * pieces - 0.5) / pieces;
+}
+
+/** A prateleira: todas as peças em miniatura, com a situação de cada uma e a linha acesa até o faturamento. */
+function Shelf({ awards, states, index, revenue, revenueKnown, hidden, onSelect }: Pick<HallProps, "awards" | "states" | "index" | "revenue" | "revenueKnown" | "hidden" | "onSelect">) {
   const n = awards.length;
   const scroller = useRef<HTMLDivElement>(null);
-  const nodes = useRef<(HTMLButtonElement | null)[]>([]);
-  const fill = revenueKnown ? railFraction(awards.map((a) => a.value), revenue) : 0;
+  const cells = useRef<(HTMLButtonElement | null)[]>([]);
+  const fill = revenueKnown ? shelfX(railFraction(awards.map((a) => a.value), revenue), n) : 0;
   const nextId = awards.find((a) => revenue < a.value)?.id;
-  const edge = `${(0.5 / (n + 1)) * 100}%`;
 
-  // No celular a trilha rola de lado: mantém o marco escolhido à vista, sem mexer na rolagem da página.
+  // Em tela estreita a prateleira rola de lado: mantém a peça escolhida à vista, sem mexer na rolagem do popup.
   useEffect(() => {
-    const box = scroller.current, el = nodes.current[index];
+    const box = scroller.current, el = cells.current[index];
     if (!box || !el || box.scrollWidth <= box.clientWidth) return;
     const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
     const left = r.left - b.left + box.scrollLeft + r.width / 2 - box.clientWidth / 2;
@@ -146,40 +161,40 @@ function Track({ awards, states, index, revenue, revenueKnown, hidden, onSelect 
   }, [index]);
 
   return (
-    <nav className="kn-track" aria-label="Sua jornada">
-      <div ref={scroller} className="kn-track-scroll scrollbar-none">
-        <div className="kn-track-inner" style={{ minWidth: `${(n + 1) * 104}px` }}>
-          <div className="kn-rail" aria-hidden style={{ left: edge, right: edge }}>
-            <span className="kn-rail-fill" style={{ width: `${fill * 100}%` }} />
+    <nav className="gl-shelf" aria-label="Sua jornada">
+      <div ref={scroller} className="gl-shelf-scroll scrollbar-none">
+        <div className="gl-shelf-inner" style={{ minWidth: `${n * 116}px` }}>
+          <div className="gl-rail" aria-hidden style={{ right: `${(0.5 / n) * 100}%` }}>
+            <span className="gl-rail-fill" style={{ width: `${(fill / (1 - 0.5 / n)) * 100}%` }} />
+            <span className="gl-rail-start"><Flag /></span>
             {revenueKnown && (
-              <span className="kn-rail-you" style={{ left: `${fill * 100}%` }}>
+              <span className="gl-rail-you" style={{ left: `${(fill / (1 - 0.5 / n)) * 100}%` }}>
                 <b className="vp-num">{maskedBRL(revenue, hidden)}</b>
               </span>
             )}
           </div>
-          <ol style={{ gridTemplateColumns: `repeat(${n + 1}, minmax(0, 1fr))` }}>
-            <li>
-              <span className="kn-stop" data-on=""><Flag aria-hidden /></span>
-              <span className="kn-stop-label">Início</span>
-              <span className="kn-stop-note">Primeira venda</span>
-            </li>
+          <ol style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
             {awards.map((a, i) => {
               const s = states[i];
-              const cap = trackCaption(s, nextId === a.id, revenueKnown ? goalPercent(a.value, revenue) : 0);
+              const cap = shelfCaption(s, nextId === a.id, revenueKnown ? goalPercent(a.value, revenue) : 0);
               return (
                 <li key={a.id}>
                   <button
                     type="button"
-                    ref={(el) => { nodes.current[i] = el; }}
-                    className="kn-stop-btn"
+                    ref={(el) => { cells.current[i] = el; }}
+                    className="gl-cell"
                     onClick={() => onSelect(i)}
                     aria-current={i === index ? "true" : undefined}
                     aria-label={`${a.title}, ${a.label}. ${cap}`}
+                    data-on={s.unlocked ? "" : undefined}
                     style={{ ["--glow" as string]: a.glow }}
                   >
-                    <span className="kn-stop" data-on={s.unlocked ? "" : undefined}>{s.unlocked ? <Check aria-hidden strokeWidth={3.5} /> : null}</span>
-                    <span className="kn-stop-label vp-num">{a.label}</span>
-                    <span className="kn-stop-note" data-strong={s.kind === "ready" || s.kind === "active" ? "" : undefined}>{cap}</span>
+                    <span className="gl-dot" aria-hidden>{s.unlocked ? <Check strokeWidth={3.5} /> : null}</span>
+                    <span className="gl-thumb" aria-hidden>
+                      {a.image ? <img src={a.image} alt="" decoding="async" draggable={false} /> : <Package />}
+                    </span>
+                    <span className="gl-cell-label vp-num">{a.label}</span>
+                    <span className="gl-cell-note" data-strong={s.kind === "ready" || s.kind === "active" ? "" : undefined}>{cap}</span>
                   </button>
                 </li>
               );
@@ -191,15 +206,35 @@ function Track({ awards, states, index, revenue, revenueKnown, hidden, onSelect 
   );
 }
 
-/** Posição de cada peça em relação à escolhida, limitada a três para cada lado (além disso ela some). */
-const slotPos = (i: number, index: number) => Math.max(-3, Math.min(3, i - index));
-
 export function Hall(p: HallProps) {
   const reduce = useReducedMotion();
   const award = p.awards[p.index];
   const state = p.states[p.index];
   const sealed = state.kind === "sealed";
+  // De que lado a peça nova entra: da direita ao avançar, da esquerda ao voltar.
+  const last = useRef(p.index);
+  const dir = p.index >= last.current ? 1 : -1;
+  useEffect(() => { last.current = p.index; }, [p.index]);
   const go = (delta: number) => { const i = p.index + delta; if (i >= 0 && i < p.awards.length) p.onSelect(i); };
+
+  // As setas do teclado trocam de peça com o foco em qualquer lugar do popup, menos quando outra coisa está por cima
+  // (os bastidores, o diálogo de resgate, a abertura) ou quando a pessoa está digitando.
+  const root = useRef<HTMLElement>(null);
+  const step = useRef(go); step.current = go;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = root.current;
+      if (!el || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+      if (el.closest("[inert]")) return;
+      const active = document.activeElement;
+      const home = el.closest('[role="dialog"]') ?? el;
+      if (active && active !== document.body && !home.contains(active)) return;
+      if (active instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return;
+      step.current(e.key === "ArrowLeft" ? -1 : 1);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   const onPanEnd = (_: unknown, info: PanInfo) => {
     if (Math.abs(info.offset.x) < 56 || Math.abs(info.offset.x) < Math.abs(info.offset.y) * 1.4) return;
@@ -208,131 +243,130 @@ export function Hall(p: HallProps) {
 
   return (
     <section
-      className="kn-hall"
+      ref={root}
+      className="gl-hall"
       data-show={p.show ? "true" : "false"}
       aria-roledescription="carrossel"
       aria-label="Sala de conquistas"
       style={{ ["--glow" as string]: award.glow }}
-      onKeyDown={(e) => {
-        if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-        if (e.key === "ArrowLeft") go(-1);
-        if (e.key === "ArrowRight") go(1);
-      }}
     >
-      {/* Luz da sala: cada peça traz a sua cor e a troca é um fade entre camadas. */}
+      {/* A cor da sala vem da peça escolhida; a troca é um fade entre camadas. */}
       <AnimatePresence initial={false}>
         <motion.div
           key={award.id}
           aria-hidden
-          className="kn-lights"
+          className="gl-wash"
           style={{ ["--glow" as string]: award.glow }}
           initial={{ opacity: 0 }}
-          animate={{ opacity: sealed ? 0.6 : 1 }}
+          animate={{ opacity: sealed ? 0.55 : 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: reduce ? 0 : 0.8 }}
-        >
-          <span className="kn-cone" />
-          <span className="kn-ray" data-side="l" />
-          <span className="kn-ray" data-side="r" />
-          <span className="kn-floor" />
-          <span className="kn-streak" />
-        </motion.div>
+          transition={{ duration: reduce ? 0 : 0.9 }}
+        />
       </AnimatePresence>
       <Dust glow={award.glow} active={p.show && !reduce} />
 
-      <div className="kn-body">
-        <header className="kn-top">
-          <div className="min-w-0">
-            <h1>Premiações</h1>
-            <p className="vw-dim">{p.unlocked === 0 ? `${p.awards.length} peças para conquistar` : `${p.unlocked} de ${p.awards.length} peças conquistadas`}</p>
-          </div>
-          <dl className="kn-count">
-            <dt className="vw-dim">Faturamento contado</dt>
-            <dd className="vw-ink vp-num">{p.revenueKnown ? maskedBRL(p.revenue, p.hidden) : "Indisponível"}</dd>
-          </dl>
-          <div className="flex shrink-0 items-center gap-2">
-            {p.onReplay && <button type="button" className="vw-ghost !h-10 !px-4 !text-[13.5px]" onClick={p.onReplay}><Play className="h-4 w-4" aria-hidden /><span className="hidden sm:inline">Rever abertura</span><span className="sm:hidden">Abertura</span></button>}
-            <button type="button" className="vw-orb !h-10 !w-10" onClick={() => p.onShare(award, state)} aria-label={state.unlocked ? "Compartilhar conquista" : "Compartilhar meta"}><Share2 className="h-4 w-4" /></button>
-          </div>
-        </header>
+      <header className="gl-top">
+        <div className="gl-brand">
+          <h1 id="gl-heading">Premiações</h1>
+          <p className="vw-dim">{p.unlocked === 0 ? `${p.awards.length} peças para conquistar` : `${p.unlocked} de ${p.awards.length} peças conquistadas`}</p>
+        </div>
+        <dl className="gl-count">
+          <dt className="vw-dim">Faturamento contado</dt>
+          <dd className="vw-ink vp-num">{p.revenueKnown ? maskedBRL(p.revenue, p.hidden) : "Indisponível"}</dd>
+        </dl>
+        <div className="gl-links scrollbar-none">
+          <Link to="/premiacoes?tab=corrida" className="vw-ghost gl-tool"><Flag aria-hidden />Corrida de faturamento</Link>
+          <button type="button" className="vw-ghost gl-tool" onClick={() => p.onBackstage("resgates")}>
+            <Package aria-hidden />Seus resgates{p.claimsCount > 0 && <span className="gl-badge vp-num">{p.claimsCount}</span>}
+          </button>
+        </div>
+        <div className="gl-tools">
+          <button type="button" className="vw-orb" onClick={() => p.onBackstage("regras")} aria-label="Como funciona" title="Como funciona"><CircleHelp className="h-[18px] w-[18px]" /></button>
+          {p.onReplay && <button type="button" className="vw-orb" onClick={p.onReplay} aria-label="Rever abertura" title="Rever abertura"><Play className="h-[17px] w-[17px]" /></button>}
+          <button type="button" className="vw-orb" onClick={() => p.onShare(award, state)} aria-label={state.unlocked ? "Compartilhar conquista" : "Compartilhar meta"} title="Compartilhar"><Share2 className="h-[17px] w-[17px]" /></button>
+          <button type="button" className="vw-orb gl-close" onClick={p.onClose} aria-label="Fechar premiações" title="Fechar"><X className="h-5 w-5" /></button>
+        </div>
+      </header>
 
-        <p className="sr-only" aria-live="polite">Peça {p.index + 1} de {p.awards.length}: {award.title}. {stateLabel(state)}.</p>
+      {p.notice && <div className="gl-notice">{p.notice}</div>}
+      <p className="sr-only" aria-live="polite">Peça {p.index + 1} de {p.awards.length}: {award.title}. {stateLabel(state)}.</p>
 
-        <motion.div className="kn-reel" style={{ touchAction: "pan-y" }} onPanEnd={onPanEnd}>
-          {p.awards.map((a, i) => {
-            const pos = slotPos(i, p.index);
-            const st = p.states[i];
-            const isSealed = st.kind === "sealed";
-            return (
-              <div key={a.id} className="kn-slot" data-pos={pos} style={{ ["--glow" as string]: a.glow }}>
-                <PieceArt award={a} sealed={isSealed} active={pos === 0} progress={isSealed && p.revenueKnown ? goalFraction(a.value, p.revenue) : 0} />
-                {pos !== 0 && (
-                  <button type="button" className="kn-slot-hit" tabIndex={Math.abs(pos) > 2 ? -1 : 0} aria-hidden={Math.abs(pos) > 2 ? true : undefined} aria-label={`Ver ${a.title}`} onClick={() => p.onSelect(i)} />
-                )}
-              </div>
-            );
-          })}
-          <button type="button" className="vw-orb kn-arrow" data-side="l" aria-label="Peça anterior" disabled={p.index === 0} onClick={() => go(-1)}><ChevronLeft className="h-5 w-5" /></button>
-          <button type="button" className="vw-orb kn-arrow" data-side="r" aria-label="Próxima peça" disabled={p.index === p.awards.length - 1} onClick={() => go(1)}><ChevronRight className="h-5 w-5" /></button>
+      <div className="gl-main">
+        <motion.div className="gl-show" style={{ touchAction: "pan-y" }} onPanEnd={onPanEnd}>
+          <div className="gl-set">
+            <div className="gl-lights" aria-hidden data-sealed={sealed}>
+              <span className="gl-cone" />
+              <span className="gl-shaft" data-side="l" />
+              <span className="gl-shaft" data-side="r" />
+              <span className="gl-halo" />
+              <span className="gl-floor" />
+              <span className="gl-streak" />
+            </div>
+            {/* A peça que sai e a que entra se cruzam no palco: uma recua, a outra chega do lado para onde a pessoa foi. */}
+            <AnimatePresence initial={false} custom={dir}>
+              <motion.div
+                key={award.id}
+                className="gl-piece"
+                custom={dir}
+                variants={{
+                  enter: (d: number) => ({ opacity: 0, x: reduce ? 0 : d * 110, scale: reduce ? 1 : 1.14 }),
+                  rest: { opacity: 1, x: 0, scale: 1 },
+                  exit: (d: number) => ({ opacity: 0, x: reduce ? 0 : d * -80, scale: reduce ? 1 : 0.86 }),
+                }}
+                initial="enter"
+                animate="rest"
+                exit="exit"
+                transition={{ duration: reduce ? 0 : 0.7, ease: [0.16, 1, 0.3, 1], opacity: { duration: reduce ? 0 : 0.32 } }}
+              >
+                <PieceArt award={award} sealed={sealed} progress={sealed && p.revenueKnown ? goalFraction(award.value, p.revenue) : 0} />
+              </motion.div>
+            </AnimatePresence>
+          </div>
+          <button type="button" className="vw-orb gl-arrow" data-side="l" aria-label="Peça anterior" disabled={p.index === 0} onClick={() => go(-1)}><ChevronLeft className="h-5 w-5" /></button>
+          <button type="button" className="vw-orb gl-arrow" data-side="r" aria-label="Próxima peça" disabled={p.index === p.awards.length - 1} onClick={() => go(1)}><ChevronRight className="h-5 w-5" /></button>
         </motion.div>
 
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={award.id}
-            className="kn-plate"
-            initial={{ opacity: 0, y: reduce ? 0 : 14 }}
+            className="gl-copy"
+            initial={{ opacity: 0, y: reduce ? 0 : 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: reduce ? 0 : -8 }}
-            transition={{ duration: reduce ? 0 : 0.28 }}
+            transition={{ duration: reduce ? 0 : 0.26 }}
           >
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                <span className="vw-dim text-[13.5px] font-medium">Nível {award.roman}</span>
-                {stateChip(state)}
-              </div>
-              <h2 className="vw-ink kn-title">{award.title}</h2>
-              <p className="vw-dim mt-2 text-[15px]">{award.tier ? `${award.tier}, a` : "A"} partir de {spokenBRL(award.value)} em vendas</p>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <span className="vw-dim text-[14px] font-medium">Nível {award.roman}</span>
+              {stateChip(state)}
             </div>
-            <div className="kn-action">
+            <h2 className="gl-title">{award.title}</h2>
+            <p className="vw-dim gl-sub">{award.tier ? `${award.tier}, a` : "A"} partir de {spokenBRL(award.value)} em vendas</p>
+            <div className="gl-action">
               <Action
                 award={award} state={state} revenue={p.revenue} revenueKnown={p.revenueKnown} claimsKnown={p.claimsKnown} hidden={p.hidden}
-                onClaim={() => p.onClaim(award)} onTrack={p.onTrack}
+                onClaim={() => p.onClaim(award)} onTrack={() => p.onBackstage("resgates")}
               />
             </div>
+            {(award.description || award.rewards.length > 0) && (
+              <div className="gl-about">
+                {award.description && <p className="vw-dim">{award.description}</p>}
+                {award.rewards.length > 0 && (
+                  <ul aria-label="O que você recebe">
+                    {award.rewards.map((r) => (
+                      <li key={r} className="vw-ink"><Check aria-hidden /><span>{r}</span></li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {award.phrase && <p className="vw-ink gl-phrase">“{award.phrase}”</p>}
           </motion.div>
         </AnimatePresence>
-
-        <Track awards={p.awards} states={p.states} index={p.index} revenue={p.revenue} revenueKnown={p.revenueKnown} hidden={p.hidden} onSelect={p.onSelect} />
-
-        {(award.description || award.rewards.length > 0 || award.phrase) && (
-          <div className="kn-about">
-            {award.description && (
-              <div>
-                <h3 className="vw-dim">A peça</h3>
-                <p className="vw-ink">{award.description}</p>
-              </div>
-            )}
-            {award.rewards.length > 0 && (
-              <div>
-                <h3 className="vw-dim">O que você recebe</h3>
-                <ul>
-                  {award.rewards.map((r) => (
-                    <li key={r} className="vw-ink"><Check aria-hidden style={{ color: "hsl(var(--glow))" }} /><span>{r}</span></li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {award.phrase && (
-              <div>
-                <h3 className="vw-dim">Em uma frase</h3>
-                <p className="vw-ink kn-phrase">“{award.phrase}”</p>
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
-      <div aria-hidden className="vw-vignette" />
+      <Shelf awards={p.awards} states={p.states} index={p.index} revenue={p.revenue} revenueKnown={p.revenueKnown} hidden={p.hidden} onSelect={p.onSelect} />
+
+      <div aria-hidden className="gl-vignette" />
       <div aria-hidden className="vw-grain" />
     </section>
   );
