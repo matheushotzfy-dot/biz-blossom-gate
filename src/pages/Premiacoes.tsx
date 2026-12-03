@@ -1,20 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Play, Sparkles, Trophy, X } from "lucide-react";
+import { ChevronDown, Sparkles, Trophy, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { PageHead } from "@/components/seller-ui/PageHead";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
 import { Notice } from "@/components/seller-ui/studio";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { ClaimDialog } from "@/features/awards/ClaimDialog";
 import { ClaimsList } from "@/features/awards/ClaimsList";
-import { Journey } from "@/features/awards/Journey";
-import { Stage } from "@/features/awards/Stage";
-import { VaultIntro } from "@/features/awards/VaultIntro";
-import type { AwardItem } from "@/features/awards/awards-data";
+import { Hall } from "@/features/awards/Hall";
+import { OpeningFilm } from "@/features/awards/OpeningFilm";
+import { AWARDS, type AwardItem } from "@/features/awards/awards-data";
 import { newlyUnlocked, pieceState, type PieceState } from "@/features/awards/awardMeta";
 import { useAwards } from "@/features/awards/use-awards";
 import "@/features/awards/awards.css";
+import "@/features/awards/hall.css";
 
 const INTRO_KEY = "vp-awards-intro";
 
@@ -39,9 +38,9 @@ const HOW = [
 
 const SEEN_KEY = (userId: string) => `vp-awards-seen:${userId}`;
 
-function StageSkeleton() {
+function HallSkeleton() {
   return (
-    <div className="vw-stage flex min-h-[560px] items-center justify-center" aria-hidden>
+    <div className="kn-hall flex items-center justify-center" aria-hidden>
       <div className="h-[300px] w-[min(420px,80%)] animate-pulse rounded-[28px] bg-white/[0.05] motion-reduce:animate-none" />
     </div>
   );
@@ -57,7 +56,6 @@ export default function Premiacoes() {
   const claimsKnown = !errors.claims;
 
   const [index, setIndex] = useState(0);
-  const dir = useRef<1 | -1>(1);
   const touched = useRef(false);
   const [claimFor, setClaimFor] = useState<AwardItem | null>(null);
 
@@ -91,26 +89,19 @@ export default function Premiacoes() {
   const select = useCallback((i: number) => {
     if (i < 0 || i >= awards.length) return;
     touched.current = true;
-    dir.current = i >= safeIndex ? 1 : -1;
     setIndex(i);
-  }, [awards.length, safeIndex]);
+  }, [awards.length]);
 
-  // Abertura: portas fechadas enquanto carrega, abrem quando os dados chegam.
-  const [intro, setIntro] = useState<"off" | "wait" | "open">(() => (introEligible() ? "wait" : "off"));
-  const fast = useRef(false);
-  useEffect(() => {
-    if (intro !== "wait" || loading) return;
-    const t = setTimeout(() => setIntro("open"), fast.current ? 150 : 650);
-    return () => clearTimeout(t);
-  }, [intro, loading]);
+  // Abertura: o filme toca por cima de tudo enquanto os dados chegam; a sala acende na cena final.
+  const [intro, setIntro] = useState<"off" | "film" | "reveal">(() => (introEligible() ? "film" : "off"));
   const finishIntro = useCallback(() => {
     setIntro("off");
     try { sessionStorage.setItem(INTRO_KEY, "1"); } catch { /* sem armazenamento: toca de novo, sem problema */ }
   }, []);
   const replay = () => {
     if (reducedMotion()) { toast.message("A abertura fica desligada porque seu dispositivo pede menos movimento."); return; }
-    fast.current = true;
-    setIntro("wait");
+    window.scrollTo({ top: 0 });
+    setIntro("film");
   };
 
   const scrollToClaims = useCallback(() => {
@@ -128,21 +119,11 @@ export default function Premiacoes() {
     }
   };
 
-  const stageVisible = intro === "off" || intro === "open";
+  const stageVisible = intro !== "film";
   const hasProblem = errors.revenue || errors.tiers || a.revenueCapped;
 
   return (
     <div className="vp-fade space-y-5 pb-6 md:space-y-6">
-      <PageHead
-        title="Premiações"
-        subtitle="Peças físicas que marcam o tamanho da sua operação. Cada marco de faturamento libera uma."
-        actions={
-          <button type="button" className="vp-ghost" onClick={replay} disabled={loading || awards.length === 0 || intro !== "off"}>
-            <Play className="h-[18px] w-[18px]" />Rever abertura
-          </button>
-        }
-      />
-
       {hasProblem && (
         <Notice tone="warn" title={errors.revenue ? "Não foi possível conferir seu faturamento" : errors.tiers ? "Mostrando as peças padrão" : "Parte do seu histórico ficou de fora da soma"}>
           <p>
@@ -170,45 +151,37 @@ export default function Premiacoes() {
         </div>
       )}
 
-      <div className="relative rounded-[28px]">
-        {loading ? (
-          <StageSkeleton />
-        ) : awards.length === 0 ? (
-          <div className="vp-sheet">
-            <EmptyPanel icon={<Trophy className="h-7 w-7" />} title="Nenhuma premiação disponível" text="As peças estão em preparação. Assim que forem abertas, elas aparecem aqui." />
-          </div>
-        ) : (
-          <Stage
-            awards={awards}
-            index={safeIndex}
-            dir={dir.current}
-            onSelect={select}
-            revenue={revenue}
-            revenueKnown={revenueKnown}
-            claimsKnown={claimsKnown}
-            hidden={hidden}
-            unlocked={a.unlocked}
-            next={a.next}
-            states={states}
-            show={stageVisible && !loading}
-            onClaim={setClaimFor}
-            onShare={(x, s) => { void share(x, s); }}
-            onTrack={scrollToClaims}
-          />
-        )}
-        {intro !== "off" && <VaultIntro open={intro === "open" && !loading} onFinish={finishIntro} />}
-      </div>
-
-      {!loading && awards.length > 0 && (
-        <Journey
+      {loading ? (
+        <HallSkeleton />
+      ) : awards.length === 0 ? (
+        <div className="vp-sheet">
+          <h1 className="sr-only">Premiações</h1>
+          <EmptyPanel icon={<Trophy className="h-7 w-7" />} title="Nenhuma premiação disponível" text="As peças estão em preparação. Assim que forem abertas, elas aparecem aqui." />
+        </div>
+      ) : (
+        <Hall
           awards={awards}
-          states={states}
           index={safeIndex}
+          onSelect={select}
           revenue={revenue}
           revenueKnown={revenueKnown}
+          claimsKnown={claimsKnown}
           hidden={hidden}
           unlocked={a.unlocked}
-          onSelect={select}
+          states={states}
+          show={stageVisible}
+          onClaim={setClaimFor}
+          onShare={(x, s) => { void share(x, s); }}
+          onTrack={scrollToClaims}
+          onReplay={intro === "off" ? replay : undefined}
+        />
+      )}
+      {intro !== "off" && (
+        <OpeningFilm
+          awards={awards.length > 0 ? awards : AWARDS}
+          unlocked={loading || errors.revenue ? null : a.unlocked}
+          onReveal={() => setIntro((cur) => (cur === "film" ? "reveal" : cur))}
+          onFinish={finishIntro}
         />
       )}
 

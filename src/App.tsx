@@ -42,7 +42,6 @@ const CourseBuilder = lazy(() => import("./pages/vendas/CourseBuilder"));
 const Afiliados = lazy(() => import("./pages/vendas/Afiliados"));
 const Coproducoes = lazy(() => import("./pages/vendas/Coproducoes"));
 const Cupons = lazy(() => import("./pages/vendas/Cupons"));
-const Assinaturas = lazy(() => import("./pages/vendas/Assinaturas"));
 const LinkPagamento = lazy(() => import("./pages/vendas/LinkPagamento"));
 const ControleGastos = lazy(() => import("./pages/financeiro/ControleGastos"));
 const Taxas = lazy(() => import("./pages/financeiro/Taxas"));
@@ -203,7 +202,10 @@ const App = () => (
                   <Route path="/vendas/afiliados" element={<Afiliados />} />
                   <Route path="/vendas/cupons" element={<Cupons />} />
                   <Route path="/vendas/coproducoes" element={<Coproducoes />} />
-                  <Route path="/vendas/assinaturas" element={<Assinaturas />} />
+                  {/* Telas desligadas (`SELLER_OFF_ROUTES` em navConfig.ts): quem chegar por link cai na tela ao lado. */}
+                  <Route path="/vendas/assinaturas" element={<Navigate to="/vendas" replace />} />
+                  <Route path="/financeiro/antecipacao" element={<Navigate to="/financeiro/saques" replace />} />
+                  <Route path="/financeiro/notas" element={<Navigate to="/financeiro/saques" replace />} />
                   <Route path="/vendas/dashboard-afiliado" element={<Navigate to="/vendas/afiliados?tab=mine" replace />} />
                   <Route path="/vendas/ab-testing" element={<Navigate to="/vendas/checkout" replace />} />
 
@@ -215,15 +217,11 @@ const App = () => (
                   <Route path="/vendas/link-pagamento" element={<LinkPagamento />} />
                   <Route path="/vendas/prova-social" element={<Navigate to="/vendas/checkout" replace />} />
                   <Route path="/vendas/recuperacao-whatsapp" element={<Navigate to="/integracoes?tab=apps" replace />} />
-                  <Route path="/vendas/churn" element={<Navigate to="/vendas/assinaturas" replace />} />
+                  <Route path="/vendas/churn" element={<Navigate to="/vendas" replace />} />
                   <Route path="/vendas/smart-checkout" element={<Navigate to="/vendas/checkout" replace />} />
                   <Route path="/vendas/upsell" element={<Navigate to="/vendas/produtos" replace />} />
 
-
-                  {/* Desativadas por enquanto: o menu mostra "Em breve" e quem chegar por link volta para Saldo e saques. */}
-                  <Route path="/financeiro/antecipacao" element={<Navigate to="/financeiro/saques" replace />} />
                   <Route path="/financeiro/gastos" element={<ControleGastos />} />
-                  <Route path="/financeiro/notas" element={<Navigate to="/financeiro/saques" replace />} />
                   <Route path="/financeiro/taxas" element={<Taxas />} />
 
                   <Route path="/marketplace" element={<Navigate to="/vendas/afiliados?tab=explore" replace />} />

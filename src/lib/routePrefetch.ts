@@ -21,7 +21,6 @@ export const routeLoaders: Record<string, Loader> = {
   "/vendas/afiliados": () => import("@/pages/vendas/Afiliados"),
   "/vendas/cupons": () => import("@/pages/vendas/Cupons"),
   "/vendas/coproducoes": () => import("@/pages/vendas/Coproducoes"),
-  "/vendas/assinaturas": () => import("@/pages/vendas/Assinaturas"),
   "/vendas/link-pagamento": () => import("@/pages/vendas/LinkPagamento"),
   "/financeiro/saques": () => import("@/pages/financeiro/SaquesHub"),
   "/financeiro/taxas": () => import("@/pages/financeiro/Taxas"),

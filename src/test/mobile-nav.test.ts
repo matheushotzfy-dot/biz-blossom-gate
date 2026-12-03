@@ -4,7 +4,8 @@ import { mobileTabActive as tabActive } from "@/components/seller-shell/navConfi
 describe("barra de baixo do celular", () => {
   it("Vendas só acende nas telas de vendas; Produtos e Marketing ficam no Mais", () => {
     expect(tabActive("/vendas", "/vendas")).toBe(true);
-    expect(tabActive("/vendas/assinaturas", "/vendas")).toBe(true);
+    // Assinaturas está desligada: o endereço redireciona e não acende aba nenhuma.
+    expect(tabActive("/vendas/assinaturas", "/vendas")).toBe(false);
     expect(tabActive("/vendas/checkout", "/vendas")).toBe(false);
     expect(tabActive("/vendas/produtos/p1/editar", "/vendas")).toBe(false);
     expect(tabActive("/vendas/cupons", "/vendas")).toBe(false);

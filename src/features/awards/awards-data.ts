@@ -7,7 +7,10 @@ import plaque1m from "@/assets/awards/venx-plaque-1m.webp";
 import plaque5m from "@/assets/awards/venx-plaque-5m.webp";
 import plaque10m from "@/assets/awards/venx-plaque-10m.webp";
 
-/** Todas as imagens das peças usam a mesma tela (781 x 712), com o piso na mesma linha. */
+/**
+ * Todas as imagens das peças usam a mesma tela, com o piso na mesma linha. Os arquivos têm o dobro (1562 x 1424)
+ * para telas de alta densidade; 781 x 712 é a medida de desenho (proporção e coordenadas da placa-reserva).
+ */
 export const ART_W = 781;
 export const ART_H = 712;
 

@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Home, Receipt, Wallet, Package, Megaphone, Blocks, Link2, TicketPercent, Users, Repeat,
-  ArrowDownToLine, Landmark, Percent, FileText, BadgeDollarSign, KeyRound, Webhook, Puzzle, BookOpenText, LayoutTemplate, PlayCircle,
+  ArrowDownToLine, Landmark, Percent, KeyRound, Webhook, Puzzle, BookOpenText, LayoutTemplate, PlayCircle,
   Trophy, UserRound, LifeBuoy,
 } from "lucide-react";
 
@@ -20,24 +20,32 @@ export interface SellerNavSection {
   links?: SellerNavLink[];
 }
 
+/**
+ * Telas desligadas a pedido do dono (2026-12-03): não aparecem em nenhum menu, na busca nem nas abas, e o endereço
+ * leva para a tela ao lado (as rotas de `App.tsx` repetem este mapa, e o teste `legacy-routes` confere). Para religar uma: tire daqui, devolva o link em
+ * `SELLER_NAV` e a rota em `App.tsx`. As páginas e as regras de Assinaturas continuam no código.
+ */
+export const SELLER_OFF_ROUTES: Record<string, string> = {
+  "/vendas/assinaturas": "/vendas",
+  "/financeiro/antecipacao": "/financeiro/saques",
+  "/financeiro/notas": "/financeiro/saques",
+};
+
 /** Fonte única da navegação do seller (desktop e celular). */
 export const SELLER_NAV: SellerNavSection[] = [
   { id: "home", label: "Início", url: "/dashboard", icon: Home, match: ["/dashboard"] },
   {
-    id: "sales", label: "Vendas", url: "/vendas", icon: Receipt, match: ["/vendas$", "/vendas/link-pagamento", "/vendas/assinaturas"],
+    id: "sales", label: "Vendas", url: "/vendas", icon: Receipt, match: ["/vendas$", "/vendas/link-pagamento"],
     links: [
       { title: "Todas as vendas", desc: "Extrato de pedidos e status", url: "/vendas", icon: Receipt },
       { title: "Link de pagamento", desc: "Cobre por Pix ou cartão", url: "/vendas/link-pagamento", icon: Link2 },
-      { title: "Assinaturas", desc: "Planos recorrentes", url: "/vendas/assinaturas", icon: Repeat },
     ],
   },
   {
     id: "money", label: "Financeiro", url: "/financeiro/saques", icon: Wallet, match: ["/financeiro"],
     links: [
       { title: "Saldo e saques", desc: "Transfira para sua conta", url: "/financeiro/saques", icon: ArrowDownToLine },
-      { title: "Antecipação", desc: "Receba antes do prazo", url: "/financeiro/antecipacao", icon: BadgeDollarSign, soon: true },
       { title: "Taxas", desc: "Seu plano de tarifas", url: "/financeiro/taxas", icon: Percent },
-      { title: "Notas fiscais", desc: "Emissão e histórico", url: "/financeiro/notas", icon: FileText, soon: true },
       { title: "Dados bancários", desc: "Chaves Pix e contas", url: "/financeiro/config", icon: Landmark },
     ],
   },
@@ -79,10 +87,10 @@ export function isSectionActive(pathname: string, section: SellerNavSection): bo
   return section.match.some((m) => (m.endsWith("$") ? pathname === m.slice(0, -1) : pathname === m || pathname.startsWith(m + "/") || pathname === m));
 }
 
-/** Qual aba de baixo está acesa. "Vendas" é só a seção de vendas (extrato, assinaturas): Produtos, Marketing e o resto moram em "Mais". */
+/** Qual aba de baixo está acesa. "Vendas" é só o extrato de vendas: Produtos, Marketing e o resto moram em "Mais". */
 export function mobileTabActive(pathname: string, tabPath: string): boolean {
   if (tabPath === "/dashboard") return pathname === "/dashboard";
-  if (tabPath === "/vendas") return pathname === "/vendas" || pathname.startsWith("/vendas/assinaturas");
+  if (tabPath === "/vendas") return pathname === "/vendas";
   if (tabPath === "/vendas/link-pagamento") return pathname.startsWith("/vendas/link-pagamento");
   if (tabPath === "/financeiro/saques") return pathname.startsWith("/financeiro") && !pathname.startsWith("/financeiro/taxas");
   return pathname === tabPath;

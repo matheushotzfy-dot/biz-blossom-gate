@@ -1,5 +1,6 @@
 /*
- * Sala de conquistas. O palco é escuro nos dois temas (é uma sala de exposição), o resto da página segue o tema.
+ * Peças compartilhadas do palco escuro (a sala das premiações está em hall.css; a corrida de faturamento também usa estas).
+ * O palco é escuro nos dois temas (é uma sala de exposição), o resto da página segue o tema.
  * Prefixo vw- para não colidir com as regras legadas; nenhuma classe aqui contém "border" de propósito,
  * porque uma regra antiga recolore qualquer elemento cujo class tenha esse trecho.
  */
@@ -139,7 +140,7 @@
 .vw-orb:hover:not(:disabled) { box-shadow: inset 0 0 0 1px hsl(var(--glow) / .7); }
 .vw-orb:active:not(:disabled) { transform: scale(.95); }
 .vw-orb:disabled { opacity: .35; cursor: default; }
-.vw-orb:focus-visible, .vw-ghost:focus-visible, .vw-skip:focus-visible { outline: 2px solid hsl(var(--glow)); outline-offset: 2px; }
+.vw-orb:focus-visible, .vw-ghost:focus-visible { outline: 2px solid hsl(var(--glow)); outline-offset: 2px; }
 .vw-ghost {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 9999px;
   font-size: 14px; font-weight: 600; white-space: nowrap; color: hsl(var(--vw-metal));
@@ -148,44 +149,12 @@
 }
 .vw-ghost:hover { background: hsl(150 30% 92% / .06); box-shadow: inset 0 0 0 1px hsl(var(--glow) / .7); }
 .vw-ghost:active { transform: scale(.97); }
-html.vp-seller .vw-ghost, html.vp-seller .vw-orb, html.vp-seller .vw-skip { border-radius: 9999px !important; }
+html.vp-seller .vw-ghost, html.vp-seller .vw-orb { border-radius: 9999px !important; }
 
 .vw-meter { height: 6px; border-radius: 9999px; overflow: hidden; background: hsl(150 30% 92% / .12); }
 .vw-meter > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, hsl(var(--glow) / .6), hsl(var(--glow))); transition: width .7s cubic-bezier(.16, 1, .3, 1); }
 
-/* Abertura: duas portas de metal escovado com o monograma partido ao meio. */
-.vw-intro { position: absolute; inset: 0; z-index: 30; overflow: hidden; border-radius: inherit; background: hsl(var(--vw-ink)); }
-.vw-door {
-  position: absolute; top: 0; bottom: 0; width: 50.3%; overflow: hidden;
-  background:
-    repeating-linear-gradient(180deg, transparent 0 calc(25% - 1px), hsl(0 0% 0% / .6) calc(25% - 1px) 25%),
-    repeating-linear-gradient(90deg, hsl(0 0% 100% / .028) 0 1px, transparent 1px 4px),
-    linear-gradient(90deg, hsl(160 24% 9%), hsl(160 20% 15%) 52%, hsl(160 26% 8%));
-  box-shadow: inset 0 0 0 1px hsl(150 30% 92% / .07);
-}
-.vw-door-l { left: 0; }
-.vw-door-r { right: 0; }
-.vw-door::after {
-  content: ""; position: absolute; top: 0; bottom: 0; width: 3px;
-  background: linear-gradient(180deg, transparent, hsl(158 70% 52% / .9) 20%, hsl(158 80% 70%) 50%, hsl(158 70% 52% / .9) 80%, transparent);
-  box-shadow: 0 0 22px 4px hsl(158 70% 45% / .55);
-}
-.vw-door-l::after { right: 0; }
-.vw-door-r::after { left: 0; }
-.vw-door-mark { position: absolute; top: 50%; width: 200%; display: grid; place-items: center; transform: translateY(-50%); }
-.vw-door-l .vw-door-mark { left: 0; }
-.vw-door-r .vw-door-mark { right: 0; }
-.vw-flood {
-  position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(ellipse 60% 90% at 50% 50%, hsl(158 80% 62% / .75), hsl(158 70% 42% / .25) 45%, transparent 75%);
-}
-.vw-skip {
-  position: absolute; right: 16px; bottom: 16px; z-index: 5; height: 36px; padding: 0 16px; border-radius: 9999px;
-  font-size: 13px; font-weight: 600; color: hsl(var(--vw-metal)); background: hsl(var(--vw-ink) / .6);
-  box-shadow: inset 0 0 0 1px hsl(150 30% 92% / .18); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-}
-
-/* Trilha da jornada */
+/* Miniatura de peça (usada pela corrida de faturamento) */
 .vw-thumb {
   position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 16px; overflow: hidden;
   background: radial-gradient(90% 80% at 50% 0%, hsl(var(--glow) / .22), transparent 70%), linear-gradient(180deg, hsl(160 38% 8%), hsl(160 48% 4%));
@@ -195,9 +164,6 @@ html.vp-seller .vw-ghost, html.vp-seller .vw-orb, html.vp-seller .vw-skip { bord
 .vw-thumb img { position: absolute; inset: 4% 0 0 0; width: 100%; height: 96%; object-fit: contain; transition: filter .3s ease; }
 .vw-thumb[data-sealed="true"] img:not(.vw-lit) { filter: brightness(.38) saturate(.32) contrast(1.1); }
 .vw-thumb .vw-lit { transition: clip-path 1.2s cubic-bezier(.16, 1, .3, 1); }
-.vw-node[aria-current="true"] .vw-thumb { box-shadow: inset 0 0 0 2px hsl(var(--glow)), 0 14px 30px -16px hsl(var(--glow) / .7); }
-.vw-node:hover .vw-thumb { transform: translateY(-2px); }
-.vw-node:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 4px; border-radius: 18px; }
 
 @media (prefers-reduced-motion: reduce) {
   .vw-cone, .vw-glare { animation: none; }

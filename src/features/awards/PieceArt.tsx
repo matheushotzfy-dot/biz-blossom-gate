@@ -36,17 +36,17 @@ const prefersReducedMotion = () => {
  * reflete no piso e fica escura enquanto não foi conquistada. Selada com faturamento (`progress` > 0),
  * ela acende de baixo para cima até a fração da meta já batida, com uma linha de luz na fronteira.
  */
-export function PieceArt({ award, sealed, progress = 0 }: { award: AwardItem; sealed: boolean; progress?: number }) {
+export function PieceArt({ award, sealed, progress = 0, active = true }: { award: AwardItem; sealed: boolean; progress?: number; /** Só a peça em destaque inclina com o mouse e tem o brilho passando. */ active?: boolean }) {
   const tilt = useRef<HTMLDivElement>(null);
   const lit = sealed && !!award.image && progress > 0;
   // A luz sobe uma vez, quando a peça entra no palco.
   const [shown, setShown] = useState(0);
   useEffect(() => { const id = requestAnimationFrame(() => setShown(progress)); return () => cancelAnimationFrame(id); }, [progress, award.id]);
-  const showGlare = !!award.image && !award.custom && !sealed;
+  const showGlare = active && !!award.image && !award.custom && !sealed;
 
   const move = useCallback((e: PointerEvent<HTMLDivElement>) => {
     const el = tilt.current;
-    if (!el || e.pointerType !== "mouse" || prefersReducedMotion()) return;
+    if (!el || !active || e.pointerType !== "mouse" || prefersReducedMotion()) return;
     const r = e.currentTarget.getBoundingClientRect();
     const px = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1);
     const py = Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1);
@@ -56,7 +56,15 @@ export function PieceArt({ award, sealed, progress = 0 }: { award: AwardItem; se
     el.style.setProperty("--gx", `${(px * 100).toFixed(1)}%`);
     el.style.setProperty("--gy", `${(py * 100).toFixed(1)}%`);
     el.style.setProperty("--sx", `${(130 - px * 170).toFixed(1)}%`);
-  }, []);
+  }, [active]);
+
+  // Ao deixar de ser a peça em destaque, ela volta a ficar reta.
+  useEffect(() => {
+    const el = tilt.current;
+    if (active || !el) return;
+    delete el.dataset.live;
+    for (const k of ["--rx", "--ry", "--gx", "--gy", "--sx"]) el.style.removeProperty(k);
+  }, [active]);
 
   const leave = useCallback(() => {
     const el = tilt.current;
