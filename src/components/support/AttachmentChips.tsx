@@ -23,7 +23,7 @@ function Thumb({ att, onOpen }: { att: Attachment; onOpen: () => void }) {
   }, [att.path]);
 
   return (
-    <button type="button" onClick={onOpen} title={`${att.name} · ${humanSize(att.size)}`} aria-label={`Abrir imagem ${att.name}`}
+    <button type="button" onClick={onOpen} title={`${att.name}, ${humanSize(att.size)}`} aria-label={`Abrir imagem ${att.name}`}
       className="group relative h-28 w-28 shrink-0 overflow-hidden rounded-[16px] bg-background/60 shadow-[inset_0_0_0_1px_hsl(var(--foreground)/.12)] transition-transform hover:scale-[1.02] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none">
       {url && !errored ? (
         <img src={url} alt={att.name} className="h-full w-full object-cover" loading="lazy" onError={() => setErrored(true)} />
@@ -70,7 +70,7 @@ function Lightbox({ images, index, onClose, onIndex }: { images: Attachment[]; i
       <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 p-4 text-white" onClick={(e) => e.stopPropagation()}>
         <div className="min-w-0">
           <p className="truncate text-[15px] font-bold">{current.name}</p>
-          <p className="text-[12.5px] tabular-nums text-white/65">{humanSize(current.size)}{images.length > 1 ? ` · ${index + 1} de ${images.length}` : ""}</p>
+          <p className="text-[12.5px] tabular-nums text-white/65">{humanSize(current.size)}{images.length > 1 ? `, ${index + 1} de ${images.length}` : ""}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {url && (

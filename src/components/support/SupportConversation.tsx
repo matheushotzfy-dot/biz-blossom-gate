@@ -98,7 +98,6 @@ export function SupportConversation(p: SupportConversationProps) {
             <button type="button" onClick={() => { void copyCode(); }} aria-label={`Copiar número ${ticketCode(p.ticket.id)}`} className="-ml-2 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold tabular-nums text-foreground/80 hover:bg-muted">
               {ticketCode(p.ticket.id)}{copied ? <Check className="h-3.5 w-3.5 text-primary" /> : <Copy className="h-3.5 w-3.5" />}
             </button>
-            <span aria-hidden>·</span>
             <span title={formatFull(p.ticket.created_at)}>Aberto em {formatDate(p.ticket.created_at)}</span>
             {stage !== 'done' && (
               <button type="button" className="sp-action ml-auto" disabled={p.statusBusy} onClick={() => p.onStatus('resolved')}>
@@ -147,7 +146,7 @@ export function SupportConversation(p: SupportConversationProps) {
                     <article key={m.id} className={cn('flex gap-2.5', mine ? 'justify-end' : 'justify-start', run ? 'mt-1' : 'mt-4')}>
                       {!mine && (run ? <span className="w-8 shrink-0" aria-hidden /> : <span className="mt-0.5 shrink-0"><VenxpayLogo size={32} /></span>)}
                       <div className={cn('flex min-w-0 max-w-full flex-col', mine ? 'items-end' : 'items-start')}>
-                        {!mine && !run && <p className="mb-1 text-[12.5px] font-semibold text-muted-foreground">{ROLE_LABEL[m.sender_role || 'staff'] || 'Equipe Vemprapay'}{m.sender_name ? ` · ${m.sender_name}` : ''}</p>}
+                        {!mine && !run && <p className="mb-1 text-[12.5px] font-semibold text-muted-foreground">{ROLE_LABEL[m.sender_role || 'staff'] || 'Equipe Vemprapay'}{m.sender_name ? `, ${m.sender_name}` : ''}</p>}
                         <div className="sp-bubble" data-mine={mine}>
                           {(parts.category || parts.reference) && (
                             <div className="mb-2 flex flex-wrap gap-1.5">
