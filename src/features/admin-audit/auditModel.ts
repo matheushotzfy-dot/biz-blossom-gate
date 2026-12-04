@@ -192,7 +192,7 @@ const LABELS: Record<string, string> = {
   seller_manager_removed: "Tirou o vendedor de um gerente", seller_manager_transferred: "Passou o vendedor para outro gerente",
   set_seller_type: "Mudou o tipo do vendedor", set_seller_acquirer: "Escolheu o adquirente do vendedor", update_custom_fees: "Mudou as taxas do vendedor", custom_fees_reset: "Zerou as taxas individuais",
   platform_fee_update: "Mudou uma taxa da plataforma", set_max_ticket_for_all: "Mudou o limite por venda", max_ticket_set: "Mudou o limite por venda",
-  update_retention: "Mudou a retenção do vendedor", card_release_set: "Mudou o prazo do cartão", card_release_clear: "Voltou o prazo do cartão ao padrão",
+  update_retention: "Mudou a retenção do vendedor", card_release_set: "Mudou o prazo do cartão", card_release_clear: "Voltou o prazo do cartão ao padrão", reserve_set: "Mudou a retenção de saldo", reserve_clear: "Tirou a regra própria de retenção",
   update_seller_auto_withdraw: "Mudou o saque automático do vendedor", update_seller_payment_methods: "Mudou os meios de pagamento do vendedor", delete_pix_key: "Apagou uma chave PIX",
   reject_withdrawal: "Recusou um saque", approve_withdrawal: "Aprovou um saque", upload_withdrawal_proof: "Enviou o comprovante de um saque",
   balance_adjustment: "Ajustou o saldo de um vendedor", balance_adjustment_requested: "Pediu um ajuste de saldo", transaction_refund: "Reembolsou uma venda", checkout_delivery_retry: "Refez a entrega de uma compra",

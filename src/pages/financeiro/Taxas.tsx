@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useMyReserve } from "@/features/admin-reserve/useMyReserve";
+import { fmtDays, fmtPct, sellerHold, type ReserveMethod } from "@/features/admin-reserve/reserveModel";
 import { Link } from "react-router-dom";
 import { Barcode, CreditCard, Info, Landmark, type LucideIcon } from "lucide-react";
 import { useFees } from "@/hooks/useQueryData";
@@ -38,6 +40,8 @@ type Column = {
   fixed: number;
   /** Quando o dinheiro fica disponível. */
   release?: { value: string | null; note: string };
+  /** Forma de pagamento na regra de retenção de saldo. */
+  hold?: ReserveMethod;
 };
 
 export default function Taxas() {
@@ -48,6 +52,7 @@ export default function Taxas() {
   const [customError, setCustomError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   // undefined = carregando, null = não deu para ler
+  const reserve = useMyReserve(user?.id);
   const [cardDays, setCardDays] = useState<number | null | undefined>(undefined);
 
   useEffect(() => {
@@ -94,12 +99,12 @@ export default function Taxas() {
   const withdrawFee = custom?.withdrawal_fee  ?? platformFee("Taxa de Saque", 5);
 
   const columns: Column[] = [
-    { key: "pix", label: "Pix", icon: PixLogoMark as unknown as LucideIcon, sub: "Receba na hora", percent: pixPct, fixed: pixFix, release: { value: "Na hora", note: "Assim que for aprovado" } },
+    { key: "pix", label: "Pix", icon: PixLogoMark as unknown as LucideIcon, sub: "Receba na hora", percent: pixPct, fixed: pixFix, release: { value: "Na hora", note: "Assim que for aprovado" }, hold: "pix" },
     {
       key: "card", label: "Cartão", icon: CreditCard, sub: "Até 12x parcelado", percent: cardPct, fixed: cardFix,
-      release: { value: cardDays ? `D+${cardDays}` : null, note: cardDays === null ? "Não foi possível carregar o prazo" : "Contado a partir da venda" },
+      release: { value: cardDays ? `D+${cardDays}` : null, note: cardDays === null ? "Não foi possível carregar o prazo" : "Contado a partir da venda" }, hold: "card",
     },
-    { key: "boleto", label: "Boleto", icon: Barcode, sub: "Compensação em 24h", percent: boletoPct, fixed: boletoFix, release: { value: "D+1", note: "Depois da compensação" } },
+    { key: "boleto", label: "Boleto", icon: Barcode, sub: "Compensação em 24h", percent: boletoPct, fixed: boletoFix, release: { value: "D+1", note: "Depois da compensação" }, hold: "boleto" },
     { key: "withdraw", label: "Saque", icon: Landmark, sub: "Transferência via Pix", fixed: withdrawFee },
   ];
 
@@ -111,7 +116,7 @@ export default function Taxas() {
       <SectionTabs section="money" />
       <PageHead
         title="Taxas e prazos"
-        subtitle="O que você paga em cada venda, quando o dinheiro fica disponível e quanto custa sacar."
+        subtitle="O que você paga em cada venda, quando o dinheiro fica disponível, quanto fica retido e quanto custa sacar."
         actions={!loading && !customError && !feesError && <StatusPill tone={personalized ? "ok" : "idle"} label={personalized ? "Taxas personalizadas" : "Taxas padrão da plataforma"} className="h-9 px-4 text-[13.5px]" />}
       />
 
@@ -159,6 +164,29 @@ export default function Taxas() {
                       )}
                       <p className="mt-0.5 text-[13px] text-muted-foreground">{c.release.note}</p>
                     </div>
+                    {c.hold && (() => {
+                      const h = reserve.data ? sellerHold(reserve.data, c.hold) : null;
+                      return (
+                        <div className="mt-4 border-t border-border pt-4">
+                          <p className="text-[13px] text-muted-foreground">Retenção</p>
+                          {reserve.isLoading ? (
+                            <span className="vp-skel mt-1 block h-6 w-24" />
+                          ) : !h ? (
+                            <p className="mt-0.5 text-[13px] text-muted-foreground">Não foi possível carregar a retenção.</p>
+                          ) : h.active ? (
+                            <>
+                              <p className="mt-0.5 text-[19px] font-extrabold tracking-[-0.02em] text-foreground">{fmtPct(h.pct)} <span className="text-[14.5px] font-semibold text-muted-foreground">por {fmtDays(h.days)}</span></p>
+                              <p className="mt-0.5 text-[13px] text-muted-foreground">Essa parte de cada venda cai no saldo depois do prazo</p>
+                            </>
+                          ) : (
+                            <>
+                              <p className="mt-0.5 text-[19px] font-extrabold tracking-[-0.02em] text-foreground">Sem retenção</p>
+                              <p className="mt-0.5 text-[13px] text-muted-foreground">Nada fica guardado além do prazo acima</p>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </article>

@@ -7,6 +7,8 @@ import { PixLogoMark } from "@/components/icons/PixLogoMark";
 import { StatusPill } from "@/components/seller-ui/tx";
 import { PanelHead } from "./parts";
 import { useCardReleaseDays, useCustomFees } from "./useAccountData";
+import { useMyReserve } from "@/features/admin-reserve/useMyReserve";
+import { fmtDays, fmtPct, sellerHold, type ReserveMethod } from "@/features/admin-reserve/reserveModel";
 
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const pct = (v: number) => `${v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
@@ -21,16 +23,19 @@ export function FeesPanel() {
   const platform = useFees();
   const custom = useCustomFees(user?.id);
   const cardDays = useCardReleaseDays(user?.id).data;
+  const reserve = useMyReserve(user?.id).data;
+  /** "Retém 5% por 14 dias", só quando há retenção de verdade para essa forma de pagamento. */
+  const hold = (m: ReserveMethod) => { const h = reserve ? sellerHold(reserve, m) : null; return h?.active ? `Retém ${fmtPct(h.pct)} por ${fmtDays(h.days)}` : undefined; };
 
   const loading = platform.isLoading || custom.isLoading;
   const failed = platform.isError || custom.isError;
   const base = (name: string, def = 0) => { const f = platform.data?.find((x) => x.name === name); return f ? Number(f.value) : def; };
   const c = custom.data;
 
-  const rows: { key: string; label: string; icon: LucideIcon; value: string | null; extra?: string; off?: boolean; release?: string }[] = [
-    { key: "pix", label: "Pix", icon: PixLogoMark as unknown as LucideIcon, off: profile?.pix_enabled === false, release: "Cai na hora", value: pct(c?.pix_percentage ?? base("Taxa PIX")), extra: brl(c?.pix_fixed ?? base("Taxa Fixa PIX")) },
-    { key: "card", label: "Cartão", icon: CreditCard, off: profile?.credit_card_enabled === false, release: cardDays ? `Cai em ${cardDays} ${cardDays === 1 ? "dia" : "dias"}` : undefined, value: pct(c?.card_percentage ?? base("Taxa Cartão")), extra: brl(c?.card_fixed ?? base("Taxa Fixa Cartão")) },
-    { key: "boleto", label: "Boleto", icon: Barcode, off: profile?.boleto_enabled === false, release: "Cai 1 dia depois de compensar", value: pct(c?.boleto_percentage ?? base("Taxa Boleto Percentual")), extra: brl(c?.boleto_fixed ?? base("Taxa Fixa Boleto", base("Taxa Boleto"))) },
+  const rows: { key: string; label: string; icon: LucideIcon; value: string | null; extra?: string; off?: boolean; release?: string; hold?: string }[] = [
+    { key: "pix", label: "Pix", icon: PixLogoMark as unknown as LucideIcon, off: profile?.pix_enabled === false, release: "Cai na hora", hold: hold("pix"), value: pct(c?.pix_percentage ?? base("Taxa PIX")), extra: brl(c?.pix_fixed ?? base("Taxa Fixa PIX")) },
+    { key: "card", label: "Cartão", icon: CreditCard, off: profile?.credit_card_enabled === false, release: cardDays ? `Cai em ${cardDays} ${cardDays === 1 ? "dia" : "dias"}` : undefined, hold: hold("card"), value: pct(c?.card_percentage ?? base("Taxa Cartão")), extra: brl(c?.card_fixed ?? base("Taxa Fixa Cartão")) },
+    { key: "boleto", label: "Boleto", icon: Barcode, off: profile?.boleto_enabled === false, release: "Cai 1 dia depois de compensar", hold: hold("boleto"), value: pct(c?.boleto_percentage ?? base("Taxa Boleto Percentual")), extra: brl(c?.boleto_fixed ?? base("Taxa Fixa Boleto", base("Taxa Boleto"))) },
     { key: "withdraw", label: "Saque", icon: Landmark, release: "Cobrado a cada saque", value: brl(c?.withdrawal_fee ?? base("Taxa de Saque", 5)) },
   ];
 
@@ -39,7 +44,7 @@ export function FeesPanel() {
       <PanelHead
         id="account-fees"
         title="Suas taxas"
-        subtitle="O que você paga em cada venda e em cada saque."
+        subtitle="O que você paga em cada venda e em cada saque, e o que fica retido."
         aside={!loading && !failed ? <StatusPill tone={c ? "ok" : "idle"} label={c ? "Personalizadas" : "Padrão"} /> : undefined}
       />
 
@@ -56,6 +61,7 @@ export function FeesPanel() {
               <span className="min-w-0 flex-1">
                 <span className="block text-[15px] font-semibold text-foreground">{r.label}</span>
                 {r.release && !r.off && <span className="mt-0.5 block text-[13px] text-muted-foreground">{r.release}</span>}
+                {r.hold && !r.off && <span className="block text-[13px] text-muted-foreground">{r.hold}</span>}
               </span>
               {loading ? <span className="vp-skel block h-5 w-24" /> : r.off ? (
                 <span className="text-[14px] text-muted-foreground">Desativado na sua conta</span>
@@ -70,7 +76,7 @@ export function FeesPanel() {
       )}
 
       <div className="mt-auto pt-5">
-        <Link to="/financeiro/taxas" className="text-[14px] font-semibold text-primary underline-offset-2 hover:underline">Ver taxas e prazos de liberação</Link>
+        <Link to="/financeiro/taxas" className="text-[14px] font-semibold text-primary underline-offset-2 hover:underline">Ver taxas, prazos e retenção</Link>
       </div>
     </section>
   );

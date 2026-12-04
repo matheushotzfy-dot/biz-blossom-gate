@@ -1,4 +1,5 @@
 import { WithdrawalBlockControl } from "@/features/staff/WithdrawalBlockControl";
+import { SellerReserveCard } from "@/features/admin-reserve/SellerReserveCard";
 import { useEffect, useState, useRef } from "react";
 import { SellersDirectory } from "@/features/admin-finance/SellersDirectory";
 import { BalanceAdjustCard } from "@/features/admin-finance/BalanceAdjustCard";
@@ -683,7 +684,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                     { v: "overview", l: "Visão 360", i: Activity },
                     { v: "info", l: "Info & KYC", i: FileText },
                     { v: "notes", l: "Observações", i: MessageSquareText },
-                    { v: "retention", l: "Liberação do cartão", i: CalendarClock },
+                    { v: "retention", l: "Prazos e retenção", i: CalendarClock },
                     { v: "compliance", l: "Compliance", i: Shield },
                     { v: "disputes", l: `Disputas (${userMedTotal})`, i: AlertTriangle },
                     { v: "pix", l: "Chaves PIX", i: Key },
@@ -856,8 +857,9 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                         <Button size="sm" variant="ghost" className="text-muted-foreground" disabled={!isAdmin} onClick={() => setReleaseClear(true)}>Voltar ao padrão</Button>
                       ) : null}
                     </div>
-                    <p className="mt-4 text-[12.5px] text-muted-foreground">O prazo padrão e a lista de quem tem prazo próprio ficam em Configurações. Reter uma porcentagem das vendas (rolling reserve) ainda não existe na plataforma.</p>
+                    <p className="mt-4 text-[12.5px] text-muted-foreground">O prazo padrão e a lista de quem tem prazo próprio ficam em Configurações.</p>
                   </PremiumPanel>
+                  {selectedUser && <SellerReserveCard seller={{ user_id: selectedUser.user_id, name: selectedUser.full_name || selectedUser.email || "Seller", email: selectedUser.email }} canEdit={isAdmin} />}
                 </TabsContent>
 
                 {/* ── Disputas do Seller ── */}

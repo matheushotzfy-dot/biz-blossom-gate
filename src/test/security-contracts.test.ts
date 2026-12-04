@@ -112,7 +112,10 @@ describe("contratos do teste de ponta a ponta", () => {
 
   it("o valor retido do cartão volta para o saldo quando a venda paga vence o prazo", () => {
     const sql = lastMigrationWith(/release_due_card_holds/);
-    expect(sql).toMatch(/WHERE status IN \(''approved'', ''paid'', ''completed''\)/);
+    expect(sql).toMatch(/WHERE status IN \('{1,2}approved'{1,2}, '{1,2}paid'{1,2}, '{1,2}completed'{1,2}\)/);
+    // Venda com reserva que dura mais que o prazo do cartão sai em duas etapas, cada uma com a sua chave no livro-caixa.
+    expect(sql).toMatch(/tx_holdrelease_/);
+    expect(sql).toMatch(/tx_retrelease_/);
   });
 
   it("reembolso de uma compra não tira o curso de quem tem outra compra paga do mesmo produto", () => {

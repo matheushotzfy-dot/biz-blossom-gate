@@ -11,6 +11,7 @@ import { HistoryPanel } from "./HistoryPanel";
 import { ReleasePanel } from "./ReleasePanel";
 import { SignupPanel } from "./SignupPanel";
 import { TicketPanel } from "./TicketPanel";
+import { ReservePanel } from "@/features/admin-reserve/ReservePanel";
 import { SETTINGS_KEY, callRpc } from "./settingsApi";
 import { parseSettings } from "./settingsModel";
 
@@ -53,7 +54,7 @@ function Center({ onNavigate }: { onNavigate?: (tab: string) => void }) {
   return (
     <div className="space-y-5 animate-fade-in">
       <AdminPageHeader eyebrow="Sistema" title="Configurações" status={status}
-        subtitle="As taxas, o prazo do cartão, o limite por venda e as regras de cadastro de toda a plataforma. Cada mudança pede o motivo e a sua senha, e fica no histórico." />
+        subtitle="As taxas, o prazo do cartão, a retenção de saldo, o limite por venda e as regras de cadastro de toda a plataforma. Cada mudança pede o motivo e a sua senha, e fica no histórico." />
 
       {q.isError && !q.isFetching && !d ? (
         <ErrorBlock title="Não foi possível carregar as configurações." error={q.error} onRetry={() => void q.refetch()} />
@@ -70,6 +71,7 @@ function Center({ onNavigate }: { onNavigate?: (tab: string) => void }) {
               <SignupPanel data={d} />
             </div>
           </div>
+          <ReservePanel />
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[repeat(2,minmax(0,1fr))]">
             <HistoryPanel items={d.history} />
             <PremiumPanel title="Onde ficou o resto" icon={Compass}>
