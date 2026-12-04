@@ -20,6 +20,7 @@ import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
 import { FilterPills } from "@/components/seller-ui/FilterPills";
 import { PageHead } from "@/components/seller-ui/PageHead";
 import { SearchField } from "@/components/seller-ui/SearchField";
+import { CardZoomControl, useCardZoom } from "@/components/seller-ui/CardZoom";
 import { SectionTabs } from "@/components/seller-ui/SectionTabs";
 import { StatBand } from "@/components/seller-ui/StatBand";
 import { Money } from "@/components/home/Money";
@@ -50,6 +51,7 @@ export default function AdminConteudo() {
 
   // null = ainda carregando ou falhou; nunca mostramos "0 alunos" quando o número é desconhecido.
   const [studentCounts, setStudentCounts] = useState<Record<string, number> | null>(null);
+  const zoom = useCardZoom("courses");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ContentFilterId>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
@@ -290,6 +292,7 @@ export default function AdminConteudo() {
           <FilterPills<ContentFilterId> label="Filtrar áreas por situação" value={filter} options={filterOptions} onChange={setFilter} />
           <div className="flex items-center gap-3">
             <SearchField label="Buscar áreas" value={search} onChange={setSearch} placeholder="Buscar área ou produto" className="min-w-0 flex-1 lg:w-[300px] lg:flex-none" />
+            {viewMode === "grid" && <CardZoomControl zoom={zoom} what="áreas de membros" />}
             <div role="group" aria-label="Forma de exibição" className="flex shrink-0 items-center gap-1 rounded-full bg-muted p-1">
               {([
                 { mode: "grid" as const, label: "Cartões", Icon: LayoutGrid },
@@ -316,7 +319,7 @@ export default function AdminConteudo() {
       )}
 
       {isLoading ? (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" aria-busy="true" aria-label="Carregando áreas de membros">
+        <div {...zoom.grid} aria-busy="true" aria-label="Carregando áreas de membros">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="vp-sheet overflow-hidden">
               <div className="vp-skel aspect-[16/10] w-full" />
@@ -357,7 +360,7 @@ export default function AdminConteudo() {
           )}
         </div>
       ) : viewMode === "grid" ? (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <div {...zoom.grid}>
           {filteredCourses.map((course) => (
             <ContentCourseCard key={course.id} {...cardProps(course)} />
           ))}

@@ -5404,3 +5404,6 @@ html.vp-seller [role="dialog"] input.pc-amount-input.pc-amount-input {
 .pc-done { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); animation: pcDone .42s cubic-bezier(.2, 1.3, .4, 1) backwards; }
 @keyframes pcDone { from { transform: scale(.5); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .pc-wait, .pc-done { animation: none; } }
+
+/* ── Listas de cartões com tamanho ajustável (produtos, checkouts, áreas de membros) ── */
+.vp-zoom-grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min, 320px)), 1fr)); }

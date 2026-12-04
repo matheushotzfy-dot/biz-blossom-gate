@@ -11,6 +11,7 @@ import { PageHead } from "@/components/seller-ui/PageHead";
 import { SectionTabs } from "@/components/seller-ui/SectionTabs";
 import { FilterPills } from "@/components/seller-ui/FilterPills";
 import { SearchField } from "@/components/seller-ui/SearchField";
+import { CardZoomControl, useCardZoom } from "@/components/seller-ui/CardZoom";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
 import { useAuth } from "@/hooks/useAuth";
 import { useProducts } from "@/hooks/useQueryData";
@@ -28,6 +29,7 @@ export default function Produtos() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   // A busca global (Ctrl-K) chega aqui com `?q=`; só lê a URL na entrada (mudar a query remonta a página).
   const [params] = useSearchParams();
+  const zoom = useCardZoom("products");
   const [search, setSearch] = useState(() => (params.get("q") ?? "").trim().slice(0, 120));
   const [tab, setTab] = useState<FilterTab>("all");
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
@@ -219,13 +221,16 @@ export default function Produtos() {
             options={tabs.map((t) => ({ value: t.value, label: t.label, count: t.count > 0 ? t.count : undefined }))}
             onChange={setTab}
           />
-          <SearchField label="Buscar produtos" value={search} onChange={setSearch} placeholder="Nome ou descrição" className="lg:ml-auto lg:min-w-[260px] lg:max-w-[340px] lg:flex-1" />
+          <div className="flex items-center gap-3 lg:ml-auto lg:min-w-[320px] lg:max-w-[420px] lg:flex-1">
+            <SearchField label="Buscar produtos" value={search} onChange={setSearch} placeholder="Nome ou descrição" className="min-w-0 flex-1" />
+            <CardZoomControl zoom={zoom} what="produtos" />
+          </div>
         </div>
       )}
 
       {/* Catálogo */}
       {productsLoading ? (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" aria-busy="true" aria-label="Carregando produtos">
+        <div {...zoom.grid} aria-busy="true" aria-label="Carregando produtos">
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="vp-sheet overflow-hidden">
               <div className="vp-skel aspect-[16/10] w-full" />
@@ -257,7 +262,7 @@ export default function Produtos() {
           )}
         </div>
       ) : (
-        <ProductGridView copiedId={copiedId} products={filtered} {...menuHandlers} />
+        <ProductGridView copiedId={copiedId} products={filtered} grid={zoom.grid} {...menuHandlers} />
       )}
 
       {/* Pixels e rastreamento */}

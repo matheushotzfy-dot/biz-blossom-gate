@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useState } from "react";
+import type { CSSProperties } from "react";
 import { Check, Copy, Crosshair, ExternalLink, Package, Palette, Pencil } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ProductActionsMenu, type ProductMenuHandlers } from "./ProductActionsMenu";
@@ -26,6 +27,8 @@ const PAGE_SIZE = 24;
 type ProductGridViewProps = ProductMenuHandlers & {
   copiedId: string | null;
   products: Product[];
+  /** Classe, estilo e nível da grade, de `useCardZoom` (tamanho dos cartões escolhido pela pessoa). */
+  grid?: { className: string; style: CSSProperties };
 };
 
 const shortenLink = (url: string) => {
@@ -127,7 +130,7 @@ const ProductCard = memo(function ProductCard({ product, copied, ...handlers }: 
   );
 });
 
-export function ProductGridView({ products, copiedId, ...handlers }: ProductGridViewProps) {
+export function ProductGridView({ products, copiedId, grid, ...handlers }: ProductGridViewProps) {
   const [page, setPage] = useState(1);
 
   useEffect(() => { setPage(1); }, [products.length]);
@@ -147,7 +150,7 @@ export function ProductGridView({ products, copiedId, ...handlers }: ProductGrid
           <p className="text-[16px] font-bold text-foreground">Nenhum produto encontrado</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <div {...(grid ?? { className: "grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" })}>
           {paged.map((product) => (
             <ProductCard key={product.id} product={product} copied={copiedId === product.id} {...handlers} />
           ))}

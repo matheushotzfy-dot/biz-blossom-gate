@@ -14,6 +14,7 @@ import { useCoupons, useProducts } from "@/hooks/useQueryData";
 import { Seo } from "@/components/Seo";
 import { Money } from "@/components/home/Money";
 import { PageHead } from "@/components/seller-ui/PageHead";
+import { CardZoomControl, useCardZoom } from "@/components/seller-ui/CardZoom";
 import { SectionTabs } from "@/components/seller-ui/SectionTabs";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
 import { Notice } from "@/components/seller-ui/studio";
@@ -33,6 +34,7 @@ export default function Checkout() {
   const navigate = useNavigate();
   const { data: products = [], isLoading, isError, refetch } = useProducts();
   const { data: coupons = [] } = useCoupons();
+  const zoom = useCardZoom("checkouts");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const { data: allowed = null } = useQuery({
@@ -72,7 +74,8 @@ export default function Checkout() {
       <Seo title="Checkouts | Vemprapay" description="A página de pagamento de cada produto." path="/vendas/checkout" noindex />
 
       <SectionTabs section="products" />
-      <PageHead title="Checkouts" subtitle="A página de pagamento de cada produto ativo. Personalize cores, banners, formas de pagamento e ofertas no construtor." />
+      <PageHead title="Checkouts" subtitle="A página de pagamento de cada produto ativo. Personalize cores, banners, formas de pagamento e ofertas no construtor."
+        actions={<CardZoomControl zoom={zoom} what="checkouts" />} />
 
       {!defaultCheckoutProcessor.available && (
         <Notice tone="warn" icon={<Info className="h-4 w-4" />} title="Os pagamentos ainda não estão ligados">
@@ -90,7 +93,7 @@ export default function Checkout() {
           />
         </section>
       ) : isLoading ? (
-        <section aria-label="Carregando checkouts" className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <section aria-label="Carregando checkouts" {...zoom.grid}>
           {[0, 1, 2].map((i) => <div key={i} className="vp-sheet h-[360px] animate-pulse bg-muted/40 motion-reduce:animate-none" />)}
         </section>
       ) : activeProducts.length === 0 ? (
@@ -103,7 +106,7 @@ export default function Checkout() {
           />
         </section>
       ) : (
-        <section aria-label="Checkouts" className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <section aria-label="Checkouts" {...zoom.grid}>
           {activeProducts.map((p) => {
             const methods = checkoutMethods(p, allowed);
             const couponCount = couponsFor(p.id);
