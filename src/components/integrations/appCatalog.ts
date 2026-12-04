@@ -28,7 +28,13 @@ export const appEventLabel = (key: string) => APP_EVENTS.find((e) => e.key === k
 export type FieldTarget = "api_key" | "api_url" | "webhook_url" | "config";
 export interface AppField {
   key: string; target: FieldTarget; label: string; placeholder: string; required: boolean; help?: string;
-  kind?: "secret" | "url" | "id" | "text";
+  kind?: "secret" | "url" | "id" | "text" | "textarea" | "cep" | "uf";
+  /** Em que bloco do diálogo o campo aparece. Sem grupo = "Dados da conta". */
+  group?: "address" | "messages" | "invoice";
+  /** Campo que só aparece quando este evento está marcado (mensagem do evento). */
+  event?: string;
+  /** Meia largura, lado a lado com o próximo. */
+  half?: boolean;
 }
 
 /** safe: o envio de teste vai marcado como teste. confirm: cria algo de teste no app. blocked: o teste mexeria com gente de verdade. */
@@ -43,6 +49,31 @@ const E = (...keys: string[]) => APP_EVENTS.map((e) => e.key).filter((k) => keys
 const ALL = APP_EVENTS.map((e) => e.key);
 const MEMBERS = E("Purchase", "Refund", "Chargeback");
 
+/** Texto padrão de cada mensagem do WhatsApp. Tem que ser igual ao de `supabase/functions/_shared/app-payloads.ts` (há teste conferindo). */
+export const ZAPI_DEFAULT_MESSAGES: Record<string, string> = {
+  Purchase: "Olá, {nome}! Recebemos o pagamento de {valor} referente a {produto}. Obrigado pela compra.",
+  PixGenerated: "Olá, {nome}! O seu Pix de {valor} para {produto} foi gerado. Assim que o pagamento cair, avisamos por aqui.",
+  BoletoGenerated: "Olá, {nome}! O seu boleto de {valor} para {produto} foi gerado.",
+  InitiateCheckout: "Olá, {nome}! Vimos que você começou a compra de {produto}. Se precisar de ajuda para concluir, é só responder esta mensagem.",
+  Refund: "Olá, {nome}. O reembolso de {valor} referente a {produto} foi feito.",
+  Chargeback: "Olá, {nome}. Recebemos uma contestação do pagamento de {valor} referente a {produto}. Responda esta mensagem para resolvermos.",
+};
+const messageFields: AppField[] = APP_EVENTS.map((e) => ({
+  key: `message_${e.key}`, target: "config", kind: "textarea", group: "messages", event: e.key, label: e.label, required: false,
+  placeholder: ZAPI_DEFAULT_MESSAGES[e.key],
+}));
+
+/** Endereço usado na nota quando a venda não traz o do comprador. */
+const addressFields = (required: boolean): AppField[] => [
+  { key: "address_zip", target: "config", kind: "cep", group: "address", label: "CEP", placeholder: "00000-000", required, half: true },
+  { key: "address_state", target: "config", kind: "uf", group: "address", label: "UF", placeholder: "SP", required, half: true },
+  { key: "address_city", target: "config", kind: "text", group: "address", label: "Cidade", placeholder: "São Paulo", required },
+  { key: "address_street", target: "config", kind: "text", group: "address", label: "Rua", placeholder: "Av. Paulista", required },
+  { key: "address_number", target: "config", kind: "text", group: "address", label: "Número", placeholder: "1000", required: false, half: true },
+  { key: "address_district", target: "config", kind: "text", group: "address", label: "Bairro", placeholder: "Bela Vista", required: false, half: true },
+];
+const invoiceText: AppField = { key: "description", target: "config", kind: "text", group: "invoice", label: "Descrição na nota", placeholder: "Ex.: Acesso a curso online", required: false, help: "Em branco, usamos o nome do produto." };
+
 const confirmTest = (app: string, what: string) => ({ mode: "confirm" as const, note: `${what} Pode aparecer no painel do ${app}, e você precisa apagar por lá.` });
 
 export const APPS: AppDef[] = [
@@ -53,6 +84,7 @@ export const APPS: AppDef[] = [
       { key: "api_key", target: "api_key", kind: "id", label: "Token da instância", placeholder: "Cole o token da instância", required: true, help: "Z-API, Sua instância, Token" },
       { key: "api_url", target: "api_url", kind: "id", label: "ID da instância", placeholder: "Cole o ID da instância", required: true, help: "Z-API, Sua instância, ID" },
       { key: "webhook_url", target: "webhook_url", kind: "secret", label: "Client-Token", placeholder: "Só se você ativou o token de segurança", required: false, help: "Z-API, Segurança, Token da conta" },
+      ...messageFields,
     ],
     test: { mode: "blocked", note: "O teste mandaria uma mensagem de WhatsApp para um número fictício, que pode ser de uma pessoa de verdade. Confira o funcionamento pela atividade da primeira venda." },
   },
@@ -73,10 +105,14 @@ export const APPS: AppDef[] = [
     test: confirmTest("ActiveCampaign", "Cria o contato teste@hotzfy.com e aplica a tag venxpay_purchase."),
   },
   {
-    id: "notazz", name: "Notazz", desc: "Emissão automática de nota fiscal", category: "Fiscal", logo: notazzLogo, events: E("Purchase", "Refund"),
-    help: "Emite a nota ao aprovar a venda e cancela quando houver reembolso. O cliente precisa ter CPF ou CNPJ no cadastro.",
-    fields: [{ key: "api_key", target: "api_key", kind: "secret", label: "Chave da API", placeholder: "Cole sua chave", required: true, help: "Notazz, Configurações, Integrações, API Key" }],
-    test: { mode: "blocked", note: "O teste tentaria emitir uma nota fiscal de verdade. Valide com a primeira venda real e confira em Notas fiscais." },
+    id: "notazz", name: "Notazz", desc: "Emissão automática de nota fiscal", category: "Fiscal", logo: notazzLogo, events: E("Purchase", "Refund", "Chargeback"),
+    help: "Emite a nota de serviço quando a venda é aprovada e cancela em reembolso ou chargeback. O cliente precisa ter CPF ou CNPJ na venda.",
+    fields: [
+      { key: "api_key", target: "api_key", kind: "secret", label: "Chave da API", placeholder: "Cole sua chave", required: true, help: "Notazz, Configurações, Empresas, Chave API" },
+      invoiceText,
+      ...addressFields(true),
+    ],
+    test: { mode: "blocked", note: "O teste tentaria emitir uma nota fiscal de verdade. Valide com a primeira venda real e confira em Atividade." },
   },
   {
     id: "themembers", name: "TheMembers", desc: "Libera e retira acesso à área de membros", category: "Membros", logo: themembersLogo, comingSoon: true, events: MEMBERS,
@@ -88,10 +124,14 @@ export const APPS: AppDef[] = [
     test: confirmTest("TheMembers", "Registra uma venda de teste para teste@hotzfy.com."),
   },
   {
-    id: "spedy", name: "Spedy", desc: "Pedidos de envio automáticos", category: "Logística", logo: spedyLogo, events: E("Purchase"),
-    help: "Cria o pedido de envio assim que a venda é aprovada.",
-    fields: [{ key: "api_key", target: "api_key", kind: "secret", label: "Token da Spedy", placeholder: "Cole seu token", required: true, help: "Spedy, Configurações, API, Token" }],
-    test: confirmTest("Spedy", "Envia uma venda de teste de R$ 99,90 para a Spedy."),
+    id: "spedy", name: "Spedy", desc: "Emissão automática de nota fiscal", category: "Fiscal", logo: spedyLogo, events: E("Purchase", "Refund", "Chargeback"),
+    help: "Registra a venda aprovada na Spedy, que emite a nota conforme a sua configuração por lá, e cancela a venda em reembolso ou chargeback. O cliente precisa ter CPF ou CNPJ na venda.",
+    fields: [
+      { key: "api_key", target: "api_key", kind: "secret", label: "Chave da API", placeholder: "Cole sua chave", required: true, help: "Spedy, Configurações, Empresa, Chave de API" },
+      invoiceText,
+      ...addressFields(false),
+    ],
+    test: { mode: "blocked", note: "O teste criaria uma venda de verdade na Spedy, e ela pode virar nota fiscal. Valide com a primeira venda real e confira em Atividade." },
   },
   {
     id: "astron", name: "Astron Members", desc: "Matrícula automática na área de membros", category: "Membros", logo: astronLogo, comingSoon: true, events: MEMBERS,
@@ -140,7 +180,7 @@ export const APPS: AppDef[] = [
   { id: "webhooks", name: "Webhooks", desc: "Receba os eventos em qualquer sistema", category: "Avançado", logo: webhooksLogo, fields: [], events: [], help: "Envia cada evento assinado para a URL do seu servidor." },
 ];
 
-export const CATEGORIES = ["Analytics", "Comunicação", "Fiscal", "Logística", "Marketing", "Membros", "Avançado"] as const;
+export const CATEGORIES = ["Analytics", "Comunicação", "Fiscal", "Marketing", "Membros", "Avançado"] as const;
 /** Logos de letra clara: precisam de fundo escuro para aparecer. */
 export const DARK_LOGO_APPS: ReadonlySet<string> = new Set(["zapi", "notazz", "spedy", "themembers", "astron", "smsfunnel", "cademi"]);
 
@@ -150,6 +190,8 @@ export interface AppConnection {
   id: string; user_id: string; app_name: string; product_id: string | null; api_key_masked: string | null; has_api_key: boolean;
   api_url: string | null; webhook_url: string | null; events: string[] | null; is_active: boolean; config: Record<string, unknown> | null; created_at: string;
 }
+
+const UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
 
 export const ZAPI_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -164,8 +206,18 @@ export function validateConnection(app: AppDef, v: ConnectionValues, editing: bo
     const keepSavedId = editing && f.target === "api_key" && !val;
     if (!val) { if (f.required && !keepSaved && !keepSavedId) errors[f.key] = `Preencha o campo ${f.label}.`; continue; }
     if (app.id === "zapi" && (f.key === "api_key" || f.key === "api_url") && !ZAPI_ID_RE.test(val)) errors[f.key] = "Use só letras, números, hífen e sublinhado.";
+    else if (f.kind === "cep") { if (val.replace(/\D/g, "").length !== 8) errors[f.key] = "O CEP tem 8 números."; }
+    else if (f.kind === "uf") { if (!UFS.includes(val.toUpperCase())) errors[f.key] = "Use a sigla do estado, como SP."; }
+    else if (f.kind === "textarea") { if (val.length > 1000) errors[f.key] = "A mensagem pode ter até 1000 caracteres."; }
     else if (f.kind === "url") { const m = validateWebhookUrl(val); if (m) errors[f.key] = m; }
     else if (val.length > 500) errors[f.key] = "Esse valor é longo demais.";
+  }
+  // Endereço opcional (Spedy): ou fica todo em branco, ou tem pelo menos CEP, UF, cidade e rua.
+  const addr = app.fields.filter((f) => f.group === "address");
+  if (addr.length > 0 && addr.some((f) => (v.fields[f.key] ?? "").trim())) {
+    for (const k of ["address_zip", "address_state", "address_city", "address_street"]) {
+      if (!(v.fields[k] ?? "").trim() && !errors[k]) errors[k] = "Preencha para o endereço ficar completo.";
+    }
   }
   if (app.events.length > 0 && v.events.length === 0) errors.events = "Escolha pelo menos um evento.";
   return errors;
@@ -213,10 +265,14 @@ export function connectionEvents(c: Pick<AppConnection, "events">, app?: AppDef)
 /** Traduz o erro que o `apps-dispatcher` grava quando nem chegou a ter resposta do app. */
 export function appDeliveryError(error: string | null): string {
   if (!error) return "Sem resposta do app";
-  if (/skipped: event not relevant|skipped: .* only acts on/i.test(error)) return "Esse evento não se aplica a este app, então foi pulado";
+  if (/skipped: event not relevant|skipped: .* only acts on|skipped: no Spedy order/i.test(error)) return "Esse evento não se aplica a este app, então foi pulado";
   if (/customer phone missing/i.test(error)) return "O cliente não informou telefone, então o envio foi pulado";
   if (/customer email missing/i.test(error)) return "O cliente não informou e-mail, então o envio foi pulado";
   if (/customer document missing/i.test(error)) return "O cliente não informou CPF ou CNPJ, então a nota não foi emitida";
+  if (/address missing/i.test(error)) return "Faltou o endereço para a nota. Edite a conexão e preencha o endereço padrão";
+  if (/amount missing/i.test(error)) return "A venda veio sem valor, então a nota não foi emitida";
+  if (/^Notazz: /.test(error)) return `A Notazz recusou: ${error.slice(8)}`;
+  if (/Test not available/i.test(error)) return "Este app não tem envio de teste";
   if (/inv[aá]lidos?/i.test(error)) return "O ID ou o token da instância está inválido. Edite a conexão e confira";
   if (/missing/i.test(error)) return "A conexão está sem uma chave ou ID. Edite a conexão e confira os campos";
   if (/abort|timed? ?out|timeout/i.test(error)) return "O app demorou mais de 10 segundos para responder";

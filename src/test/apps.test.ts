@@ -32,7 +32,7 @@ describe("catálogo de apps", () => {
   });
 
   it("não deixa testar apps que mexem com gente de verdade", () => {
-    for (const id of ["zapi", "notazz", "smsfunnel", "voxuy"]) expect(app(id).test?.mode).toBe("blocked");
+    for (const id of ["zapi", "notazz", "spedy", "smsfunnel", "voxuy"]) expect(app(id).test?.mode).toBe("blocked");
     expect(app("utmify").test?.mode).toBe("safe");
   });
 
@@ -104,7 +104,7 @@ describe("connectionEvents", () => {
   });
 
   it("ignora eventos que o app não usa", () => {
-    expect(connectionEvents({ events: ["Chargeback"] }, app("notazz"))).toBe("Nenhum evento");
+    expect(connectionEvents({ events: ["PixGenerated"] }, app("notazz"))).toBe("Nenhum evento");
   });
 });
 

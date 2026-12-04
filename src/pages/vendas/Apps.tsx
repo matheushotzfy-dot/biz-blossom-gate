@@ -144,8 +144,10 @@ export default function Apps() {
 
     const config: Record<string, unknown> = { ...(connection?.config ?? {}) };
     for (const f of app.fields.filter((x) => x.target === "config")) {
-      const v = (values.fields[f.key] ?? "").trim();
-      if (v) config[f.key] = v; else delete config[f.key];
+      const raw = (values.fields[f.key] ?? "").trim();
+      const v = f.kind === "cep" ? raw.replace(/\D/g, "") : f.kind === "uf" ? raw.toUpperCase() : raw;
+      // Mensagem de um evento desmarcado não é guardada: ela não seria usada.
+      if (v && (!f.event || values.events.includes(f.event))) config[f.key] = v; else delete config[f.key];
     }
 
     const base = {

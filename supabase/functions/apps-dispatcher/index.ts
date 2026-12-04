@@ -1,4 +1,4 @@
-// Apps delivery worker — Z-API and UTMify.
+// Apps delivery worker: Z-API, UTMify, Notazz, Spedy e os demais apps do catálogo.
 // Picks pending app_deliveries rows whose next_retry_at is due and POSTs them
 // to the right provider. Retries with exponential backoff. Can be invoked by
 // cron, manually, or fire-and-forget after a confirmed payment event.
@@ -6,7 +6,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { isInternalCall, unauthorizedResponse } from "../_shared/cron-auth.ts";
 import { buildCorsHeaders } from "../_shared/security.ts";
-import { ssrfSafeFetch, ZAPI_ID_RE } from "../_shared/ssrf.ts";
+import { ssrfSafeFetch } from "../_shared/ssrf.ts";
+import { notazzOutcome, notazzPlan, spedyCancel, spedyFind, spedyFoundId, spedyOrderPlan, utmifyPlan, zapiPlan, type Plan } from "../_shared/app-payloads.ts";
 
 const RETRY_DELAYS_SECONDS = [10, 30, 120, 600, 3600];
 const MAX_ATTEMPTS = RETRY_DELAYS_SECONDS.length;
@@ -38,15 +39,6 @@ interface Delivery {
   is_test?: boolean;
 }
 
-// UTMify expects "YYYY-MM-DD HH:mm:ss" in UTC (per official docs)
-function formatUtmifyDate(input?: string | null): string | null {
-  if (!input) return null;
-  const d = new Date(input);
-  if (isNaN(d.getTime())) return null;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
-}
-
 interface Integration {
   id: string;
   app_name: string;
@@ -67,139 +59,27 @@ async function timedFetch(url: string, init: RequestInit) {
   }
 }
 
-// ────────────────── Z-API ──────────────────
-// Z-API REST: https://{api_url=instance_id}/token/{api_key=instance_token}/send-text
-// Optional Client-Token via webhook_url field.
-async function deliverZapi(integration: Integration, d: Delivery) {
-  const instanceId = integration.api_url?.trim();
-  const instanceToken = integration.api_key?.trim();
-  const clientToken = integration.webhook_url?.trim();
-  if (!instanceId || !instanceToken) {
-    return { status: 0, body: "", error: "Z-API missing instance_id or instance_token" };
-  }
-  if (!ZAPI_ID_RE.test(instanceId) || !ZAPI_ID_RE.test(instanceToken)) {
-    return { status: 0, body: "", error: "Z-API instance_id/instance_token inválidos" };
-  }
-  const phone = String(d.payload?.customer?.phone || "").replace(/\D/g, "");
-  if (!phone) {
-    return { status: 0, body: "", error: "Z-API skipped: customer phone missing" };
-  }
-  const name = d.payload?.customer?.name || "";
-  const amountBRL = Number(d.payload?.transaction?.amount || 0)
-    .toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-  const messages: Record<string, string> = {
-    Purchase: `✅ Olá ${name}, sua compra de ${amountBRL} foi aprovada! Em instantes você receberá os detalhes de acesso.`,
-    Refund: `Olá ${name}, identificamos o estorno da sua compra de ${amountBRL}.`,
-    Chargeback: `Olá ${name}, notamos uma contestação no pagamento de ${amountBRL}. Entre em contato para regularizar.`,
-    InitiateCheckout: `Olá ${name}, vimos que você iniciou um checkout de ${amountBRL}. Posso ajudar a finalizar?`,
-    PixGenerated: `Olá ${name}, seu PIX de ${amountBRL} foi gerado. Pague em até 30 min para garantir.`,
-    BoletoGenerated: `Olá ${name}, seu boleto de ${amountBRL} foi gerado.`,
-  };
-  const message = messages[d.event] ?? `Atualização do pedido: ${d.event}`;
+// Os formatos de cada app ficam em _shared/app-payloads.ts (funções puras, testadas). Aqui só se faz a chamada.
+type Result = { status: number; body: string; error: string | null };
 
-  const url = `https://api.z-api.io/instances/${instanceId}/token/${instanceToken}/send-text`;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (clientToken) headers["Client-Token"] = clientToken;
-  return await timedFetch(url, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ phone: phone.startsWith("55") ? phone : `55${phone}`, message }),
-  });
+async function send(plan: Plan): Promise<Result> {
+  if ("skip" in plan) return { status: 200, body: plan.skip, error: null };
+  if ("error" in plan) return { status: 0, body: "", error: plan.error };
+  const r = plan.request;
+  return await timedFetch(r.url, { method: r.method, headers: r.headers, body: r.body });
+}
+
+// ────────────────── Z-API ──────────────────
+async function deliverZapi(integration: Integration, d: Delivery) {
+  return await send(zapiPlan(
+    { instanceId: integration.api_url, instanceToken: integration.api_key, clientToken: integration.webhook_url, config: integration.config },
+    d.event, d.payload,
+  ));
 }
 
 // ────────────────── UTMify ──────────────────
-// API: POST https://api.utmify.com.br/api-credentials/orders
-// header: x-api-token
 async function deliverUtmify(integration: Integration, d: Delivery) {
-  const token = integration.api_key?.trim();
-  if (!token) return { status: 0, body: "", error: "UTMify missing api_token" };
-
-  const tx = d.payload?.transaction || {};
-  const customer = d.payload?.customer || {};
-  const utm = d.payload?.utm || {};
-
-  // UTMify accepted statuses (per https://docs.utmify.com.br): paid | waiting_payment | refused | refunded | chargedback
-  const statusMap: Record<string, string> = {
-    Purchase: "paid",
-    Refund: "refunded",
-    Chargeback: "chargedback",
-    InitiateCheckout: "waiting_payment",
-    PixGenerated: "waiting_payment",
-    BoletoGenerated: "waiting_payment",
-  };
-
-  // UTMify accepted payment methods: credit_card | pix | billet (boleto)
-  const pmMap: Record<string, string> = {
-    credit_card: "credit_card",
-    creditcard: "credit_card",
-    card: "credit_card",
-    pix: "pix",
-    boleto: "billet",
-    billet: "billet",
-  };
-  const paymentMethod = pmMap[String(tx.payment_method || "").toLowerCase()] ?? "credit_card";
-
-  const amount = Number(tx.amount || 0);
-  const net = Number(tx.net_amount ?? tx.amount ?? 0);
-  const amountCents = Math.round(amount * 100);
-  const gatewayFeeCents = Math.max(0, Math.round((amount - net) * 100));
-  const userCommissionCents = Math.max(0, Math.round(net * 100));
-
-  // sanitize phone to digits-only (UTMify accepts null or string)
-  const phoneDigits = String(customer.phone || "").replace(/\D/g, "");
-
-  const nowUtmify = formatUtmifyDate(new Date().toISOString());
-
-  const body = {
-    orderId: String(tx.id || `venxpay_${Date.now()}`),
-    platform: "Venxpay",
-    paymentMethod,
-    status: statusMap[d.event] ?? "waiting_payment",
-    createdAt: formatUtmifyDate(tx.created_at) ?? nowUtmify,
-    approvedDate: d.event === "Purchase" ? nowUtmify : null,
-    refundedAt: d.event === "Refund" ? nowUtmify : null,
-    customer: {
-      name: customer.name || "Cliente",
-      email: customer.email || "",
-      phone: phoneDigits || null,
-      document: String(customer.document || "").replace(/\D/g, "") || null,
-      country: "BR",
-      ip: d.payload?.customer?.ip ?? null,
-    },
-    products: [{
-      id: String(tx.product_id || "unknown"),
-      name: d.payload?.product_name || "Produto",
-      planId: null,
-      planName: null,
-      quantity: 1,
-      priceInCents: amountCents,
-    }],
-    trackingParameters: {
-      src: utm.src ?? null,
-      sck: utm.sck ?? null,
-      utm_source: utm.utm_source ?? null,
-      utm_campaign: utm.utm_campaign ?? null,
-      utm_medium: utm.utm_medium ?? null,
-      utm_content: utm.utm_content ?? null,
-      utm_term: utm.utm_term ?? null,
-    },
-    commission: {
-      totalPriceInCents: amountCents,
-      gatewayFeeInCents: gatewayFeeCents,
-      userCommissionInCents: userCommissionCents,
-    },
-    isTest: d.is_test === true,
-  };
-
-  return await timedFetch("https://api.utmify.com.br/api-credentials/orders", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Accept": "application/json",
-      "x-api-token": token,
-    },
-    body: JSON.stringify(body),
-  });
+  return await send(utmifyPlan(integration.api_key, d.event, d.payload, { isTest: d.is_test === true }));
 }
 
 // ────────────────── ActiveCampaign ──────────────────
@@ -270,36 +150,13 @@ async function deliverActiveCampaign(integration: Integration, d: Delivery) {
 }
 
 // ────────────────── Notazz ──────────────────
-// Notazz REST: POST https://app.notazz.com/api/emissaoNF.php
-// auth via apikey in body (legacy form-encoded). Emits NF-e from data.
-async function deliverNotazz(integration: Integration, d: Delivery) {
-  const apiKey = integration.api_key?.trim();
-  if (!apiKey) return { status: 0, body: "", error: "Notazz missing api_key" };
-  // Only emit on Purchase, cancel on Refund
-  if (d.event !== "Purchase" && d.event !== "Refund") {
-    return { status: 200, body: "skipped: event not relevant for Notazz", error: null };
-  }
-  const tx = d.payload?.transaction || {};
-  const customer = d.payload?.customer || {};
-  const doc = String(customer.document || "").replace(/\D/g, "");
-  if (!doc) return { status: 0, body: "", error: "Notazz: customer document missing" };
-
-  const params = new URLSearchParams({
-    API_KEY: apiKey,
-    OPERATION: d.event === "Purchase" ? "ISSUE" : "CANCEL",
-    DESTINATION_TAXID: doc,
-    DESTINATION_NAME: String(customer.name || "Cliente"),
-    DESTINATION_EMAIL: String(customer.email || ""),
-    AMOUNT: Number(tx.amount || 0).toFixed(2),
-    EXTERNAL_ID: String(tx.id || ""),
-    CANCEL_REASON: d.event === "Refund" ? "Estorno solicitado pelo cliente" : "",
-  });
-
-  return await timedFetch("https://app.notazz.com/api/emissaoNF.php", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: params.toString(),
-  });
+// Emite a NFS-e na venda aprovada e cancela em reembolso ou chargeback. A Notazz responde 200 mesmo quando recusa,
+// então o corpo é lido para não marcar como entregue uma nota que não saiu.
+async function deliverNotazz(integration: Integration, d: Delivery): Promise<Result> {
+  const res = await send(notazzPlan(integration.api_key, d.event, d.payload, integration.config));
+  if (res.error || res.status < 200 || res.status >= 300) return res;
+  const out = notazzOutcome(res.status, res.body);
+  return out.ok ? res : { status: 422, body: res.body, error: out.error };
 }
 
 // ────────────────── TheMembers ──────────────────
@@ -349,42 +206,29 @@ async function deliverTheMembers(integration: Integration, d: Delivery) {
 }
 
 // ────────────────── Spedy ──────────────────
-// POST https://api.spedy.com.br/v1/orders   header: Authorization: Bearer {token}
-// Only triggers on Purchase (creates shipping order).
-async function deliverSpedy(integration: Integration, d: Delivery) {
-  const token = integration.api_key?.trim();
-  if (!token) return { status: 0, body: "", error: "Spedy missing api_key" };
-  if (d.event !== "Purchase") {
-    return { status: 200, body: "skipped: Spedy only acts on Purchase", error: null };
+// A Spedy emite a nota a partir de uma "venda". Venda aprovada: cria a venda (se ainda não existir uma com o mesmo
+// código, para uma nova tentativa não duplicar a nota). Reembolso ou chargeback: acha a venda e cancela.
+async function deliverSpedy(integration: Integration, d: Delivery): Promise<Result> {
+  const key = integration.api_key?.trim();
+  if (!key) return { status: 0, body: "", error: "Spedy missing api_key" };
+  if (d.event !== "Purchase" && d.event !== "Refund" && d.event !== "Chargeback") {
+    return { status: 200, body: "skipped: event not relevant for Spedy", error: null };
   }
-  const tx = d.payload?.transaction || {};
-  const customer = d.payload?.customer || {};
+  const txId = String(d.payload?.transaction?.id ?? "");
+  if (!txId) return { status: 0, body: "", error: "Spedy missing transaction id" };
 
-  return await timedFetch("https://api.spedy.com.br/v1/orders", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${token}`,
-      "Content-Type": "application/json",
-      "Accept": "application/json",
-    },
-    body: JSON.stringify({
-      external_id: tx.id,
-      total: Number(tx.amount || 0),
-      payment_method: tx.payment_method,
-      customer: {
-        name: customer.name,
-        email: customer.email,
-        document: customer.document,
-        phone: customer.phone,
-      },
-      items: [{
-        sku: tx.product_id,
-        name: "Produto digital",
-        quantity: 1,
-        price: Number(tx.amount || 0),
-      }],
-    }),
-  });
+  const find = spedyFind(key, txId);
+  const found = await timedFetch(find.url, { method: find.method, headers: find.headers });
+  if (found.error || found.status < 200 || found.status >= 300) return found;
+  const orderId = spedyFoundId(found.body);
+
+  if (d.event === "Purchase") {
+    if (orderId) return { status: 200, body: `already created: ${orderId}`, error: null };
+    return await send(spedyOrderPlan(key, d.payload, integration.config));
+  }
+  if (!orderId) return { status: 200, body: "skipped: no Spedy order for this sale", error: null };
+  const cancel = spedyCancel(key, orderId);
+  return await timedFetch(cancel.url, { method: cancel.method, headers: cancel.headers });
 }
 
 // ────────────────── Astron Members ──────────────────
@@ -718,15 +562,20 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ ok: false, error: "Integration not found" }),
         { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
+    // Apps em que um "teste" atingiria gente ou nota de verdade: a tela já não oferece o botão, e o servidor também recusa.
+    if (["zapi", "notazz", "spedy", "smsfunnel", "voxuy"].includes(integ.app_name)) {
+      return new Response(JSON.stringify({ ok: false, status: 0, body: "", error: "Test not available for this app" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
     const fakeDelivery: Delivery = {
       id: "test", integration_id: integ.id, user_id: integ.user_id, transaction_id: null,
       app_name: integ.app_name, event: "Purchase", attempt: 0, is_test: true,
       payload: {
         event: "Purchase",
         transaction: { id: "test_tx_" + Date.now(), product_id: "test_product", amount: 99.9, net_amount: 95, payment_method: "pix", created_at: new Date().toISOString() },
-        customer: { name: "Cliente Teste", email: "teste@hotzfy.com", phone: "11999999999", document: "00000000000" },
+        customer: { name: "Cliente Teste", email: "cliente.teste@example.com", phone: "11999999999", document: "00000000000" },
         product_name: "Produto de Teste",
-        utm: { utm_source: "venxpay_test", utm_campaign: "integration_test", utm_medium: "test" },
+        utm: { utm_source: "vemprapay_teste", utm_campaign: "teste_de_conexao", utm_medium: "teste" },
       },
     };
     const handlers: Record<string, (i: Integration, d: Delivery) => Promise<{ status: number; body: string; error: string | null }>> = {
