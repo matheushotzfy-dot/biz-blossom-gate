@@ -269,6 +269,7 @@ export function Hall(p: HallProps) {
         <div className="gl-brand">
           <h1 id="gl-heading">Premiações</h1>
           <p className="vw-dim">{p.unlocked === 0 ? `${p.awards.length} peças para conquistar` : `${p.unlocked} de ${p.awards.length} peças conquistadas`}</p>
+          <span className="gl-steps" aria-hidden>{p.states.map((st, i) => <i key={i} data-on={st.unlocked ? "" : undefined} data-here={i === p.index ? "" : undefined} />)}</span>
         </div>
         <dl className="gl-count">
           <dt className="vw-dim">Faturamento contado</dt>
@@ -302,6 +303,12 @@ export function Hall(p: HallProps) {
               <span className="gl-floor" />
               <span className="gl-streak" />
             </div>
+            {/* Anel da meta: cheio na peça liberada, até onde o faturamento chegou na peça selada. */}
+            <svg className="gl-ring" viewBox="0 0 200 200" aria-hidden>
+              <circle className="gl-ring-track" cx="100" cy="100" r="94" pathLength={100} />
+              <circle className="gl-ring-fill" cx="100" cy="100" r="94" pathLength={100}
+                style={{ strokeDasharray: `${Math.max(0, Math.min(100, (sealed ? (p.revenueKnown ? goalFraction(award.value, p.revenue) : 0) : 1) * 100))} 100` }} />
+            </svg>
             {/* A peça que sai e a que entra se cruzam no palco: uma recua, a outra chega do lado para onde a pessoa foi. */}
             <AnimatePresence initial={false} custom={dir}>
               <motion.div
@@ -351,7 +358,7 @@ export function Hall(p: HallProps) {
               <div className="gl-about">
                 {award.description && <p className="vw-dim">{award.description}</p>}
                 {award.rewards.length > 0 && (
-                  <ul aria-label="O que você recebe">
+                  <ul aria-label="O que você recebe" className="gl-perks">
                     {award.rewards.map((r) => (
                       <li key={r} className="vw-ink"><Check aria-hidden /><span>{r}</span></li>
                     ))}
