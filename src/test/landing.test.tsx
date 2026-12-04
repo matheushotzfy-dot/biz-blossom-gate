@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { FLOW } from "@/components/landing-vp/HeroSection";
+import { EXAMPLE_BALANCE, EXAMPLE_NET, FLOW } from "@/components/landing-vp/HeroSection";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
@@ -107,26 +107,29 @@ describe("menu no celular", () => {
 });
 
 describe("topo", () => {
-  it("não usa captura de tela: mostra o caminho de uma venda, na ordem do produto, e avisa que é exemplo", () => {
+  it("não usa captura de tela: mostra um pedaço do painel com a venda na ordem do produto, e avisa que é exemplo", () => {
     const { container } = renderPage();
     const hero = container.querySelector(".lp-hero") as HTMLElement;
     expect(hero.querySelectorAll("img")).toHaveLength(0);
-    const flow = within(hero).getByRole("figure", { name: /caminho de uma venda por Pix/ });
-    expect(within(flow).getAllByRole("listitem").map((li) => li.querySelector("b")?.textContent)).toEqual(FLOW.map((f) => f.title));
-    expect(flow.textContent).toContain("Exemplo");
+    const live = within(hero).getByRole("figure", { name: /venda por Pix chegando no painel/ });
+    expect(within(live).getAllByRole("listitem").map((li) => li.querySelector("b")?.textContent)).toEqual(FLOW.map((f) => f.title));
+    expect(live.textContent).toContain("Exemplo");
+    expect(live.textContent).toContain("Saldo disponível");
     // Os mesmos valores de exemplo do resto da página, e nenhuma promessa de prazo.
-    expect(flow.textContent).toContain("R$ 297,00");
-    expect(flow.textContent).toContain("+ R$ 278,42");
-    expect(flow.textContent).not.toMatch(/segundo|minuto|na hora|instant/i);
+    expect(live.textContent).toContain("R$ 297,00");
+    expect(live.textContent).toContain("+ R$ 278,42");
+    expect(live.textContent).not.toMatch(/segundo|minuto|na hora|instant/i);
   });
 
-  it("com movimento reduzido a linha já aparece completa", () => {
+  it("com movimento reduzido a venda já aparece completa e o saldo já soma o valor dela", () => {
     const original = window.matchMedia;
     window.matchMedia = ((q: string) => ({ matches: /reduce/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
     try {
       const { container } = renderPage();
-      const items = Array.from(container.querySelectorAll(".lp-flow-list li"));
+      const items = Array.from(container.querySelectorAll(".lp-live-feed li"));
       expect(items.every((li) => li.getAttribute("data-on") === "true")).toBe(true);
+      const money = (container.querySelector(".lp-live-money")?.textContent ?? "").replace(/\u00a0/g, " ");
+      expect(money).toBe(`R$ ${(EXAMPLE_BALANCE + EXAMPLE_NET).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`);
     } finally { window.matchMedia = original; }
   });
 
