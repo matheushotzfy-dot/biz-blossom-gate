@@ -1,0 +1,90 @@
+/* Ficha do seller no admin: identidade e seções à esquerda, conteúdo à direita.
+   Nomes de classe sem a palavra "border" (uma regra antiga recolore quem a tem). */
+.sd-dialog .sd-grid { display: flex; flex-direction: column; min-height: 0; flex: 1; overflow-y: auto; }
+.sd-dialog .sd-side { display: flex; flex-direction: column; gap: 14px; padding: 20px 16px 12px; background: hsl(var(--muted) / .35); }
+.sd-dialog .sd-id { display: flex; align-items: center; gap: 12px; min-width: 0; padding-right: 44px; }
+.sd-dialog .sd-avatar { position: relative; flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: hsl(var(--primary) / .14); color: hsl(var(--primary)); font-size: 17px; font-weight: 800; }
+.sd-dialog .sd-avatar-flag { position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; background: hsl(var(--info, 210 90% 55%)); color: #fff; outline: 2px solid hsl(var(--card)); }
+.sd-dialog .sd-name { font-size: 16px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; color: hsl(var(--foreground)); overflow-wrap: anywhere; }
+.sd-dialog .sd-mail { margin-top: 2px; font-size: 12.5px; color: hsl(var(--muted-foreground)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-dialog .sd-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sd-dialog .sd-tag-frozen { padding: 3px 9px; border-radius: 999px; background: hsl(var(--info, 210 90% 55%) / .14); color: hsl(var(--info, 210 90% 55%)); font-size: 11.5px; font-weight: 700; }
+.sd-dialog .sd-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 0; padding: 12px 0 0; border-top: 1px solid hsl(var(--border)); }
+.sd-dialog .sd-facts dt { font-size: 11.5px; color: hsl(var(--muted-foreground)); }
+.sd-dialog .sd-facts dd { display: flex; align-items: center; gap: 4px; margin: 1px 0 0; min-width: 0; font-size: 12.5px; font-weight: 600; color: hsl(var(--foreground)); overflow-wrap: anywhere; }
+.sd-dialog button.sd-copy { display: grid; place-items: center; width: 24px; height: 24px; border: 0 !important; border-radius: 7px !important; background: transparent; color: hsl(var(--muted-foreground)); }
+.sd-dialog button.sd-copy:hover { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
+
+/* Seções: no celular uma fileira que rola; no computador uma lista por assunto. */
+.sd-dialog .sd-nav[role="tablist"] { display: flex; align-items: stretch; justify-content: flex-start; gap: 4px; height: auto; width: auto; margin: 0 -16px; padding: 2px 16px 4px; border: 0 !important; border-radius: 0; background: transparent; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+.sd-dialog .sd-nav-group { display: contents; }
+.sd-dialog .sd-nav-title { display: none; }
+.sd-dialog .sd-nav [role="tab"].sd-nav-item { flex: none; display: flex; align-items: center; justify-content: flex-start; gap: 9px; height: 38px; padding: 0 12px; border: 0 !important; border-radius: 10px !important; background: transparent; box-shadow: none !important; font-size: 13.5px; font-weight: 600; color: hsl(var(--muted-foreground)); white-space: nowrap; }
+.sd-dialog .sd-nav [role="tab"].sd-nav-item:hover { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
+.sd-dialog .sd-nav [role="tab"].sd-nav-item[data-state="active"] { background: hsl(var(--primary) / .13); color: hsl(var(--primary)); }
+.sd-dialog .sd-nav [role="tab"].sd-nav-item > span:first-of-type { flex: 1; text-align: left; }
+.sd-dialog .sd-nav-count { flex: none; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: hsl(var(--destructive) / .14); color: hsl(var(--destructive)); font-size: 11.5px; font-weight: 700; text-align: center; }
+
+.sd-dialog .sd-main { display: flex; flex-direction: column; min-width: 0; }
+.sd-dialog .sd-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 16px; border-top: 1px solid hsl(var(--border)); border-bottom: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
+.sd-dialog .sd-title { display: none; font-size: 18px; font-weight: 800; letter-spacing: -.025em; color: hsl(var(--foreground)); }
+.sd-dialog .sd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sd-dialog .sd-review { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 16px; background: hsl(var(--warning, 38 92% 50%) / .09); border-bottom: 1px solid hsl(var(--border)); }
+.sd-dialog .sd-review-text { display: flex; flex-direction: column; gap: 1px; font-size: 12.5px; color: hsl(var(--muted-foreground)); }
+.sd-dialog .sd-review-text b { font-size: 13.5px; font-weight: 700; color: hsl(var(--foreground)); }
+.sd-dialog .sd-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sd-dialog .sd-body { padding: 18px 16px 28px; min-width: 0; }
+
+@media (min-width: 1024px) {
+  .sd-dialog .sd-grid { display: grid; grid-template-columns: 272px minmax(0, 1fr); overflow: hidden; }
+  .sd-dialog .sd-side { padding: 22px 14px 16px 18px; border-right: 1px solid hsl(var(--border)); overflow-y: auto; gap: 16px; }
+  .sd-dialog .sd-id { padding-right: 0; }
+  .sd-dialog .sd-facts { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .sd-dialog .sd-facts > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .sd-dialog .sd-facts dd { margin: 0; justify-content: flex-end; text-align: right; }
+  .sd-dialog .sd-nav[role="tablist"] { flex-direction: column; gap: 14px; margin: 0; padding: 14px 0 0; border-top: 1px solid hsl(var(--border)) !important; overflow: visible; }
+  .sd-dialog .sd-nav-group { display: flex; flex-direction: column; gap: 2px; }
+  .sd-dialog .sd-nav-title { display: block; padding: 0 12px 4px; font-size: 11.5px; font-weight: 600; color: hsl(var(--muted-foreground) / .8); }
+  .sd-dialog .sd-nav [role="tab"].sd-nav-item { width: 100%; height: 36px; }
+  .sd-dialog .sd-main { min-height: 0; overflow: hidden; }
+  .sd-dialog .sd-bar { flex-wrap: nowrap; padding: 16px 64px 16px 26px; border-top: 0; }
+  .sd-dialog .sd-title { display: block; }
+  .sd-dialog .sd-review { padding: 12px 26px; }
+  .sd-dialog .sd-body { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 26px 32px; }
+}
+
+/* Visão 360: quatro números de cabeça e o resto em listas, não em caixas iguais. */
+.s360 { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.s360-head { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid hsl(var(--border)); border-radius: 16px; background: hsl(var(--card)); overflow: hidden; }
+.s360-head-cell { min-width: 0; padding: 16px 18px; border-bottom: 1px solid hsl(var(--border)); }
+.s360-head-cell:nth-child(odd) { border-right: 1px solid hsl(var(--border)); }
+.s360-head-cell:nth-last-child(-n+2) { border-bottom: 0; }
+.s360-label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: hsl(var(--muted-foreground)); }
+.s360-big { margin-top: 6px; font-size: clamp(1.25rem, 2vw, 1.6rem); font-weight: 800; letter-spacing: -.03em; line-height: 1.1; font-variant-numeric: tabular-nums; color: hsl(var(--foreground)); overflow-wrap: anywhere; }
+.s360-big span { font-size: 13px; font-weight: 600; letter-spacing: 0; color: hsl(var(--muted-foreground)); }
+.s360-sub { margin-top: 6px; font-size: 12px; color: hsl(var(--muted-foreground)); }
+.s360-risk { --tone: hsl(var(--success, 152 60% 40%)); background: color-mix(in srgb, var(--tone) 7%, transparent); }
+.s360-risk[data-tone="warning"] { --tone: hsl(var(--warning, 38 92% 50%)); }
+.s360-risk[data-tone="destructive"] { --tone: hsl(var(--destructive)); }
+.s360-risk .s360-label { color: var(--tone); font-weight: 700; }
+.s360-meter { height: 6px; margin-top: 10px; border-radius: 999px; background: hsl(var(--muted)); overflow: hidden; }
+.s360-meter i { display: block; height: 100%; border-radius: inherit; background: var(--tone); }
+.s360-alert { padding: 10px 14px; border-radius: 12px; background: hsl(var(--destructive) / .09); color: hsl(var(--destructive)); font-size: 13px; font-weight: 600; }
+.s360-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.s360-card { min-width: 0; padding: 14px 18px 6px; border: 1px solid hsl(var(--border)); border-radius: 16px; background: hsl(var(--card)); }
+.s360-card-title { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; font-size: 13.5px; font-weight: 700; color: hsl(var(--foreground)); }
+.s360-row { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 0; border-top: 1px solid hsl(var(--border) / .7); }
+.s360-row dt { display: flex; flex-direction: column; font-size: 13px; color: hsl(var(--muted-foreground)); }
+.s360-row dt span { font-size: 11.5px; opacity: .85; }
+.s360-row dd { margin: 0; font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: hsl(var(--foreground)); text-align: right; white-space: nowrap; }
+@media (min-width: 760px) { .s360-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1180px) {
+  .s360-head { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .s360-head-cell { border-bottom: 0; border-right: 1px solid hsl(var(--border)); }
+  .s360-head-cell:last-child { border-right: 0; }
+}
+
+/* Abas internas da ficha: pílulas, sem a caixa em volta. */
+.sd-dialog [role="tablist"].sd-pills { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; height: auto; padding: 0; border: 0 !important; border-radius: 0; background: transparent; }
+.sd-dialog .sd-pills [role="tab"] { height: 34px; padding: 0 14px; border: 1px solid hsl(var(--border)) !important; border-radius: 999px !important; background: transparent; box-shadow: none !important; font-size: 13px; font-weight: 600; color: hsl(var(--muted-foreground)); }
+.sd-dialog .sd-pills [role="tab"][data-state="active"] { border-color: hsl(var(--foreground)) !important; background: hsl(var(--foreground)); color: hsl(var(--background)); }

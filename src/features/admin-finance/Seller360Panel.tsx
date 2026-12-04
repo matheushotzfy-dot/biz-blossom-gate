@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, ShieldAlert, Wallet, TrendingUp, RotateCcw, ArrowDownToLine } from "lucide-react";
 import { cn } from "@/lib/utils";
+import "./sellerSheet.css";
 import { brl, type Seller360 } from "./types";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SellerAcquirersSection, SellerRewardsSection, SellerTransactionsSection, SellerWithdrawalsSection } from "./SellerDetailSections";
@@ -21,21 +22,30 @@ const pct = (n: number) => `${Number(n || 0).toLocaleString("pt-BR", { maximumFr
 const quiet = (n: number) => (Number(n) ? undefined : "muted" as const);
 const RISK_LABEL: Record<Seller360["risk_level"], string> = { low: "Risco baixo", medium: "Risco médio", high: "Risco alto" };
 
-function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "danger" | "muted" }) {
+function Headline({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "danger" }) {
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-card p-3">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={cn("mt-1 break-words text-base font-semibold tabular-nums", tone === "danger" && "text-destructive", tone === "muted" && "text-muted-foreground")}>{value}</p>
-      {sub && <p className="mt-0.5 text-[11px] text-muted-foreground">{sub}</p>}
+    <div className="s360-head-cell">
+      <p className="s360-label">{label}</p>
+      <p className={cn("s360-big", tone === "danger" && "text-destructive")}>{value}</p>
+      {sub && <p className="s360-sub">{sub}</p>}
+    </div>
+  );
+}
+
+function Row({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "danger" | "muted" }) {
+  return (
+    <div className="s360-row">
+      <dt>{label}{sub && <span>{sub}</span>}</dt>
+      <dd className={cn(tone === "danger" && "text-destructive", tone === "muted" && "text-muted-foreground")}>{value}</dd>
     </div>
   );
 }
 
 function Section({ icon: Icon, title, children }: { icon: typeof Wallet; title: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-2">
-      <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground"><Icon className="h-3.5 w-3.5 text-muted-foreground" />{title}</h4>
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-3">{children}</div>
+    <section className="s360-card">
+      <h4 className="s360-card-title"><Icon className="h-4 w-4 text-muted-foreground" />{title}</h4>
+      <dl>{children}</dl>
     </section>
   );
 }
@@ -60,47 +70,57 @@ export function Seller360Panel({ userId, onChanged }: Seller360PanelProps) {
   const ticket = s.approved_count > 0 ? s.approved_amount / s.approved_count : 0;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="ax-tag" data-tone={RISK_TONE[data.risk_level]}>
-          <ShieldAlert className="h-3.5 w-3.5" />{RISK_LABEL[data.risk_level]}, {data.risk_score} de 100
-        </span>
-        <span className="text-xs text-muted-foreground">Conta com {data.account_age_days} {data.account_age_days === 1 ? "dia" : "dias"}, chargeback e MED em {pct(data.chargeback_rate)}, reembolso em {pct(data.refund_rate)}</span>
-        {data.chargeback_rate > 1 && <span className="text-xs font-semibold text-destructive">Acima do limite de 1%</span>}
+    <div className="s360">
+      <div className="s360-head">
+        <Headline label="Disponível para saque" value={brl(b.available)} tone={b.available < 0 ? "danger" : undefined} sub={b.pending_withdrawals > 0 ? `${brl(b.pending_withdrawals)} em saques pendentes` : "Nenhum saque pendente"} />
+        <Headline label="Faturamento aprovado" value={brl(s.approved_amount)} sub={`${s.approved_count} ${s.approved_count === 1 ? "venda" : "vendas"}, ticket médio de ${brl(ticket)}`} />
+        <Headline label="Últimos 30 dias" value={brl(s.last_30d_amount)} sub={s.last_sale_at ? `Última venda em ${new Date(s.last_sale_at).toLocaleDateString("pt-BR")}` : "Ainda sem venda"} />
+        <div className="s360-head-cell s360-risk" data-tone={RISK_TONE[data.risk_level]}>
+          <p className="s360-label"><ShieldAlert className="h-3.5 w-3.5" />{RISK_LABEL[data.risk_level]}</p>
+          <p className="s360-big">{data.risk_score}<span> de 100</span></p>
+          <div className="s360-meter" role="img" aria-label={`Pontuação de risco ${data.risk_score} de 100`}><i style={{ width: `${Math.max(0, Math.min(100, data.risk_score))}%` }} /></div>
+          <p className="s360-sub">Conta com {data.account_age_days} {data.account_age_days === 1 ? "dia" : "dias"}</p>
+        </div>
       </div>
 
-      <Section icon={Wallet} title="Saldo">
-        <Tile label="Disponível" value={brl(b.available)} />
-        <Tile label="Bloqueado em disputas" value={brl(b.held_disputes)} tone={b.held_disputes > 0 ? "danger" : "muted"} />
-        <Tile label="Reserva retida" value={brl(b.retained)} tone={quiet(b.retained)} />
-        <Tile label="Saques pendentes" value={brl(b.pending_withdrawals)} tone={quiet(b.pending_withdrawals)} />
-        <Tile label="Saldo negativo" value={brl(b.negative)} tone={b.negative < 0 ? "danger" : "muted"} sub={b.negative < 0 ? "Saques travados até quitar" : undefined} />
-        <Tile label="Livro-caixa" value={brl(b.ledger)} tone={quiet(b.ledger)} />
-      </Section>
+      {data.chargeback_rate > 1 && (
+        <p className="s360-alert" role="status">Chargeback e MED em {pct(data.chargeback_rate)}, acima do limite de 1%.</p>
+      )}
 
-      <Section icon={TrendingUp} title="Vendas">
-        <Tile label="Faturamento aprovado" value={brl(s.approved_amount)} sub={`${s.approved_count} ${s.approved_count === 1 ? "venda" : "vendas"}`} />
-        <Tile label="Últimos 30 dias" value={brl(s.last_30d_amount)} />
-        <Tile label="Ticket médio" value={brl(ticket)} />
-        <Tile label="Líquido do seller" value={brl(s.net_amount)} />
-        <Tile label="Taxas da plataforma" value={brl(s.fees_amount)} />
-        <Tile label="Última venda" value={s.last_sale_at ? new Date(s.last_sale_at).toLocaleDateString("pt-BR") : "—"} tone={s.last_sale_at ? undefined : "muted"} />
-      </Section>
+      <div className="s360-cards">
+        <Section icon={Wallet} title="Saldo">
+          <Row label="Bloqueado em disputas" value={brl(b.held_disputes)} tone={b.held_disputes > 0 ? "danger" : "muted"} />
+          <Row label="Reserva retida" value={brl(b.retained)} tone={quiet(b.retained)} />
+          <Row label="Saques pendentes" value={brl(b.pending_withdrawals)} tone={quiet(b.pending_withdrawals)} />
+          <Row label="Saldo negativo" sub={b.negative < 0 ? "Saques travados até quitar" : undefined} value={brl(b.negative)} tone={b.negative < 0 ? "danger" : "muted"} />
+          <Row label="Livro-caixa" value={brl(b.ledger)} tone={quiet(b.ledger)} />
+        </Section>
 
-      <Section icon={RotateCcw} title="Reembolsos e disputas">
-        <Tile label="Reembolsado" value={brl(s.refunded_amount)} sub={`${s.refunded_count} ${s.refunded_count === 1 ? "venda" : "vendas"}`} />
-        <Tile label="Disputas abertas" value={String(d.open)} tone={d.open > 0 ? "danger" : "muted"} />
-        <Tile label="Ganhas / perdidas" value={`${d.won} / ${d.lost}`} sub={`${d.total} no total`} />
-      </Section>
+        <Section icon={TrendingUp} title="Vendas">
+          <Row label="Líquido do seller" value={brl(s.net_amount)} />
+          <Row label="Taxas da plataforma" value={brl(s.fees_amount)} />
+          <Row label="Ticket médio" value={brl(ticket)} />
+          <Row label="Tentativas no total" value={String(s.total_count ?? 0)} tone={quiet(s.total_count ?? 0)} />
+          <Row label="Última venda" value={s.last_sale_at ? new Date(s.last_sale_at).toLocaleDateString("pt-BR") : "—"} tone={s.last_sale_at ? undefined : "muted"} />
+        </Section>
 
-      <Section icon={ArrowDownToLine} title="Saques">
-        <Tile label="Pagos" value={brl(w.paid)} sub={`${w.count} ${w.count === 1 ? "pedido" : "pedidos"}`} />
-        <Tile label="Pendentes" value={brl(w.pending)} tone={quiet(w.pending)} />
-        <Tile label="Recusados" value={String(w.rejected_count)} tone={quiet(w.rejected_count)} />
-      </Section>
+        <Section icon={RotateCcw} title="Reembolsos e disputas">
+          <Row label="Reembolsado" sub={`${s.refunded_count} ${s.refunded_count === 1 ? "venda" : "vendas"}`} value={brl(s.refunded_amount)} tone={quiet(s.refunded_amount)} />
+          <Row label="Taxa de reembolso" value={pct(data.refund_rate)} tone={quiet(data.refund_rate)} />
+          <Row label="Chargeback e MED" value={pct(data.chargeback_rate)} tone={data.chargeback_rate > 1 ? "danger" : quiet(data.chargeback_rate)} />
+          <Row label="Disputas abertas" value={String(d.open)} tone={d.open > 0 ? "danger" : "muted"} />
+          <Row label="Ganhas e perdidas" sub={`${d.total} no total`} value={`${d.won} e ${d.lost}`} />
+        </Section>
+
+        <Section icon={ArrowDownToLine} title="Saques">
+          <Row label="Pagos" sub={`${w.count} ${w.count === 1 ? "pedido" : "pedidos"}`} value={brl(w.paid)} />
+          <Row label="Pendentes" value={brl(w.pending)} tone={quiet(w.pending)} />
+          <Row label="Recusados" value={String(w.rejected_count)} tone={quiet(w.rejected_count)} />
+        </Section>
+      </div>
 
       <Tabs defaultValue="tx">
-        <TabsList className="h-auto flex-wrap gap-1">
+        <TabsList className="sd-pills">
           <TabsTrigger value="tx">Transações</TabsTrigger>
           <TabsTrigger value="wd">Saques</TabsTrigger>
           <TabsTrigger value="acq">Adquirentes</TabsTrigger>

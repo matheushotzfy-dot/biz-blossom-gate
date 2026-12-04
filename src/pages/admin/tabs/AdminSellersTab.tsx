@@ -1,6 +1,7 @@
 import { WithdrawalBlockControl } from "@/features/staff/WithdrawalBlockControl";
 import { SellerReserveCard } from "@/features/admin-reserve/SellerReserveCard";
 import { useEffect, useState, useRef } from "react";
+import "@/features/admin-finance/sellerSheet.css";
 import { SellersDirectory } from "@/features/admin-finance/SellersDirectory";
 import { BalanceAdjustCard } from "@/features/admin-finance/BalanceAdjustCard";
 import { useKycDecision } from "@/features/admin-finance/useKycDecision";
@@ -53,6 +54,29 @@ import { SellerDialog as SellerReleaseDialog } from "@/features/admin-settings/R
 import { ReasonDialog } from "@/features/admin-settings/ReasonDialog";
 import { callRpc } from "@/features/admin-settings/settingsApi";
 import { REASON_PRESETS, releaseLabel } from "@/features/admin-settings/settingsModel";
+
+// Seções da ficha do seller, agrupadas pelo que a equipe procura.
+const SELLER_SECTIONS: { title: string; items: { v: string; l: string; i: LucideIcon }[] }[] = [
+  { title: "Conta", items: [
+    { v: "overview", l: "Visão 360", i: Activity },
+    { v: "info", l: "Info & KYC", i: FileText },
+    { v: "notes", l: "Observações", i: MessageSquareText },
+  ] },
+  { title: "Dinheiro", items: [
+    { v: "financial", l: "Financeiro", i: Wallet },
+    { v: "fees", l: "Taxas", i: CreditCard },
+    { v: "retention", l: "Prazos e retenção", i: CalendarClock },
+    { v: "pix", l: "Chaves PIX", i: Key },
+  ] },
+  { title: "Risco", items: [
+    { v: "compliance", l: "Compliance", i: Shield },
+    { v: "disputes", l: "Disputas", i: AlertTriangle },
+  ] },
+  { title: "Histórico", items: [
+    { v: "buyers", l: "Clientes", i: ShoppingCart },
+    { v: "logs", l: "Logs", i: BarChart3 },
+  ] },
+];
 
 type Dispute = Tables<"disputes"> & { buyer_name?: string | null };
 type BalanceAdjustment = Tables<"balance_adjustments">;
@@ -594,117 +618,131 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
 
       {/* ═══ Seller Detail Dialog ═══ */}
       <Dialog open={!!selectedUser} onOpenChange={v => { if (!v) { ++detailRequestRef.current; setSelectedUser(null); } }}>
-        <DialogContent className="seller-detail-dialog z-[100] flex h-[min(92dvh,1000px)] w-[calc(100vw-32px)] max-w-6xl flex-col overflow-hidden rounded-lg border border-border p-0 gap-0">
-          <div className="min-h-0 flex-1 overflow-y-auto lg:flex lg:flex-col lg:overflow-hidden">
-          <DialogHeader className="shrink-0 bg-card border-b border-border pl-4 pr-14 sm:pl-6 sm:pr-16 pt-5 pb-4 space-y-0">
-            <DialogTitle className="sr-only">
-              Detalhes do seller {selectedUser?.full_name || selectedUser?.email || ""}
-            </DialogTitle>
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-              <div className="flex items-start gap-3 min-w-0">
-                <div className="relative shrink-0">
-                  <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 ring-1 ring-primary/25 flex items-center justify-center text-[15px] font-black text-primary">
-                    {(selectedUser?.full_name || "U")[0].toUpperCase()}
-                  </div>
-                  {selectedUser && isFrozen(selectedUser) && (
-                    <span className="absolute -bottom-1 -right-1 h-4 w-4 rounded-full bg-info text-background flex items-center justify-center ring-2 ring-card">
-                      <Snowflake className="h-2.5 w-2.5" />
-                    </span>
-                  )}
+        <DialogContent onOpenAutoFocus={e => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }} className="seller-detail-dialog sd-dialog z-[100] flex h-[min(92dvh,960px)] w-[calc(100vw-32px)] max-w-[1240px] flex-col overflow-hidden rounded-[18px] border border-border p-0 gap-0">
+          <DialogTitle className="sr-only">
+            Detalhes do seller {selectedUser?.full_name || selectedUser?.email || ""}
+          </DialogTitle>
+          <Tabs value={detailTab} onValueChange={setDetailTab} orientation="vertical" className="sd-grid">
+            <aside className="sd-side">
+              <div className="sd-id">
+                <div className="sd-avatar" aria-hidden="true">
+                  {(selectedUser?.full_name || selectedUser?.email || "U")[0].toUpperCase()}
+                  {selectedUser && isFrozen(selectedUser) && <span className="sd-avatar-flag"><Snowflake className="h-3 w-3" /></span>}
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[15px] font-black tracking-tight text-foreground truncate">{selectedUser?.full_name || "Sem nome"}</span>
-                    <SellerTypeBadge type={selectedUser?.seller_type ?? null} />
-                    {selectedUser && (
-                      <StatusBadge status={selectedUser.account_status || "pending_review"} />
-                    )}
-                  </div>
-                  <p className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-muted-foreground">
-                    <span className="min-w-0 truncate">{selectedUser?.email}</span>
-                    {selectedUser?.phone ? <span className="tabular-nums">{formatPhone(selectedUser.phone)}</span> : null}
-                  </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    <span>ID <span className="font-mono">{selectedUser?.user_id ? `${selectedUser.user_id.slice(0, 8)}…` : "—"}</span></span>
-                    {selectedUser?.user_id && (
-                      <Button type="button" variant="ghost" size="sm"
-                        onClick={() => { navigator.clipboard.writeText(selectedUser.user_id).then(() => toast.success("ID copiado"), () => toast.error("Não foi possível copiar")); }}
-                        className="h-7 gap-1 px-2 text-xs text-muted-foreground"
-                        aria-label="Copiar o ID completo do seller"
-                      >
-                        <Copy className="h-3 w-3" /> Copiar ID
-                      </Button>
-                    )}
-                    <span>IP <span className="font-mono">{selectedUser?.last_ip || "não registrado"}</span></span>
-                  </div>
-
+                  <p className="sd-name">{selectedUser?.full_name || "Sem nome"}</p>
+                  <p className="sd-mail" title={selectedUser?.email || undefined}>{selectedUser?.email}</p>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-1.5 lg:justify-end shrink-0">
-                <Button size="sm" variant="outline" className="h-8 rounded-lg text-[11px] gap-1.5" onClick={() => selectedUser && handleImpersonate(selectedUser.user_id)} disabled={impersonating}>
-                  <LogIn className="h-3 w-3" /> Entrar como o seller
-                </Button>
-                {selectedUser && !isFrozen(selectedUser) ? (
-                  <Button size="sm" variant="outline" className="h-8 rounded-lg text-[11px] gap-1.5 border-info/30 text-info hover:bg-info/10" onClick={() => handleFreezeBalance(selectedUser.user_id, true)}>
-                    <Snowflake className="h-3 w-3" /> Congelar
-                  </Button>
-                ) : selectedUser && (
-                  <Button size="sm" variant="outline" className="h-8 rounded-lg text-[11px] gap-1.5 border-primary/30 text-primary hover:bg-primary/10" onClick={() => handleFreezeBalance(selectedUser.user_id, false)}>
-                    <Unlock className="h-3 w-3" /> Descongelar
-                  </Button>
-                )}
-                {selectedUser?.account_status !== "approved" && <div className="flex gap-1.5"><Select value={approvalManager} onValueChange={setApprovalManager}><SelectTrigger className="h-8 w-48 text-[11px]" aria-label="Gerente na aprovação"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="default">Gerente padrão</SelectItem><SelectItem value="none">Sem gerente</SelectItem>{managerOptions.map(manager => <SelectItem key={manager.user_id} value={manager.user_id}>{manager.label}</SelectItem>)}</SelectContent></Select><Button size="sm" variant="outline" className="h-8 gap-1.5 border-success/30 text-success hover:bg-success/10" disabled={kycBusy} onClick={() => handleApproveKyc(selectedUser?.user_id ?? "")}><CheckCircle2 className="h-3 w-3" /> {kycBusy ? "Aprovando..." : "Aprovar"}</Button></div>}
-                {selectedUser && ["pending", "pending_review"].includes(selectedUser.account_status || "") && <Button size="sm" variant="outline" className="h-8 gap-1.5 text-destructive" onClick={() => { setRejectTargetUserId(selectedUser.user_id); setKycRejectReason(""); setShowRejectDialog(true); }}><XCircle className="h-3 w-3" />Recusar KYC</Button>}
-                {selectedUser && emailVerified !== true && (
-                  <Button size="sm" variant="outline" disabled={emailVerifyLoading} className="h-8 rounded-lg text-[11px] gap-1.5 border-success/30 text-success hover:bg-success/10" onClick={() => handleSetEmailVerified(selectedUser.user_id, true)}>
-                    <CheckCircle2 className="h-3 w-3" /> Verificar e-mail
-                  </Button>
-                )}
-                {selectedUser && emailVerified === true && (
-                  <Button size="sm" variant="outline" disabled={emailVerifyLoading} className="h-8 rounded-lg text-[11px] gap-1.5 border-warning/30 text-warning hover:bg-warning/10" onClick={() => handleSetEmailVerified(selectedUser.user_id, false)}>
-                    <AlertTriangle className="h-3 w-3" /> Remover verificação
-                  </Button>
-                )}
-                <Button size="sm" variant="outline" className="h-8 rounded-lg text-[11px] gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={() => selectedUser && handleBanSeller(selectedUser.user_id)}>
-                  <UserX className="h-3 w-3" /> Banir
-                </Button>
+              <div className="sd-tags">
+                {selectedUser && <StatusBadge status={selectedUser.account_status || "pending_review"} />}
+                <SellerTypeBadge type={selectedUser?.seller_type ?? null} />
+                {selectedUser && isFrozen(selectedUser) && <span className="sd-tag-frozen">Saldo congelado</span>}
               </div>
-            </div>
-          </DialogHeader>
+              <dl className="sd-facts">
+                {selectedUser?.phone ? <div><dt>Telefone</dt><dd className="tabular-nums">{formatPhone(selectedUser.phone)}</dd></div> : null}
+                <div>
+                  <dt>ID</dt>
+                  <dd>
+                    <span className="font-mono">{selectedUser?.user_id ? `${selectedUser.user_id.slice(0, 8)}…` : "—"}</span>
+                    {selectedUser?.user_id && (
+                      <button type="button" className="sd-copy" aria-label="Copiar o ID completo do seller"
+                        onClick={() => { navigator.clipboard.writeText(selectedUser.user_id).then(() => toast.success("ID copiado"), () => toast.error("Não foi possível copiar")); }}>
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </dd>
+                </div>
+                <div><dt>Último IP</dt><dd className="font-mono">{selectedUser?.last_ip || "não registrado"}</dd></div>
+                <div><dt>Conta criada</dt><dd className="tabular-nums">{selectedUser ? new Date(selectedUser.created_at).toLocaleDateString("pt-BR") : "—"}</dd></div>
+              </dl>
+              <TabsList className="seller-detail-tabs sd-nav" aria-label="Seções da ficha do seller">
+                {SELLER_SECTIONS.map(group => (
+                  <div key={group.title} className="sd-nav-group" role="presentation">
+                    <p className="sd-nav-title">{group.title}</p>
+                    {group.items.map(t => (
+                      <TabsTrigger key={t.v} value={t.v} className="sd-nav-item">
+                        <t.i className="h-4 w-4" /><span>{t.v === "disputes" ? "Disputas" : t.l}</span>
+                        {t.v === "disputes" && userMedTotal > 0 ? <span className="sd-nav-count">{userMedTotal}</span> : null}
+                      </TabsTrigger>
+                    ))}
+                  </div>
+                ))}
+              </TabsList>
+            </aside>
 
-          <div className="px-4 pb-6 pt-4 sm:px-6 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pt-0">
-          {detailError ? <div role="alert" className="space-y-3 border border-destructive/30 p-5 text-sm text-destructive">{detailError}<Button variant="outline" onClick={() => selectedUser && openUserDetail(selectedUser)}>Tentar novamente</Button></div> : loading ? (
-            <div className="text-center py-12 text-muted-foreground">Carregando...</div>
+            <div className="sd-main">
+              <div className="sd-bar">
+                <h2 className="sd-title">{SELLER_SECTIONS.flatMap(g => g.items).find(t => t.v === detailTab)?.l ?? "Visão 360"}</h2>
+                <div className="sd-actions">
+                  <Button size="sm" variant="outline" className="h-9 gap-1.5 text-[12.5px]" onClick={() => selectedUser && handleImpersonate(selectedUser.user_id)} disabled={impersonating}>
+                    <LogIn className="h-3.5 w-3.5" /> Entrar como o seller
+                  </Button>
+                  {selectedUser && !isFrozen(selectedUser) ? (
+                    <Button size="sm" variant="outline" className="h-9 gap-1.5 text-[12.5px]" onClick={() => handleFreezeBalance(selectedUser.user_id, true)}>
+                      <Snowflake className="h-3.5 w-3.5" /> Congelar saldo
+                    </Button>
+                  ) : selectedUser && (
+                    <Button size="sm" variant="outline" className="h-9 gap-1.5 text-[12.5px]" onClick={() => handleFreezeBalance(selectedUser.user_id, false)}>
+                      <Unlock className="h-3.5 w-3.5" /> Descongelar saldo
+                    </Button>
+                  )}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button size="sm" variant="outline" className="h-9 w-9 p-0" aria-label="Mais ações da conta"><MoreHorizontal className="h-4 w-4" /></Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" collisionPadding={16} className="z-[130] w-60">
+                      {selectedUser && emailVerified !== true && (
+                        <DropdownMenuItem disabled={emailVerifyLoading} onClick={() => handleSetEmailVerified(selectedUser.user_id, true)}>
+                          <CheckCircle2 className="mr-2 h-4 w-4" /> Marcar e-mail como verificado
+                        </DropdownMenuItem>
+                      )}
+                      {selectedUser && emailVerified === true && (
+                        <DropdownMenuItem disabled={emailVerifyLoading} onClick={() => handleSetEmailVerified(selectedUser.user_id, false)}>
+                          <AlertTriangle className="mr-2 h-4 w-4" /> Remover verificação do e-mail
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => selectedUser && handleBanSeller(selectedUser.user_id)}>
+                        <UserX className="mr-2 h-4 w-4" /> Banir a conta
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </div>
+
+              {selectedUser && selectedUser.account_status !== "approved" && (
+                <div className="sd-review" role="group" aria-label="Decisão do cadastro">
+                  <p className="sd-review-text">
+                    <b>{selectedUser.account_status === "blocked" ? "Conta bloqueada" : selectedUser.account_status === "rejected" ? "Cadastro recusado" : "Cadastro esperando decisão"}</b>
+                    <span>Aprovar libera produtos e saques para esta conta.</span>
+                  </p>
+                  <div className="sd-review-actions">
+                    <Select value={approvalManager} onValueChange={setApprovalManager}>
+                      <SelectTrigger className="h-9 w-48 text-[12.5px]" aria-label="Gerente na aprovação"><SelectValue /></SelectTrigger>
+                      <SelectContent className="z-[130]"><SelectItem value="default">Gerente padrão</SelectItem><SelectItem value="none">Sem gerente</SelectItem>{managerOptions.map(manager => <SelectItem key={manager.user_id} value={manager.user_id}>{manager.label}</SelectItem>)}</SelectContent>
+                    </Select>
+                    {["pending", "pending_review"].includes(selectedUser.account_status || "") && (
+                      <Button size="sm" variant="outline" className="h-9 gap-1.5 text-[12.5px] text-destructive" onClick={() => { setRejectTargetUserId(selectedUser.user_id); setKycRejectReason(""); setShowRejectDialog(true); }}><XCircle className="h-3.5 w-3.5" /> Recusar</Button>
+                    )}
+                    <Button size="sm" className="h-9 gap-1.5 text-[12.5px]" disabled={kycBusy} onClick={() => handleApproveKyc(selectedUser.user_id)}><CheckCircle2 className="h-3.5 w-3.5" /> {kycBusy ? "Aprovando..." : "Aprovar"}</Button>
+                  </div>
+                </div>
+              )}
+
+              <div className="sd-body">
+          {detailError ? <div role="alert" className="space-y-3 rounded-[14px] border border-destructive/30 p-5 text-sm text-destructive">{detailError}<Button variant="outline" onClick={() => selectedUser && openUserDetail(selectedUser)}>Tentar novamente</Button></div> : loading ? (
+            <div className="py-16 text-center text-sm text-muted-foreground">Carregando a ficha…</div>
           ) : (
             <>
               {(userTransactions.length >= 1000 || userWithdrawals.length >= 500 || userProducts.length >= 200 || userDisputes.length >= 200 || userLogs.length >= 300) && <p role="status" className="mb-4 text-xs text-warning">Históricos exibem os registros mais recentes: até 1.000 transações, 500 saques, 200 produtos/disputas e 300 logs. Os totais da Visão 360 usam todos os registros.</p>}
-              <Tabs value={detailTab} onValueChange={setDetailTab} className="min-w-0 lg:pt-4">
-                <TabsList className="seller-detail-tabs sticky top-0 z-10 flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-none border-b border-border bg-card p-1 lg:flex-wrap lg:overflow-visible">
-                  {[
-                    { v: "overview", l: "Visão 360", i: Activity },
-                    { v: "info", l: "Info & KYC", i: FileText },
-                    { v: "notes", l: "Observações", i: MessageSquareText },
-                    { v: "retention", l: "Prazos e retenção", i: CalendarClock },
-                    { v: "compliance", l: "Compliance", i: Shield },
-                    { v: "disputes", l: `Disputas (${userMedTotal})`, i: AlertTriangle },
-                    { v: "pix", l: "Chaves PIX", i: Key },
-                    { v: "financial", l: "Financeiro", i: Wallet },
-                    { v: "buyers", l: "Clientes", i: ShoppingCart },
-                    { v: "logs", l: "Logs", i: Activity },
-                    { v: "fees", l: "Taxas", i: CreditCard },
-                  ].map(t => (
-                    <TabsTrigger key={t.v} value={t.v} className="shrink-0 gap-1.5 rounded-md px-3 py-2 text-[13px]">
-                      <t.i className="h-3.5 w-3.5" />{t.l}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
 
-                <TabsContent value="overview" className="mt-4">
+                <TabsContent value="overview" className="mt-0">
                   {selectedUser && <Seller360Panel userId={selectedUser.user_id} onChanged={reloadSeller} />}
                 </TabsContent>
 
                 {/* ── Info & KYC ── */}
-                <TabsContent value="info" className="mt-4 space-y-4">
+                <TabsContent value="info" className="mt-0 space-y-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <InfoRow label="Nome completo" value={selectedUser?.full_name} />
                     <InfoRow label="E-mail" value={selectedUser?.email} />
@@ -818,7 +856,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                 </TabsContent>
 
                 {/* ── Observações Admin ── */}
-                <TabsContent value="notes" className="mt-4 space-y-4">
+                <TabsContent value="notes" className="mt-0 space-y-4">
                   <PremiumPanel title="Observações internas" icon={MessageSquareText} description="Só a administração vê. O seller nunca tem acesso a este texto.">
                     <div className="space-y-3">
                       {notesFailed && <p role="alert" className="text-[13px] text-destructive">Não conseguimos carregar as observações salvas. Para não apagar o que já existe, salvar fica travado até a ficha abrir de novo.</p>}
@@ -837,7 +875,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                 </TabsContent>
 
                 {/* ── Liberação do cartão ── */}
-                <TabsContent value="retention" className="mt-4 space-y-4">
+                <TabsContent value="retention" className="mt-0 space-y-4">
                   <PremiumPanel title="Liberação do cartão" icon={CalendarClock}>
                     <p className="mb-4 max-w-3xl text-[13px] leading-relaxed text-muted-foreground">
                       Quanto tempo o valor de uma venda no cartão deste seller fica retido antes de virar saldo. A mudança vale só para as vendas feitas depois dela.
@@ -863,7 +901,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                 </TabsContent>
 
                 {/* ── Disputas do Seller ── */}
-                <TabsContent value="disputes" className="mt-4 space-y-4">
+                <TabsContent value="disputes" className="mt-0 space-y-4">
                   <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
                     <MiniKpi label="Disputas" value={String(userMedTotal)} />
                     <MiniKpi label="Abertas" value={String(userMedOpen)} tone={userMedOpen > 0 ? "warning" : "neutral"} />
@@ -927,7 +965,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                 </TabsContent>
 
                 {/* ── Chaves PIX ── */}
-                <TabsContent value="pix" className="mt-4 space-y-4">
+                <TabsContent value="pix" className="mt-0 space-y-4">
                   <PremiumPanel
                     title={`Chaves PIX${revealedPixKeys ? ` (${revealedPixKeys.length})` : ""}`}
                     icon={Key}
@@ -971,7 +1009,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
 
 
                 {/* ── Financeiro ── */}
-                <TabsContent value="financial" className="mt-4 space-y-4">
+                <TabsContent value="financial" className="mt-0 space-y-4">
                   {selectedUser && <BalanceAdjustCard userId={selectedUser.user_id} onDone={() => { reloadSeller(); if (selectedUser) void openUserDetail(selectedUser); }} />}
                   {balanceAdjustments.length > 0 && (
                     <PremiumPanel title="Histórico de ajustes" icon={DollarSign}>
@@ -994,7 +1032,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                 </TabsContent>
 
                 {/* ── Compliance ── */}
-                <TabsContent value="compliance" className="mt-4 space-y-5">
+                <TabsContent value="compliance" className="mt-0 space-y-5">
                   <PremiumPanel title={`Produtos (${userProducts.length})`} icon={Package}>
                     <div className="space-y-3">
                       {userProducts.length === 0 && <PremiumEmpty icon={Package} title="Nenhum produto cadastrado" />}
@@ -1064,7 +1102,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                 </TabsContent>
 
                 {/* ── Clientes ── */}
-                <TabsContent value="buyers" className="mt-4">
+                <TabsContent value="buyers" className="mt-0">
                   <div className={premiumTable.wrapper}>
                     <table className={premiumTable.table}>
                       <thead>
@@ -1183,7 +1221,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
 
 
                 {/* ── Logs ── */}
-                <TabsContent value="logs" className="mt-4">
+                <TabsContent value="logs" className="mt-0">
                   <div className="space-y-2 max-h-[500px] overflow-y-auto">
                     {userLogs.map(log => {
                       const meta = ACTION_LABELS[log.action] || { label: log.action, color: "text-muted-foreground", icon: Activity };
@@ -1225,7 +1263,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                 </TabsContent>
 
                 {/* ── Taxas Customizadas ── */}
-                <TabsContent value="fees" className="mt-4">
+                <TabsContent value="fees" className="mt-0">
                   <PremiumPanel title="Taxas deste seller" icon={CreditCard}>
                     <p className="mb-1 text-[13px] text-muted-foreground">Campo em branco usa a taxa padrão da plataforma.</p>
                     <p className="mb-4 text-[13px] text-muted-foreground">Hoje só a taxa de saque e o limite por venda são aplicados. As taxas de venda ficam guardadas e passam a valer quando houver adquirente.</p>
@@ -1312,11 +1350,11 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                     </div>
                   </PremiumPanel>
                 </TabsContent>
-              </Tabs>
             </>
           )}
-          </div>
-          </div>
+              </div>
+            </div>
+          </Tabs>
         </DialogContent>
       </Dialog>
       <SellerReleaseDialog
