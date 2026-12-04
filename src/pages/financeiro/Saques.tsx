@@ -427,33 +427,27 @@ export default function Saques() {
                   <Link to="/financeiro/config" className="vp-ghost h-12 w-full justify-center px-5"><Landmark className="h-[18px] w-[18px]" strokeWidth={2.2} />Dados bancários</Link>
                 </div>
               </div>
-            </section>
 
-            <section className="vp-sheet p-6 sm:p-7" aria-label="Aguardando liberação">
-              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-                <div className="flex items-center gap-3">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"><Clock className="h-5 w-5" strokeWidth={2} /></span>
-                  <div>
-                    <h2 className="text-[15px] font-semibold text-muted-foreground">Aguardando liberação</h2>
-                    <p className="text-[13px] text-muted-foreground">Vendas já aprovadas que ainda vão cair no saldo.</p>
-                  </div>
+              {/* O que ainda vai cair no saldo fica aqui, pequeno: valor e, se houver, os dias em que cada parte libera. */}
+              <div className="relative mt-6 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-border pt-5" role="group" aria-label="A liberar">
+                <div className="flex items-center gap-2.5">
+                  <Clock aria-hidden className="h-[18px] w-[18px] text-muted-foreground" strokeWidth={2} />
+                  <span className="text-[14px] text-muted-foreground">A liberar</span>
+                  <Money value={retainedAmount} hidden={hidden} className="text-[16px] font-bold tracking-[-0.01em] text-foreground" centsClassName="text-muted-foreground" />
                 </div>
-                <Money value={retainedAmount} hidden={hidden} className="text-[30px] font-extrabold leading-none tracking-[-0.04em] text-foreground sm:text-[34px]" centsClassName="text-muted-foreground" />
+                {retainedAmount > 0 ? (
+                  <ul className="flex min-w-0 flex-wrap gap-2" aria-label="Datas de liberação">
+                    {releaseTiles.map((t) => (
+                      <li key={t.key} title={t.note} className="inline-flex h-8 items-center gap-2 rounded-full bg-muted px-3 text-[13px]">
+                        <span className="text-muted-foreground">{t.title}</span>
+                        <Money value={t.amount} hidden={hidden} className="font-semibold text-foreground" centsClassName="text-muted-foreground" />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className="text-[13px] text-muted-foreground">Vendas aprovadas que ainda vão cair no saldo aparecem aqui.</span>
+                )}
               </div>
-
-              {retainedAmount <= 0 ? (
-                <p className="mt-5 rounded-[16px] border border-dashed border-border px-4 py-4 text-[14px] leading-relaxed text-muted-foreground">Nada retido agora. Quando uma venda ficar retida, o dia em que ela cai no saldo aparece aqui.</p>
-              ) : (
-                <ul className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-2.5 sm:grid-cols-[repeat(3,minmax(0,1fr))]" aria-label="Datas de liberação">
-                  {releaseTiles.map((t) => (
-                    <li key={t.key} className="min-w-0 rounded-[16px] border border-border bg-background px-4 py-3.5">
-                      <p className="truncate text-[15px] font-bold text-foreground">{t.title}</p>
-                      <p className="truncate text-[12.5px] text-muted-foreground">{t.note}</p>
-                      <Money value={t.amount} hidden={hidden} className="mt-2 block text-[17px] font-extrabold tracking-[-0.02em] text-foreground" centsClassName="text-muted-foreground" />
-                    </li>
-                  ))}
-                </ul>
-              )}
             </section>
           </div>
 
