@@ -3,15 +3,10 @@
  * nada de taxa de aprovação, prazo de saque ou "adquirência exclusiva" que o painel não prove.
  * As telas mostradas são capturas reais do painel e do checkout com dados de exemplo, e a página avisa isso.
  */
-import painelVendas from "@/assets/landing/painel-vendas.webp";
-import painelSaques from "@/assets/landing/painel-saques.webp";
-import painelWebhooks from "@/assets/landing/painel-webhooks.webp";
-import checkoutComputador from "@/assets/landing/checkout-computador.webp";
-import areaDoAluno from "@/assets/landing/area-do-aluno.webp";
 
 export const NAV_LINKS = [
   { href: "#como-funciona", label: "Como funciona" },
-  { href: "#painel", label: "O painel" },
+  { href: "#recursos", label: "Recursos" },
   { href: "#premiacoes", label: "Premiações" },
   { href: "#seguranca", label: "Segurança" },
   { href: "#devs", label: "Para devs" },
@@ -52,59 +47,6 @@ export const STEPS = [
   { t: "Venda", d: "Mande o link do checkout ou crie um link de pagamento. O Pix aprovado entra no saldo na hora." },
   { t: "Saque por Pix", d: "Peça o saque para a sua chave, confirmando com a sua senha, ou ligue o saque automático." },
 ] as const;
-
-export interface TourTab {
-  id: string;
-  label: string;
-  title: string;
-  points: readonly string[];
-  image: string;
-  alt: string;
-}
-
-/** As telas do "painel por dentro": capturas reais com dados de exemplo. */
-export const TOUR: readonly TourTab[] = [
-  {
-    id: "vendas",
-    label: "Vendas",
-    title: "Cada pagamento com o status real.",
-    points: ["Filtros por período, status e produto", "Valor cobrado e líquido de cada venda", "Exporta a lista em CSV ou Excel"],
-    image: painelVendas,
-    alt: "Vendas: faturamento, ticket médio e aprovação do período, e a lista de vendas com forma de pagamento, status e valor",
-  },
-  {
-    id: "checkout",
-    label: "Checkout",
-    title: "O que o seu cliente vê na hora de pagar.",
-    points: ["Pix, cartão em até 12x e boleto, ligados por produto", "Order bumps, cupom e cronômetro de oferta", "Garantia de 7 dias e conexão protegida à vista"],
-    image: checkoutComputador,
-    alt: "Página de checkout com dados do comprador, ofertas adicionais e resumo do pedido",
-  },
-  {
-    id: "membros",
-    label: "Área de membros",
-    title: "O acesso sai quando o pagamento confirma.",
-    points: ["Cursos com módulos, aulas, materiais e quiz", "O aluno continua de onde parou", "Certificado quando conclui"],
-    image: areaDoAluno,
-    alt: "Área do aluno com o curso para continuar e a lista de cursos comprados",
-  },
-  {
-    id: "saques",
-    label: "Saques",
-    title: "Saque por Pix, com cada valor separado.",
-    points: ["Disponível, em análise e aguardando liberação, cada um no seu lugar", "O dia em que cada parte cai no saldo", "Saque automático quando o saldo chega ao valor que você escolher"],
-    image: painelSaques,
-    alt: "Tela de saldo e saques com valor disponível, valores aguardando liberação e histórico de saques",
-  },
-  {
-    id: "webhooks",
-    label: "Webhooks",
-    title: "O seu sistema avisado a cada evento.",
-    points: ["Assinatura em todo envio", "Cada entrega com a resposta do seu servidor", "Teste e reenvio pelo próprio painel"],
-    image: painelWebhooks,
-    alt: "Tela de webhooks com endpoints, histórico de entregas e eventos assinados",
-  },
-];
 
 export const FAQ = [
   {

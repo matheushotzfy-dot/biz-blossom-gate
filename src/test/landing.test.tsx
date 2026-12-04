@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { FLOW } from "@/components/landing-vp/HeroSection";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
-import { FAQ, NAV_LINKS, PROOFS, SECURITY_POINTS, SELL_FEATURES, SPEC_SHEET, STEPS, TOUR, hasCompany } from "@/components/landing-vp/landingData";
+import { FAQ, NAV_LINKS, PROOFS, SECURITY_POINTS, SELL_FEATURES, SPEC_SHEET, STEPS, hasCompany } from "@/components/landing-vp/landingData";
 import { LANDING_VERIFY } from "@/components/landing-vp/DevAndSecurity";
 import { VERIFY_SNIPPET } from "@/components/integrations/SignatureGuide";
 import { ALL_EVENTS } from "@/components/integrations/webhookMeta";
@@ -16,7 +17,7 @@ describe("dados da landing", () => {
       expect(f.q.trim().endsWith("?")).toBe(true);
       expect(f.a.trim().length).toBeGreaterThan(30);
     }
-    const all = JSON.stringify([FAQ, SELL_FEATURES, SECURITY_POINTS, STEPS, PROOFS, SPEC_SHEET, TOUR.map((t) => [t.title, t.points, t.alt])]);
+    const all = JSON.stringify([FAQ, SELL_FEATURES, SECURITY_POINTS, STEPS, PROOFS, SPEC_SHEET, FLOW]);
     for (const banned of ["75%", "24/7", "24h", "instantâneo", "exclusiv", "antifraude"]) {
       expect(all.toLowerCase()).not.toContain(banned.toLowerCase());
     }
@@ -105,51 +106,34 @@ describe("menu no celular", () => {
   });
 });
 
-describe("topo e telas reais", () => {
-  it("mostra o checkout e o painel com texto alternativo e avisa que os dados são exemplos", () => {
+describe("topo", () => {
+  it("não usa captura de tela: mostra o caminho de uma venda, na ordem do produto, e avisa que é exemplo", () => {
     const { container } = renderPage();
     const hero = container.querySelector(".lp-hero") as HTMLElement;
-    const imgs = Array.from(hero.querySelectorAll("img"));
-    expect(imgs).toHaveLength(2);
-    for (const i of imgs) expect(i.alt.length).toBeGreaterThan(20);
-    expect(hero.textContent).toMatch(/Nomes e valores são exemplos/);
-    // Os avisos repetem os títulos dos avisos reais do painel (Pix gerado e notify_transaction_paid).
-    const device = container.querySelector(".lp-device") as HTMLElement;
-    expect(device.textContent).toContain("Pix gerado");
-    expect(device.textContent).toContain("Venda aprovada");
-    expect(device.textContent).toContain("Você recebe R$ 278,42.");
+    expect(hero.querySelectorAll("img")).toHaveLength(0);
+    const flow = within(hero).getByRole("figure", { name: /caminho de uma venda por Pix/ });
+    expect(within(flow).getAllByRole("listitem").map((li) => li.querySelector("b")?.textContent)).toEqual(FLOW.map((f) => f.title));
+    expect(flow.textContent).toContain("Exemplo");
+    // Os mesmos valores de exemplo do resto da página, e nenhuma promessa de prazo.
+    expect(flow.textContent).toContain("R$ 297,00");
+    expect(flow.textContent).toContain("+ R$ 278,42");
+    expect(flow.textContent).not.toMatch(/segundo|minuto|na hora|instant/i);
   });
 
-  it("as abas do painel também andam com as setas para cima e para baixo", () => {
-    renderPage();
-    const tabs = within(screen.getByRole("tablist", { name: "Telas do painel" })).getAllByRole("tab");
-    const tour = document.getElementById("painel") as HTMLElement;
-    const visible = () => within(tour).getAllByRole("tabpanel").filter((p) => !p.hasAttribute("hidden"));
-    fireEvent.keyDown(tabs[0], { key: "ArrowDown" });
-    expect(visible()[0].textContent).toContain(TOUR[1].title);
-    fireEvent.keyDown(tabs[1], { key: "ArrowUp" });
-    expect(visible()[0].textContent).toContain(TOUR[0].title);
+  it("com movimento reduzido a linha já aparece completa", () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: /reduce/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
+    try {
+      const { container } = renderPage();
+      const items = Array.from(container.querySelectorAll(".lp-flow-list li"));
+      expect(items.every((li) => li.getAttribute("data-on") === "true")).toBe(true);
+    } finally { window.matchMedia = original; }
   });
 
-  it("as abas do painel trocam com clique e com as setas, e só uma tela aparece por vez", () => {
-    renderPage();
-    const tabs = within(screen.getByRole("tablist", { name: "Telas do painel" })).getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(TOUR.map((t) => t.label));
-    const tour = document.getElementById("painel") as HTMLElement;
-    const visible = () => within(tour).getAllByRole("tabpanel").filter((p) => !p.hasAttribute("hidden"));
-    expect(visible()).toHaveLength(1);
-    expect(visible()[0].textContent).toContain(TOUR[0].title);
-
-    fireEvent.click(tabs[2]);
-    expect(tabs[2].getAttribute("aria-selected")).toBe("true");
-    expect(visible()[0].textContent).toContain(TOUR[2].title);
-
-    fireEvent.keyDown(tabs[2], { key: "ArrowRight" });
-    expect(visible()[0].textContent).toContain(TOUR[3].title);
-    fireEvent.keyDown(tabs[3], { key: "End" });
-    expect(visible()[0].textContent).toContain(TOUR[TOUR.length - 1].title);
-    fireEvent.keyDown(tabs[TOUR.length - 1], { key: "ArrowRight" });
-    expect(visible()[0].textContent).toContain(TOUR[0].title);
+  it("as condições ficam numa faixa só e o botão leva ao cadastro", () => {
+    const { container } = renderPage();
+    const facts = within(container.querySelector(".lp-hero") as HTMLElement).getByRole("list", { name: "Condições" });
+    expect(within(facts).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Sem mensalidade", "Conta com CPF ou CNPJ", "Pix, cartão e boleto", "Saque por Pix com a sua senha"]);
   });
 
   it("os passos seguem a ordem real, do cadastro ao saque", () => {

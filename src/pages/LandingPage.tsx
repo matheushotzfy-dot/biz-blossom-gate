@@ -11,7 +11,6 @@ import "@/components/landing-vp/landing.css";
 import { SiteNav } from "@/components/landing-vp/SiteNav";
 import { HeroSection } from "@/components/landing-vp/HeroSection";
 import { HowItWorks } from "@/components/landing-vp/ProofAndSteps";
-import { PanelTour } from "@/components/landing-vp/PanelTour";
 import { FeaturesSection } from "@/components/landing-vp/Features";
 import { AwardsShelf } from "@/components/landing-vp/AwardsShelf";
 import { DevSection, SecuritySection, SpecSection } from "@/components/landing-vp/DevAndSecurity";
@@ -47,7 +46,6 @@ export default function LandingPage() {
       <main id="conteudo" tabIndex={-1} className="outline-none">
         <HeroSection onSignup={goSignup} />
         <HowItWorks />
-        <PanelTour />
         <FeaturesSection />
         <AwardsShelf />
         <SecuritySection />
