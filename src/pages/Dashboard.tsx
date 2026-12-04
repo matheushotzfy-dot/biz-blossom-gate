@@ -19,6 +19,7 @@ import { saoPauloHour } from "@/components/home/time";
 import type { SalesPoint } from "@/components/home/RevenueChart";
 import type { PendingTask } from "@/components/home/PendingTasks";
 import { buildSeries } from "@/components/home/series";
+import { PixChargeDialog } from "@/features/pix-charge/PixChargeDialog";
 
 const rate = (a: number, t: number) => (t > 0 ? Math.round((a / t) * 100) : 0);
 export default function Dashboard() {
@@ -29,6 +30,7 @@ export default function Dashboard() {
   const [period, setPeriod] = useState<PeriodValue>(() => buildPeriod("30d"));
   const [pickerOpen, setPickerOpen] = useState(false);
   const [detail, setDetail] = useState<Tables<"transactions"> | null>(null);
+  const [pixOpen, setPixOpen] = useState(false);
 
   const { start, end, bucket } = useMemo(() => {
     const s = new Date(period.from); s.setHours(0, 0, 0, 0);
@@ -88,9 +90,8 @@ export default function Dashboard() {
           trend,
           hidden: privacy.hidden,
           onTogglePrivacy: privacy.toggle,
-          onPix: () => guard("/vendas/link-pagamento"),
+          onPix: () => { if (locked) guard("/vendas/link-pagamento"); else setPixOpen(true); },
           onWithdraw: () => guard("/financeiro/saques"),
-          onCharge: () => guard("/vendas/link-pagamento"),
           onMore: () => navigate("/integracoes"),
         }}
         today={{
@@ -127,6 +128,7 @@ export default function Dashboard() {
       />
 
       <TransactionDetailPanel tx={detail} products={productNames} onClose={() => setDetail(null)} variant="seller" />
+      <PixChargeDialog open={pixOpen} onOpenChange={setPixOpen} />
     </>
   );
 }

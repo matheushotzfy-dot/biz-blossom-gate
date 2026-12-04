@@ -57,11 +57,12 @@ export function RevenueChart(p: RevenueChartProps) {
                 domain={empty ? [0, 100] : [0, "auto"]} tickCount={5}
                 tick={{ fontSize: 12, fill: INK }} tickFormatter={(v: number) => (p.hidden ? "•" : compact(v))}
               />
-              <Tooltip cursor={{ stroke: "hsl(var(--primary) / .4)", strokeDasharray: "3 4" }} content={<Tip hidden={p.hidden} />} />
+              {/* Sem venda no período não há o que detalhar: o balão de "R$ 0,00" só brigava com o aviso do meio. */}
+              {!empty && <Tooltip cursor={{ stroke: "hsl(var(--primary) / .4)", strokeDasharray: "3 4" }} content={<Tip hidden={p.hidden} />} />}
               <Area
                 type="monotone" dataKey="revenue" stroke={empty ? "hsl(var(--primary) / .4)" : "hsl(var(--primary))"} strokeWidth={empty ? 2 : 3} fill="url(#vpAreaFill)"
                 isAnimationActive={!reduced} animationDuration={900} animationEasing="ease-out"
-                dot={false} activeDot={{ r: 6, fill: "hsl(var(--primary))", stroke: "hsl(var(--card))", strokeWidth: 3 }}
+                dot={false} activeDot={empty ? false : { r: 6, fill: "hsl(var(--primary))", stroke: "hsl(var(--card))", strokeWidth: 3 }}
               />
               {peak && (
                 <ReferenceDot
@@ -105,7 +106,7 @@ function Tip({ active, payload, hidden }: { active?: boolean; payload?: Array<{ 
   const d = payload[0].payload;
   return (
     <div className="rounded-2xl border border-border bg-popover px-4 py-3 text-popover-foreground shadow-[0_18px_40px_-18px_hsl(222_47%_11%/.35)]">
-      <p className="text-[12px] font-semibold capitalize text-muted-foreground">{d.full}</p>
+      <p className="text-[12px] font-semibold text-muted-foreground first-letter:uppercase">{d.full}</p>
       <p className="mt-1 text-[18px] font-extrabold tracking-[-0.03em] vp-num">{hidden ? "R$ ••••" : brl(d.revenue)}</p>
       <p className="text-[12.5px] text-muted-foreground">{d.orders} {d.orders === 1 ? "pedido pago" : "pedidos pagos"}</p>
     </div>

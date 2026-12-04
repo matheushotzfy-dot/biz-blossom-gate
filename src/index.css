@@ -5387,3 +5387,20 @@ html.vp-seller .vp-search input.vp-search-input.vp-search-input {
 .vp-search-row { display: flex; align-items: center; gap: 12px; width: 100%; height: 48px; padding: 0 14px 0 7px; border-radius: 14px !important; text-align: left; transition: background-color .1s ease; }
 .vp-search-row[aria-selected="true"] { background: hsl(var(--muted)); }
 .vp-search-row[aria-selected="true"] .vp-menu-chip { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+
+/* ── Cobrar via Pix (popup do Início) ── */
+.pc-amount { display: flex; align-items: baseline; justify-content: center; gap: 8px; padding: 6px 0 10px; border-bottom: 2px solid hsl(var(--border)); transition: border-color .15s ease; }
+.pc-amount:focus-within { border-bottom-color: hsl(var(--primary)); }
+.pc-amount[data-invalid="true"] { border-bottom-color: hsl(var(--destructive)); }
+.pc-amount-cur { font-size: 24px; font-weight: 700; color: hsl(var(--muted-foreground)); }
+html.vp-seller [role="dialog"] input.pc-amount-input.pc-amount-input {
+  min-width: 0; max-width: 100%; height: 60px; padding: 0; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; outline: none !important;
+  font-size: 50px !important; font-weight: 800; letter-spacing: -.04em; line-height: 1; color: hsl(var(--foreground)); font-variant-numeric: tabular-nums;
+}
+.pc-amount-input::placeholder { color: hsl(var(--muted-foreground) / .45); }
+.pc-qr { display: grid; place-items: center; width: 248px; height: 248px; border-radius: 24px; background: #fff; box-shadow: 0 0 0 1px hsl(var(--border)); }
+.pc-wait { width: 9px; height: 9px; border-radius: 50%; background: hsl(var(--primary)); animation: pcWait 1.4s ease-in-out infinite; }
+@keyframes pcWait { 50% { opacity: .25; transform: scale(.7); } }
+.pc-done { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); animation: pcDone .42s cubic-bezier(.2, 1.3, .4, 1) backwards; }
+@keyframes pcDone { from { transform: scale(.5); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pc-wait, .pc-done { animation: none; } }
