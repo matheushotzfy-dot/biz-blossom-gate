@@ -10,13 +10,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, KeyRound, Plus } from "lucide-react";
+import { AlertCircle, KeyRound } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useInvalidateAll, useWebhooks } from "@/hooks/useQueryData";
 import { Seo } from "@/components/Seo";
-import { PageHead } from "@/components/seller-ui/PageHead";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
 import { EndpointDialog, WebhookSecretDialog, type EndpointTarget, type EndpointValues, type RevealedSecret } from "@/components/integrations/EndpointDialog";
 import { EndpointDeck } from "@/components/integrations/EndpointDeck";
@@ -170,11 +169,8 @@ export default function Webhooks() {
     <div className="vp-fade space-y-5 pb-6 md:space-y-6">
       <Seo title="Webhooks | Vemprapay" description="Receba pagamentos, reembolsos e saques no seu sistema, em tempo real." path="/integracoes?tab=webhooks" noindex />
 
-      <PageHead
-        title="Webhooks"
-        subtitle="Cada venda, reembolso e saque chega ao seu sistema assim que acontece, assinado. Você acompanha o que foi entregue e reenvia o que falhou."
-        actions={hooks.length < MAX_ENDPOINTS ? <button type="button" className="vp-cta" onClick={() => setTarget({ mode: "create" })}><Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />Novo endpoint</button> : undefined}
-      />
+      {/* Sem cabeçalho grande: a aba "Webhooks" já está marcada logo acima. A lista de endpoints fica à esquerda e o endpoint aberto à direita. */}
+      <h1 className="sr-only">Webhooks</h1>
 
       {configsError ? (
         <section className="vp-sheet">
@@ -182,15 +178,19 @@ export default function Webhooks() {
         </section>
       ) : loadingConfigs ? (
         <div className="space-y-4" aria-busy="true">
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(264px,1fr))] gap-3">{Array.from({ length: 2 }, (_, i) => <div key={i} className="vp-skel h-[132px] !rounded-[22px]" />)}</div>
+          <div className="vp-skel h-[150px] !rounded-[22px]" />
           <div className="vp-skel h-[360px] !rounded-[22px]" />
         </div>
       ) : noEndpoints ? (
         <WebhookWelcome onCreate={() => setTarget({ mode: "create" })} />
       ) : (
-        <>
-          <EndpointDeck rows={hooks} pulses={pulses.data} selectedId={selected?.id ?? null} onSelect={select} />
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
+          <div className="xl:sticky xl:top-4">
+            <EndpointDeck rows={hooks} pulses={pulses.data} selectedId={selected?.id ?? null} onSelect={select}
+              onCreate={hooks.length < MAX_ENDPOINTS ? () => setTarget({ mode: "create" }) : undefined} />
+          </div>
 
+          <div className="min-w-0 space-y-5">
           {selected && (
             <EndpointPanel
               key={selected.id}
@@ -214,7 +214,8 @@ export default function Webhooks() {
           )}
 
           <SignatureGuide />
-        </>
+          </div>
+        </div>
       )}
 
       <EndpointDialog

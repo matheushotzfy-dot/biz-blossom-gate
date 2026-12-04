@@ -216,7 +216,8 @@ export default function Apps() {
     <div className="vp-fade space-y-5 pb-6 md:space-y-6">
       <Seo title="Apps | Vemprapay" description="Conecte suas ferramentas e envie cada venda automaticamente." path="/integracoes?tab=apps" noindex />
 
-      <PageHead title="Apps" subtitle="Conecte as ferramentas que você já usa. A cada venda, a gente envia o que você escolher, sem copiar e colar nada." />
+      {/* Sem cabeçalho grande: a aba "Apps" já está marcada logo acima, e o que interessa aqui são os apps. */}
+      <h1 className="sr-only">Apps</h1>
 
       {isError ? (
         <section className="vp-sheet">
@@ -224,17 +225,17 @@ export default function Apps() {
         </section>
       ) : (
         <>
-          <FilterPills<View>
-            label="Visão dos apps" value={view} onChange={(v) => { setView(v); if (v !== "mine" && v !== "catalog") setQ(""); }}
-            options={[{ value: "catalog", label: "Catálogo" }, { value: "mine", label: "Minhas conexões", count: connections.length }, { value: "activity", label: "Atividade" }]}
-          />
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <FilterPills<View>
+              label="Visão dos apps" value={view} onChange={(v) => { setView(v); if (v !== "mine" && v !== "catalog") setQ(""); }}
+              options={[{ value: "catalog", label: "Catálogo" }, { value: "mine", label: "Minhas conexões", count: connections.length }, { value: "activity", label: "Atividade" }]}
+            />
+            {view === "catalog" && <SearchField label="Buscar app" value={q} onChange={setQ} placeholder="Buscar por nome ou categoria" className="lg:w-[320px]" />}
+          </div>
 
           {view === "catalog" && (
             <>
-              <div className="flex flex-col gap-3">
-                <SearchField label="Buscar app" value={q} onChange={setQ} placeholder="Buscar por nome ou categoria" className="sm:w-[340px]" />
-                <FilterPills<string> label="Filtrar apps por categoria" value={category} onChange={setCategory} options={[{ value: "all", label: "Todos" }, ...CATEGORIES.map((c) => ({ value: c, label: c }))]} />
-              </div>
+              <FilterPills<string> label="Filtrar apps por categoria" value={category} onChange={setCategory} options={[{ value: "all", label: "Todos" }, ...CATEGORIES.map((c) => ({ value: c, label: c }))]} />
               {catalog.length === 0 ? (
                 <section className="vp-sheet"><EmptyPanel icon={<Search className="h-7 w-7" strokeWidth={1.8} />} title="Nenhum app encontrado" text="Tente outro nome ou limpe os filtros." action={<button type="button" className="vp-ghost" onClick={() => { setQ(""); setCategory("all"); }}>Limpar filtros</button>} /></section>
               ) : (

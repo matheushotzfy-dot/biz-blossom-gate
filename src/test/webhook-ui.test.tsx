@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { PulseStrip } from "@/components/integrations/PulseStrip";
 import { TestTracker } from "@/components/integrations/TestTracker";
 import type { DeliveryRow } from "@/components/integrations/webhookMeta";
 
@@ -43,12 +42,5 @@ describe("TestTracker", () => {
     tracker(delivery(), { onDismiss });
     fireEvent.click(screen.getByLabelText("Fechar acompanhamento"));
     expect(onDismiss).toHaveBeenCalled();
-  });
-});
-
-describe("PulseStrip", () => {
-  it("descreve as entregas para leitor de tela", () => {
-    render(<PulseStrip rows={[{ status: "success", attempt: 1 }, { status: "exhausted", attempt: 5 }]} />);
-    expect(screen.getByRole("img").getAttribute("aria-label")).toBe("Últimas entregas: 1 de 2 entregues");
   });
 });

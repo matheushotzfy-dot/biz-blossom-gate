@@ -84,7 +84,7 @@ export function DeliveryLog(p: DeliveryLogProps) {
 
   return (
     <div>
-      <div className="flex flex-col gap-3 px-5 pb-3 pt-5 sm:flex-row sm:items-center sm:justify-between sm:px-7">
+      <div className="flex flex-col gap-3 px-5 pb-3 pt-5 sm:px-7 min-[1500px]:flex-row min-[1500px]:items-center min-[1500px]:justify-between">
         <FilterPills<StatusFilter>
           label="Filtrar entregas" value={status} onChange={(v) => { setStatus(v); setShown(PAGE); }}
           options={[

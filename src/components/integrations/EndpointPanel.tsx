@@ -85,25 +85,26 @@ export function EndpointPanel({ w, busy, onToggle, onTest, onEdit, onRotate, onD
           </div>
         </div>
 
-        <dl className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-4 border-t border-border pt-4 md:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
-          <div className="min-w-0">
-            <dt className="text-[12.5px] font-semibold text-muted-foreground">Chave de assinatura</dt>
-            <dd className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="font-mono text-[13.5px] font-semibold text-foreground">{w.secret_masked ?? "Guardada com segurança"}</span>
-              <button type="button" onClick={onRotate} className="text-[13px] font-semibold text-primary hover:underline">Gerar nova</button>
+        <dl className="mt-5 divide-y divide-border border-t border-border text-[14px]">
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-3">
+            <dt className="w-[92px] shrink-0 text-muted-foreground">Eventos</dt>
+            <dd className="min-w-0 flex-1 text-foreground">
+              {ev.all ? "Todos os eventos" : ev.labels.join(", ")}
+              <button type="button" onClick={onEdit} className="ml-2.5 text-[13.5px] font-semibold text-primary hover:underline">Editar</button>
             </dd>
           </div>
-          <div className="min-w-0">
-            <dt className="text-[12.5px] font-semibold text-muted-foreground">Eventos que chegam aqui</dt>
-            <dd className="mt-1 flex flex-wrap items-center gap-1.5">
-              {ev.all
-                ? <span className="rounded-full bg-accent px-2.5 py-1 text-[12.5px] font-semibold text-accent-foreground">Todos os eventos</span>
-                : ev.labels.map((l) => <span key={l} className="rounded-full bg-muted px-2.5 py-1 text-[12.5px] font-semibold text-foreground">{l}</span>)}
-              <button type="button" onClick={onEdit} className="ml-1 text-[13px] font-semibold text-primary hover:underline">Editar</button>
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-3">
+            <dt className="w-[92px] shrink-0 text-muted-foreground">Assinatura</dt>
+            <dd className="min-w-0 flex-1 text-foreground">
+              {w.secret_masked ? <span className="font-mono text-[13.5px]">{w.secret_masked}</span> : "Chave guardada com segurança"}
+              <button type="button" onClick={onRotate} className="ml-2.5 text-[13.5px] font-semibold text-primary hover:underline">Gerar nova</button>
             </dd>
+          </div>
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 pt-3">
+            <dt className="w-[92px] shrink-0 text-muted-foreground">Criado em</dt>
+            <dd className="min-w-0 flex-1 text-foreground">{dateLabel(w.created_at)}</dd>
           </div>
         </dl>
-        <p className="mt-3 text-[12.5px] text-muted-foreground">Criado em {dateLabel(w.created_at)}</p>
       </div>
 
       {tracker && <div className="px-5 pb-5 sm:px-7">{tracker}</div>}

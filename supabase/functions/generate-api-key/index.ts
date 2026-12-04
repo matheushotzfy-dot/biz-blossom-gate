@@ -4,11 +4,17 @@ import { buildCorsHeaders } from "../_shared/security.ts";
 
 function generateKey(prefix: string, length: number): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  const values = new Uint8Array(length);
-  crypto.getRandomValues(values);
+  // Sorteio sem viés: 256 não é múltiplo de 62, então os bytes acima de 247 são descartados em vez de "dar a volta".
+  const limit = 256 - (256 % chars.length);
   let result = prefix;
-  for (const val of values) {
-    result += chars[val % chars.length];
+  while (result.length < prefix.length + length) {
+    const values = new Uint8Array(length);
+    crypto.getRandomValues(values);
+    for (const val of values) {
+      if (val >= limit) continue;
+      result += chars[val % chars.length];
+      if (result.length === prefix.length + length) break;
+    }
   }
   return result;
 }
@@ -134,14 +140,22 @@ Deno.serve(async (req) => {
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
-      const { error } = await supabase.from('api_keys')
+      const { data: renamed, error } = await supabase.from('api_keys')
         .update({ name })
         .eq('id', keyId)
-        .eq('user_id', user.id);
+        .eq('user_id', user.id)
+        .select('id');
       if (error) {
         return new Response(
           JSON.stringify({ error: 'Erro ao renomear chave' }),
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      // Nenhuma linha: a chave não existe ou é de outra conta. Não responder "sucesso" para algo que não aconteceu.
+      if (!renamed || renamed.length === 0) {
+        return new Response(
+          JSON.stringify({ error: 'Chave não encontrada' }),
+          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
       return new Response(
@@ -160,15 +174,22 @@ Deno.serve(async (req) => {
         );
       }
 
-      const { error } = await supabase.from('api_keys')
+      const { data: removed, error } = await supabase.from('api_keys')
         .delete()
         .eq('id', keyId)
-        .eq('user_id', user.id);
+        .eq('user_id', user.id)
+        .select('id');
 
       if (error) {
         return new Response(
           JSON.stringify({ error: 'Erro ao deletar chave' }),
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      if (!removed || removed.length === 0) {
+        return new Response(
+          JSON.stringify({ error: 'Chave não encontrada' }),
+          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
 
