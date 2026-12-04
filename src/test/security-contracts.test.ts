@@ -190,3 +190,22 @@ describe("contratos da auditoria de 2026-11-28", () => {
     expect(panel).toMatch(/rpc\("acknowledge_notification", \{ _id: n\.id \}\)/);
   });
 });
+
+describe("área de membros sem produto não fica aberta", () => {
+  const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261204120000_area_sem_produto_fechada.sql"), "utf8");
+  const policies = sql.split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
+
+  it("a política que abria toda área publicada sem produto foi removida", () => {
+    expect(policies).toMatch(/DROP POLICY IF EXISTS "Published courses visible" ON public\.courses;/);
+    expect(policies).not.toMatch(/CREATE POLICY "Published courses visible"/);
+  });
+
+  it("módulos, aulas e comentários só abrem para dono, admin ou aluno com acesso ativo", () => {
+    expect(policies).not.toMatch(/product_id IS NULL/i);
+    for (const table of ["modules", "lessons", "lesson_comments"]) {
+      const block = policies.slice(policies.indexOf(`ON public.${table} FOR SELECT`));
+      expect(block).toMatch(/c\.user_id = auth\.uid\(\)/);
+      expect(block).toMatch(/ua\.status = 'active'/);
+    }
+  });
+});
