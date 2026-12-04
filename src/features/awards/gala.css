@@ -284,3 +284,4 @@ html.vp-seller .gl-popup .vp-cta { border-radius: 9999px !important; }
 .gl-cell[aria-current="true"]::after { display: none; }
 .gl-cell-note[data-strong] { color: hsl(150 30% 96%); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .gl-piece > * { animation: none; } .gl-ruler-fill { transition: none; } }
+.gl-title { padding-top: .1em; }

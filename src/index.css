@@ -96,28 +96,25 @@ input[type="number"]::-webkit-inner-spin-button {
 
 }
 
+/* Abertura dos popups (2026-12-04): o dono não gostou do popup "voando" do botão clicado e crescendo.
+   Agora todo diálogo aparece no lugar: sobe 10px, sai de 98% para 100% e clareia, em 200ms; fecha em 140ms.
+   Os nomes continuam os mesmos porque o `DialogContent` usa a classe `dialog-origin-motion`. */
 @keyframes dialog-origin-in {
-  from {
-    opacity: 0;
-    transform: translate(calc(-50% + var(--dialog-origin-x, 50vw) - 50vw), calc(-50% + var(--dialog-origin-y, 50vh) - 50vh)) scale(0.82);
-  }
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 10px)) scale(0.98); }
   to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 }
 
 @keyframes dialog-origin-out {
   from { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  to {
-    opacity: 0;
-    transform: translate(calc(-50% + var(--dialog-origin-x, 50vw) - 50vw), calc(-50% + var(--dialog-origin-y, 50vh) - 50vh)) scale(0.82);
-  }
+  to { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(0.985); }
 }
 
 .dialog-origin-motion[data-state="open"] {
-  animation: dialog-origin-in 360ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: dialog-origin-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .dialog-origin-motion[data-state="closed"] {
-  animation: dialog-origin-out 220ms cubic-bezier(0.7, 0, 0.84, 0);
+  animation: dialog-origin-out 140ms ease-in;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4427,8 +4424,6 @@ html body .tech-scope section { scroll-margin-top: 80px; }
 
 /* Seller records stay centered independently of pointer-origin animations. */
 .seller-detail-dialog[data-state] {
-  animation: none;
-  transform: translate(-50%, -50%);
   box-shadow: none;
 }
 .seller-detail-dialog .seller-detail-tabs { flex-wrap: nowrap; }
@@ -5551,3 +5546,13 @@ html.vp-admin [role="listbox"] { border-radius: 16px !important; padding: 6px; }
 html.vp-admin [role="listbox"] [role="option"] { border-radius: 10px !important; min-height: 38px; }
 
 .ax-count-title { min-width: 24px; height: 24px; margin-left: 9px; padding: 0 8px; font-size: 12.5px; vertical-align: 2px; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+
+/* Popups: o véu escurece junto, a confirmação (AlertDialog) e as fichas laterais seguem o mesmo tempo. */
+[role="alertdialog"][data-state="open"] { animation: dialog-origin-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) !important; }
+[role="alertdialog"][data-state="closed"] { animation: dialog-origin-out 140ms ease-in !important; }
+[role="dialog"][class*="inset-y-0"][data-state="open"] { animation-duration: 260ms !important; }
+[role="dialog"][class*="inset-y-0"][data-state="closed"] { animation-duration: 180ms !important; }
+[role="menu"][data-state="open"], [role="listbox"][data-state="open"], [data-radix-popper-content-wrapper] > [data-state="open"] { animation-duration: 140ms !important; }
+@media (prefers-reduced-motion: reduce) {
+  [role="alertdialog"][data-state], [role="dialog"][class*="inset-y-0"][data-state] { animation: none !important; }
+}
