@@ -1,0 +1,19 @@
+/* Prévia ao lado do assistente de criar área: o cartão da área do aluno (sempre escura) se montando. */
+.cw-preview { flex-direction: column; gap: 14px; min-height: 0; padding: 24px 24px 20px; overflow-y: auto; border-left: 1px solid hsl(var(--border)); background: hsl(160 28% 7%); color: hsl(150 20% 94%); }
+.cw-preview-eyebrow { font-size: 12.5px; font-weight: 600; color: hsl(150 12% 66%); }
+.cw-card { overflow: hidden; border-radius: 20px; background: hsl(160 22% 11%); outline: 1px solid hsl(150 30% 92% / .1); }
+.cw-cover { display: grid; place-items: center; aspect-ratio: 16 / 9; background: linear-gradient(135deg, hsl(157 100% 21%), hsl(156 72% 36%)) center / cover no-repeat; }
+.cw-cover span { font-size: 54px; font-weight: 800; letter-spacing: -.04em; color: hsl(0 0% 100% / .9); }
+.cw-card-body { padding: 16px 18px 18px; }
+.cw-card-title { font-size: 17px; font-weight: 800; letter-spacing: -.025em; line-height: 1.25; overflow-wrap: anywhere; }
+.cw-card-desc { margin-top: 5px; font-size: 13px; line-height: 1.5; color: hsl(150 12% 70%); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cw-bar { height: 5px; margin-top: 14px; border-radius: 5px; background: hsl(150 30% 92% / .12); overflow: hidden; }
+.cw-bar i { display: block; width: 0; height: 100%; }
+.cw-card-meta { margin-top: 8px; font-size: 12.5px; color: hsl(150 12% 66%); }
+.cw-modules { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.cw-modules li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: hsl(150 30% 92% / .05); font-size: 13px; font-weight: 600; }
+.cw-modules li b { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 7px; background: hsl(156 84% 60% / .16); color: hsl(156 84% 66%); font-size: 12px; }
+.cw-modules li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cw-modules li.cw-more { justify-content: center; background: transparent; font-weight: 500; color: hsl(150 12% 66%); }
+.cw-access { margin-top: auto; padding-top: 6px; font-size: 12.5px; line-height: 1.5; color: hsl(150 12% 70%); }
+.cw-access b { color: hsl(150 20% 94%); }

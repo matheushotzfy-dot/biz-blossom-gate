@@ -47,7 +47,10 @@ describe("sala das premiações", () => {
     renderHall({ index: 1 });
     expect(text(hall())).toContain("Faltam");
     expect(text(hall())).toContain("R$ 42.226");
-    expect(text(hall())).toContain("Você tem R$ 57.774 de R$ 100.000.");
+    expect(text(hall())).toContain("Meta desta peça");
+    expect(text(hall())).toContain("R$ 100.000");
+    expect(text(hall())).toContain("Seu faturamento");
+    expect(text(hall())).toContain("57% do caminho");
     expect(within(hall()).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("57");
   });
 

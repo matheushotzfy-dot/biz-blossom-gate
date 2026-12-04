@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import "./courseWizard.css";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowDown,
@@ -385,7 +386,7 @@ export default function CourseCreationWizard({ open, onOpenChange, products, edi
   return (
     <>
       <Dialog open={open} onOpenChange={(next) => { if (next) onOpenChange(true); else requestClose(); }}>
-        <DialogContent className={cn(dialogShell, "flex max-h-[94dvh] w-[calc(100vw-1rem)] max-w-[760px] flex-col")}>
+        <DialogContent className={cn(dialogShell, "flex max-h-[94dvh] w-[calc(100vw-1rem)] flex-col", isEditing ? "max-w-[760px]" : "max-w-[760px] lg:max-w-[1080px]")}>
           <DialogHead
             icon={<GraduationCap className="h-5 w-5" strokeWidth={2.2} />}
             title={isEditing ? "Editar detalhes da área" : "Nova área de membros"}
@@ -417,6 +418,7 @@ export default function CourseCreationWizard({ open, onOpenChange, products, edi
             </ol>
           )}
 
+          <div className={cn("min-h-0", !isEditing && "lg:grid lg:grid-cols-[minmax(0,1fr)_360px]")}>
           <div className="h-[min(560px,calc(94dvh-17rem))] shrink-0 overflow-y-auto px-5 py-6 sm:px-8">
             {isEditing && (
               <div className="space-y-6">
@@ -591,6 +593,31 @@ export default function CourseCreationWizard({ open, onOpenChange, products, edi
                 )}
               </div>
             )}
+          </div>
+          {!isEditing && (
+            // Como a área aparece para o aluno, montando enquanto a pessoa preenche. Repete o formulário, por isso fica fora da leitura de tela.
+            <aside className="cw-preview hidden lg:flex" aria-hidden="true">
+              <p className="cw-preview-eyebrow">Como o aluno vai ver</p>
+              <div className="cw-card">
+                <div className="cw-cover" style={form.thumbnail_url ? { backgroundImage: `url(${form.thumbnail_url})` } : undefined}>
+                  {!form.thumbnail_url && <span>{(form.title.trim()[0] || "A").toUpperCase()}</span>}
+                </div>
+                <div className="cw-card-body">
+                  <p className="cw-card-title">{form.title.trim() || "Nome da sua área"}</p>
+                  <p className="cw-card-desc">{form.description.trim() || "A descrição curta aparece aqui, logo abaixo do nome."}</p>
+                  <div className="cw-bar"><i /></div>
+                  <p className="cw-card-meta">{modules.length === 0 ? "Ainda sem módulos" : `${modules.length} ${modules.length === 1 ? "módulo" : "módulos"}`}</p>
+                </div>
+              </div>
+              {modules.length > 0 && (
+                <ol className="cw-modules">
+                  {modules.slice(0, 5).map((m, i) => <li key={m.id ?? i}><b>{i + 1}</b><span>{m.title.trim() || `Módulo ${i + 1}`}</span></li>)}
+                  {modules.length > 5 && <li className="cw-more">e mais {modules.length - 5}</li>}
+                </ol>
+              )}
+              <p className="cw-access">{selectedProduct ? <>Quem comprar <b>{selectedProduct.name}</b> recebe o acesso.</> : "Sem produto vinculado, ninguém recebe o acesso pela compra."}</p>
+            </aside>
+          )}
           </div>
 
           <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 px-5 py-4 sm:px-8">

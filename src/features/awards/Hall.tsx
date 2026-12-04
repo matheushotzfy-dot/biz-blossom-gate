@@ -77,17 +77,17 @@ function Action({ award, state, revenue, revenueKnown, claimsKnown, hidden, onCl
     if (!revenueKnown) return <p className="vw-dim text-[14px] leading-relaxed">Não foi possível conferir seu faturamento agora, então não dá para dizer quanto falta.</p>;
     return (
       <>
-        <div className="flex items-end justify-between gap-4">
-          <div className="min-w-0">
-            <p className="vw-dim text-[13.5px] font-medium">Faltam</p>
-            <p className="vw-ink vp-num gl-figure mt-1 truncate">{maskedBRL(missing, hidden)}</p>
-          </div>
-          <p className="vw-dim vp-num shrink-0 pb-1 text-[15px] font-semibold">{pct}%</p>
+        {/* Ficha da meta: três linhas e uma régua com as marcas de 25, 50 e 75%. */}
+        <dl className="gl-sheet">
+          <div><dt>Meta desta peça</dt><dd className="vp-num">{maskedBRL(award.value, hidden)}</dd></div>
+          <div><dt>Seu faturamento</dt><dd className="vp-num">{maskedBRL(revenue, hidden)}</dd></div>
+          <div data-main><dt>Faltam</dt><dd className="vp-num gl-figure">{maskedBRL(missing, hidden)}</dd></div>
+        </dl>
+        <div className="gl-ruler" role="progressbar" aria-label={`Progresso até ${award.title}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+          <span className="gl-ruler-fill" style={{ width: `${pct}%` }} />
+          <i style={{ left: "25%" }} /><i style={{ left: "50%" }} /><i style={{ left: "75%" }} />
         </div>
-        <div className="vw-meter mt-3.5" role="progressbar" aria-label={`Progresso até ${award.title}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-          <span style={{ width: `${pct}%` }} />
-        </div>
-        <p className="vw-dim mt-2.5 text-[13px]">Você tem {maskedBRL(revenue, hidden)} de {maskedBRL(award.value, hidden)}.</p>
+        <p className="gl-ruler-note vp-num"><span>{pct}% do caminho</span><span>{maskedBRL(award.value, hidden)}</span></p>
       </>
     );
   }
@@ -303,12 +303,6 @@ export function Hall(p: HallProps) {
               <span className="gl-floor" />
               <span className="gl-streak" />
             </div>
-            {/* Anel da meta: cheio na peça liberada, até onde o faturamento chegou na peça selada. */}
-            <svg className="gl-ring" viewBox="0 0 200 200" aria-hidden>
-              <circle className="gl-ring-track" cx="100" cy="100" r="94" pathLength={100} />
-              <circle className="gl-ring-fill" cx="100" cy="100" r="94" pathLength={100}
-                style={{ strokeDasharray: `${Math.max(0, Math.min(100, (sealed ? (p.revenueKnown ? goalFraction(award.value, p.revenue) : 0) : 1) * 100))} 100` }} />
-            </svg>
             {/* A peça que sai e a que entra se cruzam no palco: uma recua, a outra chega do lado para onde a pessoa foi. */}
             <AnimatePresence initial={false} custom={dir}>
               <motion.div
