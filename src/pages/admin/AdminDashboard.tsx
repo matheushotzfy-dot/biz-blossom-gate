@@ -108,6 +108,12 @@ export default function AdminDashboard() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [navQuery, setNavQuery] = useState("");
   const navSearchRef = useRef<HTMLInputElement>(null);
+  const topSearchRef = useRef<HTMLInputElement>(null);
+  const pagesRef = useRef<HTMLElement>(null);
+  const [topSearchOpen, setTopSearchOpen] = useState(false);
+  // Última aba aberta em cada seção: voltar à seção reabre onde a pessoa estava.
+  const lastTabBySection = useRef<Record<string, TabId>>({});
+  const roomyTop = useMinWidth(1760);
   const openMenuRef = useRef<HTMLButtonElement>(null);
   const closeMenuRef = useRef<HTMLButtonElement>(null);
   const menuWasOpen = useRef(false);
@@ -306,14 +312,20 @@ export default function AdminDashboard() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setSidebarCollapsed(false);
-        navSearchRef.current?.focus();
+        if (window.matchMedia("(min-width: 1024px)").matches) { topSearchRef.current?.focus(); topSearchRef.current?.select(); }
+        else { setMobileMenuOpen(true); window.setTimeout(() => navSearchRef.current?.focus(), 60); }
       }
       if (e.key === "Escape") setMobileMenuOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // A tela aberta fica sempre à vista na fileira de telas (seções com muitas telas rolam de lado).
+  useEffect(() => {
+    const el = pagesRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    el?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [activeTab]);
 
   // Menu do celular: abre com o foco no botão de fechar e devolve o foco ao botão que o abriu.
   useEffect(() => {
@@ -337,12 +349,26 @@ export default function AdminDashboard() {
     handleTabChange(first.id);
     setNavQuery("");
     setMobileMenuOpen(false);
+    setTopSearchOpen(false);
+    topSearchRef.current?.blur();
   };
 
   // Volume aprovado do período: vem do agregado do servidor (não é limitado como as listas abaixo).
   const periodVolume = financialOverview?.summary?.gross_volume;
-  const collapsed = sidebarCollapsed && isDesktop;
-  const drawerClosed = !isDesktop && !mobileMenuOpen;
+  // O menu lateral só existe como gaveta no celular; no computador a navegação fica no topo.
+  const collapsed = false;
+  const drawerClosed = !mobileMenuOpen;
+  const allSections = sectionsFor(access);
+  const activeSection = allSections.find(sec => sec.items.some(i => i.id === activeTab)) ?? allSections[0];
+  if (activeSection) lastTabBySection.current[activeSection.id] = activeTab;
+  const openSection = (sectionId: string) => {
+    const sec = allSections.find(x => x.id === sectionId);
+    if (!sec) return;
+    const remembered = lastTabBySection.current[sectionId];
+    const target = remembered && sec.items.some(i => i.id === remembered) ? remembered : sec.items[0]?.id;
+    if (target) handleTabChange(target as TabId);
+  };
+  const searchHits = navQuery.trim() ? filteredSections.flatMap(sec => sec.items.map(i => ({ ...i, section: sec.label }))).slice(0, 8) : [];
 
   if (roleFailed) {
     return (
@@ -381,7 +407,7 @@ export default function AdminDashboard() {
   const themeButtonLabel = theme === "dark" ? "Tema claro" : "Tema escuro";
 
   return (
-    <div className="admin-frame h-screen flex overflow-hidden af-bg-soft af-text">
+    <div className="admin-frame at-frame h-screen flex overflow-hidden af-bg-soft af-text">
       {/* Mobile overlay */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-[60] bg-background/80 lg:hidden" onClick={() => setMobileMenuOpen(false)} aria-hidden="true" />
@@ -392,10 +418,8 @@ export default function AdminDashboard() {
         aria-label="Menu do painel"
         {...(drawerClosed ? ({ inert: "" } as object) : {})}
         className={cn(
-          "relative z-[70] lg:z-20 h-full flex flex-col shrink-0 transition-[width] duration-200 af-surface af-border border-r",
-          collapsed ? "w-[72px]" : "w-[264px]",
-          "max-lg:fixed max-lg:left-0 max-lg:top-0 max-lg:max-w-[86vw]",
-          mobileMenuOpen ? "max-lg:translate-x-0" : "max-lg:-translate-x-full"
+          "fixed left-0 top-0 z-[70] h-full w-[264px] max-w-[86vw] flex flex-col shrink-0 transition-transform duration-200 af-surface af-border border-r lg:hidden",
+          mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
         {/* Brand */}
@@ -504,15 +528,6 @@ export default function AdminDashboard() {
             <span>{themeButtonLabel}</span>
           </button>
           <button
-            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
-            title={collapsed ? "Expandir menu" : undefined}
-            className="ax-side-foot flex max-lg:hidden"
-          >
-            {collapsed ? <PanelLeft className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-            {!collapsed && <span>Recolher</span>}
-          </button>
-          <button
             onClick={handleLogout}
             aria-label="Sair do painel"
             title={collapsed ? "Sair" : undefined}
@@ -526,66 +541,79 @@ export default function AdminDashboard() {
 
       {/* ═══ MAIN AREA ═══ */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top bar */}
-        <header className="h-[64px] flex items-center px-3 sm:px-4 lg:px-6 gap-2 sm:gap-3 shrink-0 af-surface af-border border-b">
-          <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
-            <button
-              ref={openMenuRef}
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Abrir menu"
-              aria-expanded={mobileMenuOpen}
-              className="ax-iconbtn grid lg:hidden"
-            >
-              <PanelLeft className="h-4 w-4" />
-            </button>
+        {/* Barra do topo: marca, seções, busca e ações. No celular vira botão de menu + título. */}
+        <header className="at-top af-surface af-border border-b">
+          <button ref={openMenuRef} onClick={() => setMobileMenuOpen(true)} aria-label="Abrir menu" aria-expanded={mobileMenuOpen} className="ax-iconbtn grid lg:hidden">
+            <PanelLeft className="h-4 w-4" />
+          </button>
 
-            <div className="ax-crumb hidden sm:flex">
-              {activeSectionLabel && <span className="ax-crumb-section hidden sm:inline">{activeSectionLabel}</span>}
-              {activeSectionLabel && <ChevronDown className="ax-crumb-sep h-3 w-3 -rotate-90 hidden sm:inline" />}
-              <h2 className="ax-crumb-title">{activeTabLabel}</h2>
+          <div className="hidden lg:flex items-center gap-2.5 pr-2">
+            <div className="ax-brand-mark"><Shield className="h-[18px] w-[18px]" strokeWidth={2.25} /></div>
+            <div className="hidden min-[1440px]:block">
+              <p className="ax-brand-name">Vemprapay</p>
+              <p className="ax-brand-sub">{isEmployee ? "Painel da equipe" : "Painel admin"}</p>
             </div>
-
-            {syncing ? (
-              <span role="status" className="hidden 2xl:flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium af-muted">
-                <RefreshCw className="h-3 w-3 animate-spin" />
-                Sincronizando
-              </span>
-            ) : loadError ? (
-              <span className="hidden 2xl:flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-semibold text-destructive">
-                <AlertTriangle className="h-3 w-3" />
-                Falha ao atualizar
-              </span>
-            ) : lastSync ? (
-              <span className="hidden 2xl:flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium af-muted" title="Atualiza automaticamente a cada 60s">
-                <Clock className="h-3 w-3" />
-                {lastSync.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
-              </span>
-            ) : null}
           </div>
 
-          {PERIOD_TABS.has(activeTab) ? <AdminDateBar range={dateRange} onChange={setDateRange} /> : <div className="flex-1" />}
+          <nav aria-label="Seções do painel" className="at-sections hidden lg:flex">
+            {allSections.map(sec => {
+              const on = sec.id === activeSection?.id;
+              const badge = sec.items.some(i => i.id === "withdrawals") && pendingWdCount > 0;
+              return (
+                <button key={sec.id} type="button" onClick={() => openSection(sec.id)} data-active={on ? "true" : "false"} aria-current={on ? "true" : undefined} className="at-section">
+                  {sec.label}
+                  {badge && <span className="at-dot" aria-label={pendingWdCount === 1 ? "1 saque pendente" : `${pendingWdCount} saques pendentes`} />}
+                </button>
+              );
+            })}
+          </nav>
 
-          {/* Right controls */}
+          <div className="ax-crumb flex lg:hidden min-w-0 flex-1">
+            <h2 className="ax-crumb-title">{activeTabLabel}</h2>
+          </div>
+
+          <div className="hidden lg:block flex-1" />
+
+          <div className="at-search hidden lg:block">
+            <Search className="at-search-icon h-4 w-4" />
+            <input
+              ref={topSearchRef}
+              value={navQuery}
+              onChange={(e) => { setNavQuery(e.target.value); setTopSearchOpen(true); }}
+              onFocus={() => setTopSearchOpen(true)}
+              onBlur={() => window.setTimeout(() => setTopSearchOpen(false), 140)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") { e.preventDefault(); openFirstMatch(); }
+                if (e.key === "Escape") { e.stopPropagation(); setNavQuery(""); (e.target as HTMLInputElement).blur(); }
+              }}
+              placeholder="Buscar tela"
+              aria-label="Buscar tela do painel"
+              role="combobox" aria-expanded={topSearchOpen && navQuery.trim().length > 0} aria-controls="at-search-list"
+              className="af-input at-search-input focus:outline-none"
+            />
+            <kbd className="at-search-kbd">⌘K</kbd>
+            {topSearchOpen && navQuery.trim() && (
+              <div id="at-search-list" role="listbox" className="at-search-list">
+                {searchHits.length === 0 ? (
+                  <p className="at-search-empty">Nenhuma tela com "{navQuery}".</p>
+                ) : searchHits.map((hit, idx) => (
+                  <button key={hit.id} type="button" role="option" aria-selected={idx === 0} data-first={idx === 0 ? "true" : undefined}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => { handleTabChange(hit.id as TabId); setNavQuery(""); setTopSearchOpen(false); topSearchRef.current?.blur(); }}
+                    className="at-search-hit">
+                    <hit.icon className="h-4 w-4" /><span>{hit.label}</span><small>{hit.section}</small>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="flex items-center gap-2 shrink-0">
-            {isEmployee && (
-              <span className="ax-tag" data-tone="warning">Equipe</span>
-            )}
-            {periodVolume != null && PERIOD_TABS.has(activeTab) && (
-              <span title="Volume bruto aprovado no período selecionado" className="ax-topchip hidden min-[1480px]:flex">
-                <span className="h-1.5 w-1.5 rounded-full bg-success" />
-                Volume {compactBRL(Number(periodVolume))}
-              </span>
-            )}
-
-            <button
-              onClick={toggleTheme}
-              aria-label={themeButtonLabel}
-              className="ax-iconbtn hidden sm:grid"
-              title={themeButtonLabel}
-            >
+            {isEmployee && <span className="ax-tag" data-tone="warning">Equipe</span>}
+            <div className="lg:hidden">{PERIOD_TABS.has(activeTab) && <AdminDateBar range={dateRange} onChange={setDateRange} compact />}</div>
+            <button onClick={toggleTheme} aria-label={themeButtonLabel} className="ax-iconbtn hidden sm:grid" title={themeButtonLabel}>
               {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
-
             <button
               onClick={() => handleTabChange(pendingWdCount > 0 && isAdmin ? "withdrawals" : isAdmin ? "notifications" : "god-mode")}
               aria-label={pendingWdCount > 0 ? `${pendingWdCount === 1 ? "1 saque pendente" : `${pendingWdCount} saques pendentes`}. Abrir Saques` : "Abrir Notificações"}
@@ -594,29 +622,56 @@ export default function AdminDashboard() {
             >
               <Bell className="h-4 w-4" />
               {pendingWdCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold text-destructive-foreground">
-                  {pendingWdCount}
-                </span>
+                <span className="absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold text-destructive-foreground">{pendingWdCount}</span>
               )}
             </button>
-
             <button
               onClick={loadData}
               disabled={syncing}
               aria-label="Atualizar dados"
               title={lastSync ? `Atualizar agora. Última atualização às ${lastSync.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}; o painel atualiza sozinho a cada minuto.` : "Atualizar agora"}
-              className="ax-refresh flex"
+              className="ax-iconbtn grid"
             >
-              <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} />
-              <span className="hidden sm:inline">Atualizar</span>
+              <RefreshCw className={cn("h-4 w-4", syncing && "animate-spin")} />
+            </button>
+            <button onClick={handleLogout} aria-label="Sair do painel" title="Sair" className="ax-iconbtn hidden lg:grid">
+              <LogOut className="h-4 w-4" />
             </button>
           </div>
         </header>
 
+        {/* Segunda linha (computador): as telas da seção aberta e o período. */}
+        <div className="at-sub af-surface af-border border-b hidden lg:flex">
+          <nav ref={pagesRef} aria-label={`Telas de ${activeSection?.label ?? "painel"}`} className="at-pages">
+            {(activeSection?.items ?? []).map(item => {
+              const on = item.id === activeTab;
+              const hasBadge = item.id === "withdrawals" && pendingWdCount > 0;
+              return (
+                <button key={item.id} type="button" onClick={() => handleTabChange(item.id)} aria-current={on ? "page" : undefined} data-active={on ? "true" : "false"} className="at-page">
+                  <item.icon strokeWidth={2} />
+                  <span>{item.label}</span>
+                  {hasBadge && <span className="at-count" aria-label={pendingWdCount === 1 ? "1 saque pendente" : `${pendingWdCount} saques pendentes`}>{pendingWdCount}</span>}
+                </button>
+              );
+            })}
+          </nav>
+          <div className="at-sub-side">
+            {loadError ? (
+              <span className="at-sync flex text-destructive"><AlertTriangle className="h-3 w-3" />Falha ao atualizar</span>
+            ) : lastSync ? (
+              <span className="at-sync hidden xl:flex" title="Atualiza automaticamente a cada 60s"><Clock className="h-3 w-3" />{lastSync.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>
+            ) : null}
+            {periodVolume != null && PERIOD_TABS.has(activeTab) && (
+              <span title="Volume bruto aprovado no período selecionado" className="at-sync hidden 2xl:flex"><span className="h-1.5 w-1.5 rounded-full bg-success" />Volume {compactBRL(Number(periodVolume))}</span>
+            )}
+            {PERIOD_TABS.has(activeTab) && <AdminDateBar range={dateRange} onChange={setDateRange} compact={!roomyTop} />}
+          </div>
+        </div>
+
         {/* Main content */}
         <main className="flex-1 overflow-y-auto af-bg-soft scrollbar-thin admin-shell" data-admin-content>
-          <div className="p-5 lg:p-7 xl:p-9 admin-fluid" key={activeTab}>
-            <div className="mx-auto max-w-[1600px]">
+          <div className="p-5 lg:px-8 lg:py-7 admin-fluid" key={activeTab}>
+            <div className="mx-auto max-w-[1480px]">
               {loadError && (
                 <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                   <span className="flex min-w-0 items-start gap-2">

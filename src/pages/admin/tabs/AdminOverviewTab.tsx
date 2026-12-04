@@ -68,7 +68,7 @@ function Pill({ tone = "neutral", children, className }: {
 }) {
   return (
     <span className={cn(
-      "inline-flex items-center gap-1 h-5 px-2 rounded-full border text-[9.5px] font-black uppercase tracking-wider",
+      "inline-flex items-center gap-1 h-[22px] px-2 rounded-full border text-[11.5px] font-semibold",
       TONE_PILL[tone], className,
     )}>
       {children}
@@ -148,10 +148,12 @@ export default function AdminOverviewTab({
 
   const pendingWd = withdrawals.filter(w => w.status === "pending");
   const pendingMeds = disputes;
+  const kycWaiting = profiles.filter(p => p.account_status === "pending_review").length;
   const summaryTotalCount = Number(financialOverview?.summary?.total_count ?? filteredTx.length);
   const summaryApprovedCount = Number(financialOverview?.summary?.approved_count ?? filteredApproved.length);
   const conversionRate = summaryTotalCount > 0 ? (summaryApprovedCount / summaryTotalCount * 100).toFixed(1) : "0.0";
-  const rangeLabel = dateRange ? `${dateRange.from.toLocaleDateString("pt-BR")} → ${dateRange.to.toLocaleDateString("pt-BR")}` : "Período selecionado";
+  const sameDay = dateRange ? dateRange.from.toDateString() === dateRange.to.toDateString() : false;
+  const rangeLabel = dateRange ? (sameDay ? `em ${dateRange.from.toLocaleDateString("pt-BR")}` : `de ${dateRange.from.toLocaleDateString("pt-BR")} a ${dateRange.to.toLocaleDateString("pt-BR")}`) : "no período selecionado";
 
   const statusLabelMap: Record<string, string> = {
     completed: "Pago", approved: "Pago", paid: "Pago", pending: "Pendente", processing: "Processando", waiting_payment: "Aguardando",
@@ -191,8 +193,8 @@ export default function AdminOverviewTab({
     <div className="space-y-6 animate-fade-in">
       {/* ── Hero (matches seller Financeiro aesthetic) ── */}
       <AdminPageHeader
-        title="Visão Geral"
-        subtitle={`Resumo da operação no período escolhido no topo (${rangeLabel}).`}
+        title="Visão geral"
+        subtitle={`Como a operação foi ${rangeLabel}, e o que está esperando uma decisão sua.`}
       />
 
       {/* ── Alertas críticos abertos ── */}
@@ -200,10 +202,26 @@ export default function AdminOverviewTab({
 
 
 
+      {/* ── O que espera uma decisão ── */}
+      <nav aria-label="Esperando você" className="ov-queue">
+        {([
+          { tab: "withdrawals", icon: Wallet, label: "Saques em revisão", count: pendingWd.length, sub: pendingWd.length ? fmtCurrency(pendingWd.reduce((n, w) => n + Number(w.amount), 0)) : "Fila vazia", hot: pendingWd.length > 0 },
+          { tab: "kyc", icon: Users, label: "Verificações para analisar", count: kycWaiting, sub: kycWaiting ? "Cadastros com documentos enviados" : "Fila vazia", hot: kycWaiting > 0 },
+          { tab: "medpix", icon: AlertCircle, label: "MEDs em aberto", count: extras.disputes === "ok" ? pendingMeds.length : null, sub: extras.disputes === "ok" ? (pendingMeds.length ? fmtCurrency(pendingMeds.reduce((n, d) => n + Number(d.amount), 0)) : "Nenhum em aberto") : extras.disputes === "error" ? "Não carregou" : "Carregando", hot: pendingMeds.length > 0 },
+          { tab: "risk-compliance", icon: ShieldAlert, label: "Bloqueios anti-fraude", count: extras.fraud === "ok" ? fraudLogs.length : null, sub: extras.fraud === "ok" ? (fraudLogs.length ? "Os mais recentes" : "Nenhum recente") : extras.fraud === "error" ? "Não carregou" : "Carregando", hot: false },
+        ] as const).map(q => (
+          <button key={q.tab} type="button" className="ov-queue-item" data-hot={q.hot ? "true" : undefined} onClick={() => onNavigate?.(q.tab)}>
+            <span className="ov-queue-icon"><q.icon className="h-4 w-4" /></span>
+            <span className="ov-queue-text"><b>{q.label}</b><small>{q.sub}</small></span>
+            <span className="ov-queue-count">{q.count ?? "–"}</span>
+          </button>
+        ))}
+      </nav>
+
       <AdminOverviewMetrics dateRange={dateRange} refreshSignal={financialOverview} onNavigate={onNavigate} />
 
-      {/* ── Live activity + Risk alerts ── */}
-      <div className="grid grid-cols-1 gap-5">
+      {/* ── Atividade e filas, lado a lado no computador ── */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] xl:items-start">
         <div>
           <PremiumPanel
             title="Atividade ao vivo"
@@ -233,7 +251,7 @@ export default function AdminOverviewTab({
                         <td className={cn(premiumTable.td, "max-w-[120px] truncate px-3 text-xs font-bold text-foreground sm:max-w-[180px] sm:px-5")}>
                           {t.customer_name || "Anônimo"}
                         </td>
-                        <td className={cn(premiumTable.td, "hidden text-[10.5px] font-bold uppercase text-muted-foreground sm:table-cell")}>
+                        <td className={cn(premiumTable.td, "hidden text-[12.5px] text-muted-foreground sm:table-cell")}>
                           {methodLabelMap[t.payment_method ?? ""] || t.payment_method || "—"}
                         </td>
                         <td className={cn(premiumTable.td, "px-3 text-right text-xs font-black text-foreground tabular-nums sm:px-5")}>
@@ -254,17 +272,13 @@ export default function AdminOverviewTab({
           </PremiumPanel>
         </div>
 
-      </div>
-
-      {/* ── KYC queue + Pending withdrawals ── */}
-      <div className="grid grid-cols-1 gap-5">
         <PremiumPanel
           title={`Saques em revisão (${pendingWd.length})`}
           icon={Wallet}
           action={onNavigate && (
             <button onClick={() => onNavigate("withdrawals")}
-                    className="inline-flex items-center gap-1 text-[10.5px] font-black uppercase tracking-wider text-primary hover:underline">
-              Ver todos <ArrowUpRight className="h-3 w-3" />
+                    className="ov-link">
+              Ver todos
             </button>
           )}
         >
@@ -292,7 +306,7 @@ export default function AdminOverviewTab({
                         {isNew && <Pill tone="info">Novo</Pill>}
                       </div>
                       <p className="truncate text-[10.5px] font-bold text-muted-foreground">
-                        {sp?.full_name || "—"} · {sp?.email || ""}
+                        {sp?.full_name || "Sem nome"}{sp?.email ? ` (${sp.email})` : ""}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
@@ -313,14 +327,15 @@ export default function AdminOverviewTab({
         </PremiumPanel>
       </div>
 
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-2 xl:items-start">
       {/* ── MEDs ── */}
       <PremiumPanel
         title={extras.disputes === "ok" ? `MEDs pendentes (${pendingMeds.length})` : "MEDs pendentes"}
         icon={AlertCircle}
         action={onNavigate && (
           <button onClick={() => onNavigate("medpix")}
-                  className="inline-flex items-center gap-1 text-[10.5px] font-black uppercase tracking-wider text-primary hover:underline">
-            Ver todos <ArrowUpRight className="h-3 w-3" />
+                  className="ov-link">
+            Ver todos
           </button>
         )}
       >
@@ -367,7 +382,7 @@ export default function AdminOverviewTab({
                         {seller?.full_name || "—"}
                       </td>
                       <td className={cn(premiumTable.td, "font-mono text-[10.5px] text-muted-foreground")}>
-                        {d.transaction_id?.slice(0, 8) || "—"} · {tx?.payment_method || "—"}
+                        {d.transaction_id?.slice(0, 8) || "—"}
                       </td>
                     </tr>
                   );
@@ -413,6 +428,7 @@ export default function AdminOverviewTab({
           <p className="py-10 text-center text-xs font-bold text-muted-foreground">Nenhum bloqueio recente</p>
         )}
       </PremiumPanel>
+      </div>
 
       <TransactionDetailPanel
         tx={selectedTx}

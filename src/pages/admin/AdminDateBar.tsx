@@ -16,11 +16,13 @@ export interface AdminRange { from: Date; to: Date }
 interface Props {
   range: AdminRange;
   onChange: (range: AdminRange) => void;
+  /** Força o botão único, mesmo em tela larga (quando a barra divide a linha com outras coisas). */
+  compact?: boolean;
 }
 
 const LONG_LABEL: Record<string, string> = { today: "Hoje", yesterday: "Ontem", "7d": "7 dias", "14d": "14 dias", "30d": "30 dias", "40d": "40 dias", "90d": "90 dias", "180d": "180 dias", "365d": "1 ano" };
 
-export default function AdminDateBar({ range, onChange }: Props) {
+export default function AdminDateBar({ range, onChange, compact }: Props) {
   // Os nove atalhos em linha só cabem do xl (1280px) para cima; abaixo disso vira um botão só.
   const wide = useMinWidth(1280);
   const [open, setOpen] = useState(false);
@@ -40,7 +42,7 @@ export default function AdminDateBar({ range, onChange }: Props) {
     />
   );
 
-  if (!wide) {
+  if (!wide || compact) {
     return picker(
       <button
         type="button"
