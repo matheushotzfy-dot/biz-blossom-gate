@@ -762,7 +762,7 @@ export default function ProductEditor() {
                 <StatusPill label={statusMeta.label} tone={statusMeta.tone} className="hidden shrink-0 sm:inline-flex" />
               </div>
               <p className="hidden truncate text-[13px] text-muted-foreground sm:block">
-                {isNew ? "Preencha o essencial e crie o produto. As outras etapas liberam em seguida." : "Edite uma etapa por vez e salve quando terminar."}
+                {isNew ? "Comece pelo essencial. Checkout, ofertas e links vêm depois de criar." : "Edite uma etapa por vez e salve quando terminar."}
               </p>
             </div>
             {!tabsLocked && (
@@ -790,23 +790,18 @@ export default function ProductEditor() {
               {saving ? "Salvando…" : saved ? "Salvo" : isNew ? "Criar produto" : "Salvar"}
             </button>
           </div>
-          <div role="progressbar" aria-label="Produto preenchido" aria-valuemin={0} aria-valuemax={100} aria-valuenow={completionPercent} className="h-[3px] bg-border">
-            <div className="h-full bg-primary transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${completionPercent}%` }} />
-          </div>
         </header>
 
-        <div className="mx-auto grid max-w-[1180px] grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-16 pt-5 sm:px-6 lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-10 lg:pt-8">
-          <aside className="max-lg:sticky max-lg:top-[75px] max-lg:z-20 max-lg:-mx-4 max-lg:border-b max-lg:border-border max-lg:bg-background max-lg:px-4 max-lg:py-2 sm:max-lg:-mx-6 sm:max-lg:px-6 lg:sticky lg:top-[104px] lg:self-start">
-            <div className="vp-sheet hidden p-5 lg:block">
-              <p className="text-[13px] font-semibold text-muted-foreground">Seu produto está</p>
-              <p className="mt-1.5 font-heading text-[44px] font-extrabold leading-none tracking-[-0.05em] vp-green-ink tabular-nums">
-                {completionPercent}<span className="text-[26px]">%</span> <span className="text-[15px] font-bold tracking-normal text-muted-foreground">pronto</span>
-              </p>
-              <p className="mt-3 text-[13px] leading-snug text-muted-foreground">
-                {missingItems.length === 0
-                  ? "Tudo preenchido."
-                  : <>Falta: {missingItems.slice(0, 3).join(", ")}{missingItems.length > 3 ? ` e mais ${missingItems.length - 3}` : ""}.</>}
-              </p>
+        {/* Produto novo: só o formulário do essencial, no meio da tela. As etapas (checkout, ofertas, links) aparecem depois de criar. */}
+        <div className={cn("mx-auto grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-16 pt-5 sm:px-6 lg:pt-8", tabsLocked ? "max-w-[820px]" : "max-w-[1180px] lg:grid-cols-[248px_minmax(0,1fr)] lg:gap-10")}>
+          {!tabsLocked && <aside className="max-lg:sticky max-lg:top-[75px] max-lg:z-20 max-lg:-mx-4 max-lg:border-b max-lg:border-border max-lg:bg-background max-lg:px-4 max-lg:py-2 sm:max-lg:-mx-6 sm:max-lg:px-6 lg:sticky lg:top-[104px] lg:self-start">
+            <div className="hidden px-1 lg:block">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-[14px] font-bold text-foreground">{completionPercent}% preenchido</p>
+                {missingItems.length > 0 && <p className="text-[12.5px] text-muted-foreground">{missingItems.length === 1 ? "falta 1 item" : `faltam ${missingItems.length} itens`}</p>}
+              </div>
+              <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${completionPercent}%` }} /></div>
+              {missingItems.length > 0 && <p className="mt-2 text-[12.5px] leading-snug text-muted-foreground">Falta: {missingItems.slice(0, 3).join(", ")}{missingItems.length > 3 ? ` e mais ${missingItems.length - 3}` : ""}.</p>}
             </div>
             <nav aria-label="Etapas do produto" className="scrollbar-none flex gap-1.5 overflow-x-auto lg:mt-4 lg:flex-col lg:overflow-visible">
               {TABS.map((tab) => {
@@ -829,7 +824,7 @@ export default function ProductEditor() {
                 );
               })}
             </nav>
-          </aside>
+          </aside>}
 
           <main className="min-w-0">
             <AnimatePresence mode="wait">
@@ -883,7 +878,7 @@ export default function ProductEditor() {
             </AnimatePresence>
 
             <div className="mt-8 flex items-center justify-between gap-3 border-t border-border pt-6">
-              <button type="button" onClick={goPrev} disabled={!prevTab || tabsLocked} className="vp-ghost">
+              <button type="button" onClick={goPrev} disabled={!prevTab || tabsLocked} className={cn("vp-ghost", !prevTab && "invisible")}>
                 <ChevronRight className="h-4 w-4 rotate-180" /> {prevTab ? prevTab.label : "Anterior"}
               </button>
               {nextTab ? (
@@ -971,116 +966,103 @@ function TabGeral({ name, setName, description, setDescription, price, setPrice,
   };
   const priceNumber = priceToNumber(price);
   const priceInvalid = price !== "" && (priceNumber < 1 || priceNumber > 99999.99);
-  const status = STATUS_META[statusKey];
+  const cover = (
+    <div className="shrink-0">
+      <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleFileChange} className="hidden" aria-label="Escolher imagem de capa" />
+      <p className="mb-2 text-[13.5px] font-semibold text-foreground">Capa</p>
+      <div
+        onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleDrop}
+        className={cn(
+          "relative h-[176px] w-full overflow-hidden rounded-[18px] border-2 transition-colors sm:w-[176px]",
+          imagePreview ? "border-border" : cn("border-dashed", isDragging ? "border-primary bg-accent" : "border-border bg-muted/60 hover:border-primary/50"),
+        )}
+      >
+        {imagePreview ? (
+          <>
+            <img src={imagePreview} alt="Capa do produto" className="h-full w-full object-cover" />
+            <div className="absolute inset-x-2 bottom-2 flex justify-end gap-1.5">
+              <button type="button" onClick={() => fileInputRef.current?.click()} aria-label="Trocar capa" className="vp-orb !h-9 !w-9 shadow-sm"><ImagePlus className="h-4 w-4" /></button>
+              <button type="button" onClick={() => { setImageFile(null); setImagePreview(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} aria-label="Remover capa" className="vp-orb !h-9 !w-9 text-destructive shadow-sm"><X className="h-4 w-4" /></button>
+            </div>
+          </>
+        ) : (
+          <button type="button" onClick={() => fileInputRef.current?.click()} className="flex h-full w-full flex-col items-center justify-center gap-2 px-3 text-center text-muted-foreground transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+            <ImagePlus className="h-7 w-7" />
+            <span className="text-[13.5px] font-semibold leading-tight">Adicionar capa</span>
+            <span className="text-[12px] leading-tight">JPG, PNG, WebP ou GIF, até 5 MB</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-5">
-      <StudioHeading title="Informações do produto" subtitle="É o que o comprador vê no checkout. Preencha tudo para enviar o produto à análise." />
+      <StudioHeading
+        title={statusKey === "draft" ? "O essencial do produto" : "Informações do produto"}
+        subtitle={STATUS_TEXT[statusKey]}
+      />
 
-      <StudioPanel title="Sobre o produto">
-        <div className="flex flex-col gap-6 sm:flex-row">
-          <div className="shrink-0">
-            <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleFileChange} className="hidden" aria-label="Escolher imagem de capa" />
-            <div
-              onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
-              className={cn(
-                "relative h-[148px] w-[148px] overflow-hidden rounded-[22px] border-2 transition-colors",
-                imagePreview ? "border-border" : cn("border-dashed", isDragging ? "border-primary bg-accent" : "border-border bg-muted/60 hover:border-primary/50"),
-              )}
-            >
-              {imagePreview ? (
-                <>
-                  <img src={imagePreview} alt="Capa do produto" className="h-full w-full object-cover" />
-                  <div className="absolute inset-x-2 bottom-2 flex justify-end gap-1.5">
-                    <button type="button" onClick={() => fileInputRef.current?.click()} aria-label="Trocar capa" className="vp-orb !h-9 !w-9 shadow-sm"><ImagePlus className="h-4 w-4" /></button>
-                    <button type="button" onClick={() => { setImageFile(null); setImagePreview(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} aria-label="Remover capa" className="vp-orb !h-9 !w-9 text-destructive shadow-sm"><X className="h-4 w-4" /></button>
-                  </div>
-                </>
-              ) : (
-                <button type="button" onClick={() => fileInputRef.current?.click()} className="flex h-full w-full flex-col items-center justify-center gap-2 px-3 text-center text-muted-foreground transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-                  <ImagePlus className="h-7 w-7" />
-                  <span className="text-[13.5px] font-semibold leading-tight">Adicionar capa</span>
-                </button>
-              )}
-            </div>
-            <FieldHint className="w-[148px]">JPG, PNG, WebP ou GIF, até 5 MB. Necessária para enviar à análise.</FieldHint>
-          </div>
-
+      <section className="vp-sheet divide-y divide-border" aria-label="Dados do produto">
+        <div className="flex flex-col gap-6 p-5 sm:flex-row sm:p-7">
+          {cover}
           <div className="min-w-0 flex-1 space-y-5">
             <div>
               <FieldLabel htmlFor="product-name">Nome do produto</FieldLabel>
               <Input id="product-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex.: Formação em marketing digital" className={inputClass} maxLength={200} />
-              <FieldHint>É o nome que o comprador vê no checkout.</FieldHint>
             </div>
-            <div>
-              <div className="mb-2 flex items-baseline justify-between gap-3">
-                <label htmlFor="product-description" className="text-[13.5px] font-semibold text-foreground">Descrição</label>
-                <span className={cn("text-[12.5px] tabular-nums", description.length > 0 && !descValid ? "font-semibold text-destructive" : "text-muted-foreground")}>{description.length}/2000</span>
+            <div className="sm:max-w-[340px]">
+              <FieldLabel htmlFor="product-price">Preço</FieldLabel>
+              <div className="relative">
+                <span aria-hidden className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[15px] font-bold text-muted-foreground">R$</span>
+                <Input id="product-price" inputMode="decimal" value={price} onChange={(event) => handlePriceChange(event.target.value)} placeholder="0,00" aria-invalid={priceInvalid} className={cn(inputClass, "!pl-12 text-[17px] font-bold tabular-nums")} />
               </div>
-              <Textarea id="product-description" value={description} onChange={(event) => setDescription(event.target.value)} rows={5} placeholder="Explique o que o comprador recebe e o resultado que pode esperar." aria-invalid={description.length > 0 && !descValid} className={cn(inputClass, "resize-none leading-relaxed")} maxLength={2000} />
-              <FieldHint className={description.length > 0 && !descValid ? "text-destructive" : undefined}>
-                {description.length > 0 && !descValid ? `Escreva mais ${50 - description.length} caracteres. O mínimo é 50.` : "Mínimo de 50 caracteres."}
+              <FieldHint className={priceInvalid ? "text-destructive" : undefined}>
+                {priceInvalid ? "O preço vai de R$ 1,00 a R$ 99.999,99." : "Pagamento único, de R$ 1,00 a R$ 99.999,99."}
               </FieldHint>
             </div>
           </div>
         </div>
-      </StudioPanel>
 
-      <StudioPanel title="Preço e cobrança">
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
-          <div>
-            <FieldLabel htmlFor="product-price">Preço de venda</FieldLabel>
-            <div className="relative">
-              <span aria-hidden className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[15px] font-bold text-muted-foreground">R$</span>
-              <Input id="product-price" inputMode="decimal" value={price} onChange={(event) => handlePriceChange(event.target.value)} placeholder="0,00" aria-invalid={priceInvalid} className={cn(inputClass, "!pl-12 text-[17px] font-bold tabular-nums")} />
+        <div className="p-5 sm:p-7">
+          <div className="mb-2 flex items-baseline justify-between gap-3">
+            <label htmlFor="product-description" className="text-[13.5px] font-semibold text-foreground">Descrição</label>
+            <span className={cn("text-[12.5px] tabular-nums", description.length > 0 && !descValid ? "font-semibold text-destructive" : "text-muted-foreground")}>{description.length}/2000</span>
+          </div>
+          <Textarea id="product-description" value={description} onChange={(event) => setDescription(event.target.value)} rows={5} placeholder="Explique o que o comprador recebe e o resultado que pode esperar." aria-invalid={description.length > 0 && !descValid} className={cn(inputClass, "resize-none leading-relaxed")} maxLength={2000} />
+          <FieldHint className={description.length > 0 && !descValid ? "text-destructive" : undefined}>
+            {description.length > 0 && !descValid ? `Escreva mais ${50 - description.length} caracteres. O mínimo é 50.` : "Aparece no checkout. Mínimo de 50 caracteres."}
+          </FieldHint>
+        </div>
+
+        <div className="p-5 sm:p-7">
+          <h3 className="text-[16px] font-bold tracking-[-0.01em] text-foreground">Página e atendimento</h3>
+          <p className="mt-0.5 text-[14px] leading-snug text-muted-foreground">Onde o produto é anunciado e como o comprador fala com você. A equipe confere esses dados na análise.</p>
+          <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-5 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
+            <div>
+              <FieldLabel htmlFor="product-page">Página de vendas</FieldLabel>
+              <Input id="product-page" value={pageUrl} onChange={(event) => setPageUrl(event.target.value)} placeholder="seuproduto.com" inputMode="url" aria-invalid={pageUrl !== "" && !urlValid} className={inputClass} />
+              {pageUrl !== "" && !urlValid && <FieldHint className="text-destructive">Digite um endereço válido, como seuproduto.com.</FieldHint>}
             </div>
-            <FieldHint className={priceInvalid ? "text-destructive" : undefined}>
-              {priceInvalid ? "O preço vai de R$ 1,00 a R$ 99.999,99." : "De R$ 1,00 a R$ 99.999,99."}
-            </FieldHint>
-          </div>
-          <div>
-            <FieldLabel>Cobrança</FieldLabel>
-            <div role="radiogroup" aria-label="Tipo de cobrança" className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
-              <OptionCard selected onClick={() => undefined} icon={<CreditCard className="h-[18px] w-[18px]" />} title="Pagamento único" description="O comprador paga uma vez." />
-              <OptionCard selected={false} disabled onClick={() => undefined} icon={<RefreshCw className="h-[18px] w-[18px]" />} title="Assinatura" badge="Em breve" description="Cobrança recorrente." />
+            <div>
+              <FieldLabel htmlFor="product-display-name">Nome do produtor</FieldLabel>
+              <Input id="product-display-name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Seu nome ou da sua marca" className={inputClass} />
+            </div>
+            <div>
+              <FieldLabel htmlFor="product-support-email">E-mail de suporte</FieldLabel>
+              <Input id="product-support-email" value={supportEmail} onChange={(event) => setSupportEmail(event.target.value)} placeholder="suporte@seuproduto.com" type="email" aria-invalid={supportEmail !== "" && !emailValid} className={inputClass} />
+              {supportEmail !== "" && !emailValid && <FieldHint className="text-destructive">Digite um e-mail válido.</FieldHint>}
+            </div>
+            <div>
+              <FieldLabel htmlFor="product-support-phone">Telefone de suporte</FieldLabel>
+              <Input id="product-support-phone" value={supportPhone} onChange={(event) => setSupportPhone(formatPhone(event.target.value))} placeholder="(11) 91234-5678" inputMode="tel" aria-invalid={supportPhone !== "" && !phoneValid} className={inputClass} />
+              {supportPhone !== "" && !phoneValid && <FieldHint className="text-destructive">Digite o telefone com DDD.</FieldHint>}
             </div>
           </div>
         </div>
-      </StudioPanel>
-
-      <StudioPanel title="Publicação e suporte" subtitle="Para onde o comprador vai e como ele fala com você.">
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
-          <div>
-            <FieldLabel htmlFor="product-page">Página de vendas</FieldLabel>
-            <Input id="product-page" value={pageUrl} onChange={(event) => setPageUrl(event.target.value)} placeholder="seuproduto.com" inputMode="url" aria-invalid={pageUrl !== "" && !urlValid} className={inputClass} />
-            <FieldHint className={pageUrl !== "" && !urlValid ? "text-destructive" : undefined}>{pageUrl !== "" && !urlValid ? "Digite um endereço válido, como seuproduto.com." : "Pode digitar sem https://."}</FieldHint>
-          </div>
-          <div>
-            <FieldLabel htmlFor="product-display-name">Nome do produtor</FieldLabel>
-            <Input id="product-display-name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Seu nome ou da sua marca" className={inputClass} />
-            <FieldHint>Aparece no checkout como vendedor.</FieldHint>
-          </div>
-          <div>
-            <FieldLabel htmlFor="product-support-email">E-mail de suporte</FieldLabel>
-            <Input id="product-support-email" value={supportEmail} onChange={(event) => setSupportEmail(event.target.value)} placeholder="suporte@seuproduto.com" type="email" aria-invalid={supportEmail !== "" && !emailValid} className={inputClass} />
-            <FieldHint className={supportEmail !== "" && !emailValid ? "text-destructive" : undefined}>{supportEmail !== "" && !emailValid ? "Digite um e-mail válido." : "Para onde o comprador escreve se precisar de ajuda."}</FieldHint>
-          </div>
-          <div>
-            <FieldLabel htmlFor="product-support-phone">Telefone de suporte</FieldLabel>
-            <Input id="product-support-phone" value={supportPhone} onChange={(event) => setSupportPhone(formatPhone(event.target.value))} placeholder="(11) 91234-5678" inputMode="tel" aria-invalid={supportPhone !== "" && !phoneValid} className={inputClass} />
-            <FieldHint className={supportPhone !== "" && !phoneValid ? "text-destructive" : undefined}>{supportPhone !== "" && !phoneValid ? "Digite o telefone com DDD." : "Com DDD."}</FieldHint>
-          </div>
-        </div>
-      </StudioPanel>
-
-      <StudioPanel title="Situação do produto">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <StatusPill label={status.label} tone={status.tone} />
-          <p className="min-w-0 flex-1 basis-[260px] text-[14px] leading-relaxed text-muted-foreground">{STATUS_TEXT[statusKey]}</p>
-        </div>
-      </StudioPanel>
+      </section>
     </div>
   );
 }
