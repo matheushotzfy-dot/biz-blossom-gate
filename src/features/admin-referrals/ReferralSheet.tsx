@@ -58,7 +58,7 @@ function Body({ id, seed, onClose }: { id: string; seed: RefItem | null; onClose
   return (
     <>
       <DialogHead icon={<Share2 className="h-5 w-5" />} title={d?.referral.referred_email ?? seed?.referred_email ?? "Indicação"}
-        subtitle={d ? `Indicada por ${d.referrer.name} · ${brl(d.referral.reward_amount)}` : seed ? `Indicada por ${seed.referrer_name}` : "Indicação"}
+        subtitle={d ? `Indicada por ${d.referrer.name}, ${brl(d.referral.reward_amount)}` : seed ? `Indicada por ${seed.referrer_name}` : "Indicação"}
         aside={st ? <ToneTag tone={st.tone}>{st.label}</ToneTag> : undefined} />
       <div className="flex min-h-0 flex-1 flex-col">
         <DialogBody>
@@ -120,7 +120,7 @@ function DetailView({ d }: { d: RefDetail }) {
           <Info label="E-mail">{a.email ?? "—"}</Info>
           <Info label="Conta criada em">{a.created_at ? dateLabel(a.created_at) : "—"}</Info>
           <Info label="Situação da conta">{accountLabel(a.account_status)}</Info>
-          <Info label="Indicações dele">{`${int(a.referrals)} ${a.referrals === 1 ? "indicação" : "indicações"} · ${int(a.paid)} ${a.paid === 1 ? "paga" : "pagas"}`}</Info>
+          <Info label="Indicações dele">{`${int(a.referrals)} ${a.referrals === 1 ? "indicação" : "indicações"}, ${int(a.paid)} ${a.paid === 1 ? "paga" : "pagas"}`}</Info>
           <Info label="Recusadas ou canceladas">{int(a.rejected)}</Info>
         </div>
       </Block>
@@ -132,7 +132,7 @@ function DetailView({ d }: { d: RefDetail }) {
             <Info label="E-mail">{r.referred_email}</Info>
             <Info label="Conta criada em">{b.created_at ? dateLabel(b.created_at) : "—"}</Info>
             <Info label="Último acesso">{b.last_login_at ? dateLabel(b.last_login_at) : "Nunca entrou"}</Info>
-            <Info label="Vendas pagas">{b.sales === 0 ? "Nenhuma venda ainda" : `${int(b.sales)} ${b.sales === 1 ? "venda" : "vendas"} · ${brl(b.volume)}`}</Info>
+            <Info label="Vendas pagas">{b.sales === 0 ? "Nenhuma venda ainda" : `${int(b.sales)} ${b.sales === 1 ? "venda" : "vendas"}, ${brl(b.volume)}`}</Info>
             <Info label="Situação da conta">{accountLabel(b.account_status)}</Info>
           </div>
         ) : (
@@ -149,7 +149,7 @@ function DetailView({ d }: { d: RefDetail }) {
                 const os = refStatus(o.status);
                 return (
                   <li key={o.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 text-[14px]">
-                    <span className="min-w-0 flex-1 truncate text-foreground">{o.referrer_name}<span className="text-[12.5px] text-muted-foreground"> · {dayLabel(o.created_at)}</span></span>
+                    <span className="min-w-0 flex-1 truncate text-foreground">{o.referrer_name}<span className="text-[12.5px] text-muted-foreground">, {dayLabel(o.created_at)}</span></span>
                     <ToneTag tone={os.tone}>{os.label}</ToneTag>
                   </li>
                 );
@@ -166,7 +166,7 @@ function DetailView({ d }: { d: RefDetail }) {
               <li key={h.id} className="relative">
                 <span aria-hidden className="absolute -left-[21px] top-[7px] h-2 w-2 rounded-full bg-primary" />
                 <p className="text-[13.5px] font-semibold text-foreground">{historyLabel(h.action)}</p>
-                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? ` · ${h.admin_name}` : ""}</p>
+                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? `, ${h.admin_name}` : ""}</p>
                 {h.reason && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{h.reason}</p>}
               </li>
             ))}

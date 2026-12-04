@@ -25,7 +25,7 @@ export function AdjustmentList({ rows, nameOf }: { rows: Adjustment[]; nameOf: (
         const credit = a.type === "credit";
         return <LedgerRow key={a.id} tone={credit ? "in" : "out"} icon={credit ? <Plus className="h-4 w-4" /> : <Minus className="h-4 w-4" />}
           title={`${credit ? "Crédito" : "Débito"} para ${nameOf(a.user_id)}`} description={a.reason}
-          meta={`${fmtDateTime(a.created_at)} · feito por ${nameOf(a.admin_user_id)}`} amount={Number(a.amount)} sign={credit ? "+" : "-"} />;
+          meta={`${fmtDateTime(a.created_at)}, feito por ${nameOf(a.admin_user_id)}`} amount={Number(a.amount)} sign={credit ? "+" : "-"} />;
       })}
     </ul>
   );

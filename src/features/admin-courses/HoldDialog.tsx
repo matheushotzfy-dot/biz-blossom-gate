@@ -61,7 +61,7 @@ function Body({ t, onClose }: { t: HoldTarget; onClose: () => void }) {
 
   return (
     <>
-      <DialogHead icon={hold ? <ShieldOff className="h-5 w-5" /> : <PlayCircle className="h-5 w-5" />} title={`${label}?`} subtitle={`${course.title} · ${course.seller_name}`} />
+      <DialogHead icon={hold ? <ShieldOff className="h-5 w-5" /> : <PlayCircle className="h-5 w-5" />} title={`${label}?`} subtitle={`${course.title}, ${course.seller_name}`} />
       <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
         <DialogBody>
           <p className="text-[14px] leading-relaxed text-foreground/90">{effect}</p>

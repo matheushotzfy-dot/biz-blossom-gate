@@ -117,7 +117,7 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
 
   return (
     <>
-      <DialogHead icon={<Trophy className="h-5 w-5" />} title={c.tier_label} subtitle={`${sellerLabel(c.seller)} · pedido em ${dateLabel(c.created_at)}`} aside={<ToneTag tone={st.tone}>{st.label}</ToneTag>} />
+      <DialogHead icon={<Trophy className="h-5 w-5" />} title={c.tier_label} subtitle={`${sellerLabel(c.seller)}, pedido em ${dateLabel(c.created_at)}`} aside={<ToneTag tone={st.tone}>{st.label}</ToneTag>} />
       <DialogBody>
         <section aria-label="Seller">
           <div className="mb-3 sm:hidden"><ToneTag tone={st.tone}>{st.label}</ToneTag></div>
@@ -126,7 +126,7 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
             <Info label="Faturamento líquido">{brl0(c.seller.revenue)} de {brl0(c.tier_value)}
               <span className={cn("block text-[13px] font-normal", belowGoal ? "text-warning" : "text-muted-foreground")}>
                 {belowGoal ? "Abaixo da meta agora: houve reembolso ou chargeback depois do pedido" : "Meta batida"}
-                {` · ${c.seller.sales.toLocaleString("pt-BR")} ${c.seller.sales === 1 ? "venda paga" : "vendas pagas"}`}
+                {`, ${c.seller.sales.toLocaleString("pt-BR")} ${c.seller.sales === 1 ? "venda paga" : "vendas pagas"}`}
               </span>
             </Info>
             <Info label="Cadastro">{accountStatusLabel(c.seller.account_status)}</Info>
@@ -150,7 +150,7 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
             </div>
           </div>
           <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-            <Info label="Quem recebe">{c.recipient_name}<span className="block text-[13px] font-normal text-muted-foreground">{c.phone}{c.document ? ` · ${c.document}` : ""}</span></Info>
+            <Info label="Quem recebe">{c.recipient_name}<span className="block text-[13px] font-normal text-muted-foreground">{c.phone}{c.document ? `, ${c.document}` : ""}</span></Info>
             <Info label="Endereço">{addr}</Info>
           </dl>
         </section>
@@ -198,7 +198,7 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
                   <li key={`${h.at}-${i}`} className="relative">
                     <span aria-hidden className={cn("absolute -left-[21px] top-[7px] h-2 w-2 rounded-full", e.internal ? "bg-muted-foreground" : "bg-primary")} />
                     <p className="text-[13.5px] font-semibold text-foreground">{e.title}{e.internal && <span className="ml-2 text-[12px] font-medium text-muted-foreground">só a equipe vê</span>}</p>
-                    <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.at)}{h.by ? ` · ${h.by}` : ""}</p>
+                    <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.at)}{h.by ? `, ${h.by}` : ""}</p>
                     {e.text && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{e.text}</p>}
                   </li>
                 );

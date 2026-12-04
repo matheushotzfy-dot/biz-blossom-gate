@@ -38,14 +38,14 @@ function State({ a }: { a: AffiliateItem }) {
 const Reach = ({ a }: { a: AffiliateItem }) => (
   <>
     <p className="text-[14px] font-semibold tabular-nums text-foreground">{plural(a.clicks, "clique", "cliques")}</p>
-    <p className="text-[12.5px] text-muted-foreground">{plural(a.products, "produto", "produtos")} · {plural(a.sellers, "seller", "sellers")}</p>
+    <p className="text-[12.5px] text-muted-foreground">{plural(a.products, "produto", "produtos")}, {plural(a.sellers, "seller", "sellers")}</p>
   </>
 );
 
 const Sales = ({ a }: { a: AffiliateItem }) => (
   <>
     <p className="text-[14px] font-semibold tabular-nums text-foreground">{plural(a.sales, "venda paga", "vendas pagas")}</p>
-    <p className="text-[12.5px] text-muted-foreground">{a.refunded > 0 ? `${plural(a.refunded, "estornada", "estornadas")} · ` : ""}{conversionLabel(a.sales, a.clicks)}</p>
+    <p className="text-[12.5px] text-muted-foreground">{a.refunded > 0 ? `${plural(a.refunded, "estornada", "estornadas")}, ` : ""}{conversionLabel(a.sales, a.clicks)}</p>
   </>
 );
 
@@ -119,7 +119,7 @@ const PState = ({ p }: { p: ProductItem }) => {
   return (
     <div className="space-y-1.5">
       <ToneTag tone={st.tone}>{st.label}</ToneTag>
-      <p className="text-[12.5px] text-muted-foreground">Comissão {pctLabel(p.commission_pct)}{p.price != null ? ` · produto de ${brl(p.price)}` : ""}</p>
+      <p className="text-[12.5px] text-muted-foreground">Comissão {pctLabel(p.commission_pct)}{p.price != null ? `, produto de ${brl(p.price)}` : ""}</p>
     </div>
   );
 };
@@ -127,14 +127,14 @@ const PState = ({ p }: { p: ProductItem }) => {
 const PReach = ({ p }: { p: ProductItem }) => (
   <>
     <p className="text-[14px] font-semibold tabular-nums text-foreground">{plural(p.affiliates, "afiliado", "afiliados")}</p>
-    <p className="text-[12.5px] text-muted-foreground">{plural(p.links_active, "link no ar", "links no ar")} de {int(p.links)} · {plural(p.clicks, "clique", "cliques")}</p>
+    <p className="text-[12.5px] text-muted-foreground">{plural(p.links_active, "link no ar", "links no ar")} de {int(p.links)}, {plural(p.clicks, "clique", "cliques")}</p>
   </>
 );
 
 const PSales = ({ p }: { p: ProductItem }) => (
   <>
     <p className="text-[14px] font-semibold tabular-nums text-foreground">{plural(p.sales, "venda paga", "vendas pagas")}</p>
-    <p className="text-[12.5px] text-muted-foreground">{p.refunded > 0 ? `${plural(p.refunded, "estornada", "estornadas")} · ` : ""}{brl(p.revenue)} vendidos</p>
+    <p className="text-[12.5px] text-muted-foreground">{p.refunded > 0 ? `${plural(p.refunded, "estornada", "estornadas")}, ` : ""}{brl(p.revenue)} vendidos</p>
   </>
 );
 

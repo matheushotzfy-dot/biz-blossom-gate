@@ -200,7 +200,7 @@ export function emptyCopy(filter: ClaimFilter, searching: boolean, hasAny: boole
 export function fullAddress(c: Pick<ClaimDetail, "shipping_street" | "shipping_number" | "shipping_complement" | "shipping_neighborhood" | "shipping_city" | "shipping_state" | "shipping_zip">): string {
   const line1 = [c.shipping_street, c.shipping_number].filter(Boolean).join(", ");
   return [line1, c.shipping_complement, c.shipping_neighborhood, [c.shipping_city, c.shipping_state].filter(Boolean).join("/"), c.shipping_zip ? `CEP ${c.shipping_zip}` : ""]
-    .filter(Boolean).join(" · ");
+    .filter(Boolean).join(", ");
 }
 
 export const mapsUrl = (addr: string): string => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}`;
@@ -209,7 +209,7 @@ export const mapsUrl = (addr: string): string => `https://www.google.com/maps/se
 export function labelText(c: ClaimDetail): string {
   return [
     c.recipient_name,
-    [c.phone, c.document].filter(Boolean).join(" · "),
+    [c.phone, c.document].filter(Boolean).join(", "),
     [c.shipping_street, c.shipping_number].filter(Boolean).join(", ") + (c.shipping_complement ? ` - ${c.shipping_complement}` : ""),
     c.shipping_neighborhood,
     `${c.shipping_city}/${c.shipping_state}`,

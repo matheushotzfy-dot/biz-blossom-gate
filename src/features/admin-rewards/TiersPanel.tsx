@@ -109,11 +109,11 @@ export function TiersPanel() {
                     <span className="truncate text-[15px] font-bold text-foreground">{t.title}</span>
                     <ToneTag tone={t.is_active ? "success" : "neutral"}>{t.is_active ? "No ar" : "Oculta"}</ToneTag>
                   </p>
-                  <p className="truncate text-[13px] text-muted-foreground">Meta {brl0(t.value)}{t.tier ? ` · ${t.tier}` : ""}{t.rewards.length > 0 ? ` · ${t.rewards.join(", ")}` : ""}</p>
+                  <p className="truncate text-[13px] text-muted-foreground">Meta {brl0(t.value)}{t.tier ? `, ${t.tier}` : ""}{t.rewards.length > 0 ? `, ${t.rewards.join(", ")}` : ""}</p>
                   <p className="text-[13px] text-muted-foreground">
                     {plural(t.reached, "seller bateu", "sellers bateram")}
-                    {t.waiting_to_claim > 0 && <span className="font-semibold text-warning"> · {plural(t.waiting_to_claim, "ainda não pediu", "ainda não pediram")}</span>}
-                    {` · ${plural(t.claims.total, "pedido", "pedidos")}`}{t.claims.open > 0 ? `, ${t.claims.open} em andamento` : ""}
+                    {t.waiting_to_claim > 0 && <span className="font-semibold text-warning">, {plural(t.waiting_to_claim, "ainda não pediu", "ainda não pediram")}</span>}
+                    {`, ${plural(t.claims.total, "pedido", "pedidos")}`}{t.claims.open > 0 ? `, ${t.claims.open} em andamento` : ""}
                   </p>
                 </div>
               </div>

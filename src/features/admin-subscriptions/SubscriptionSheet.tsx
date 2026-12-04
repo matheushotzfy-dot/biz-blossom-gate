@@ -37,7 +37,7 @@ function History({ rows, empty }: { rows: HistoryRow[]; empty: string }) {
             <li key={h.id} className="relative">
               <span aria-hidden className="absolute -left-[21px] top-[7px] h-2 w-2 rounded-full bg-primary" />
               <p className="text-[13.5px] font-semibold text-foreground">{historyLabel(h.action)}</p>
-              <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? ` · ${h.admin_name}` : ""}</p>
+              <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? `, ${h.admin_name}` : ""}</p>
               {h.reason && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{h.reason}</p>}
             </li>
           ))}
@@ -80,7 +80,7 @@ function SubBody({ id, seed, onClose }: { id: string; seed: SubItem | null; onCl
 
   return (
     <>
-      <DialogHead icon={<Repeat className="h-5 w-5" />} title={title} subtitle={d ? `${d.plan.name} · ${brl(d.plan.price)} ${intervalLabel(d.plan.interval, d.plan.interval_count)}` : seed?.plan_name ?? "Assinatura"}
+      <DialogHead icon={<Repeat className="h-5 w-5" />} title={title} subtitle={d ? `${d.plan.name}, ${brl(d.plan.price)} ${intervalLabel(d.plan.interval, d.plan.interval_count)}` : seed?.plan_name ?? "Assinatura"}
         aside={st ? <ToneTag tone={st.tone}>{st.label}</ToneTag> : undefined} />
       <div className="flex min-h-0 flex-1 flex-col">
         <DialogBody>
@@ -134,7 +134,7 @@ function SubDetailView({ d }: { d: SubDetail }) {
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium text-foreground">Cobrança {int(c.cycle_number)}</span>
                     <span className="block text-[12.5px] text-muted-foreground">
-                      Vence em {dayLabel(c.due_at)}{c.paid_at ? ` · paga em ${dayLabel(c.paid_at)}` : ""}{c.attempt_count > 0 ? ` · ${int(c.attempt_count)} ${c.attempt_count === 1 ? "tentativa" : "tentativas"}` : ""}
+                      Vence em {dayLabel(c.due_at)}{c.paid_at ? `, paga em ${dayLabel(c.paid_at)}` : ""}{c.attempt_count > 0 ? `, ${int(c.attempt_count)} ${c.attempt_count === 1 ? "tentativa" : "tentativas"}` : ""}
                     </span>
                   </span>
                   <span className="flex items-center gap-2">
@@ -150,7 +150,7 @@ function SubDetailView({ d }: { d: SubDetail }) {
 
       <Block title="Assinatura">
         <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">
-          <Info label="Assinante">{s.subscriber_name ? `${s.subscriber_name} · ${s.subscriber_email}` : s.subscriber_email}{s.has_account ? "" : " (sem conta no site)"}</Info>
+          <Info label="Assinante">{s.subscriber_name ? `${s.subscriber_name}, ${s.subscriber_email}` : s.subscriber_email}{s.has_account ? "" : " (sem conta no site)"}</Info>
           <Info label="Pagamento">{methodLabel(s.billing_method)}</Info>
           <Info label="Progresso">{cyclesLabel(s.completed_cycles, s.max_cycles)}</Info>
           <Info label="Próxima cobrança">{nextChargeLabel({ status: s.status, next_charge_at: s.next_charge_at, cancel_at_period_end: s.cancel_at_period_end, current_period_end: s.current_period_end })}</Info>
@@ -158,8 +158,8 @@ function SubDetailView({ d }: { d: SubDetail }) {
           <Info label="Fim do teste">{s.trial_end ? dayLabel(s.trial_end) : "Sem período de teste"}</Info>
           <Info label="Assinou em">{dateLabel(s.created_at)}</Info>
           <Info label="Cancelada em">{s.canceled_at ? dateLabel(s.canceled_at) : "—"}</Info>
-          <Info label="Seller">{d.seller.name}{d.seller.email ? ` · ${d.seller.email}` : ""}</Info>
-          <Info label="Plano">{d.plan.name}{d.plan.product_name ? ` · produto ${d.plan.product_name}` : ""}</Info>
+          <Info label="Seller">{d.seller.name}{d.seller.email ? `, ${d.seller.email}` : ""}</Info>
+          <Info label="Plano">{d.plan.name}{d.plan.product_name ? `, produto ${d.plan.product_name}` : ""}</Info>
         </div>
       </Block>
 
@@ -198,7 +198,7 @@ function PlanBody({ id, seed, onClose }: { id: string; seed: PlanItem | null; on
 
   return (
     <>
-      <DialogHead icon={<Layers className="h-5 w-5" />} title={d?.plan.name ?? seed?.name ?? "Plano"} subtitle={d ? `${brl(d.plan.price)} ${intervalLabel(d.plan.interval, d.plan.interval_count)} · ${d.seller.name}` : seed?.seller_name ?? "Plano de assinatura"}
+      <DialogHead icon={<Layers className="h-5 w-5" />} title={d?.plan.name ?? seed?.name ?? "Plano"} subtitle={d ? `${brl(d.plan.price)} ${intervalLabel(d.plan.interval, d.plan.interval_count)}, ${d.seller.name}` : seed?.seller_name ?? "Plano de assinatura"}
         aside={st ? <ToneTag tone={st.tone}>{st.label}</ToneTag> : undefined} />
       <div className="flex min-h-0 flex-1 flex-col">
         <DialogBody>
@@ -242,7 +242,7 @@ function PlanDetailView({ d }: { d: PlanDetail }) {
                 <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 text-[14px]">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium text-foreground">{s.subscriber_name ?? s.subscriber_email}</span>
-                    <span className="block truncate text-[12.5px] text-muted-foreground">{s.subscriber_name ? `${s.subscriber_email} · ` : ""}assinou em {dayLabel(s.created_at)}</span>
+                    <span className="block truncate text-[12.5px] text-muted-foreground">{s.subscriber_name ? `${s.subscriber_email}, ` : ""}assinou em {dayLabel(s.created_at)}</span>
                   </span>
                   <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
                     <ToneTag tone={ss.tone}>{ss.label}</ToneTag>
@@ -260,7 +260,7 @@ function PlanDetailView({ d }: { d: PlanDetail }) {
         <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">
           <Info label="Valor">{brl(d.plan.price)} {intervalLabel(d.plan.interval, d.plan.interval_count)}</Info>
           <Info label="Teste grátis">{d.plan.trial_days > 0 ? `${int(d.plan.trial_days)} ${d.plan.trial_days === 1 ? "dia" : "dias"}` : "Sem teste"}</Info>
-          <Info label="Seller">{d.seller.name}{d.seller.email ? ` · ${d.seller.email}` : ""}</Info>
+          <Info label="Seller">{d.seller.name}{d.seller.email ? `, ${d.seller.email}` : ""}</Info>
           <Info label="Produto">{d.product ? `${d.product.name}${d.product.deleted ? " (apagado)" : ""}` : "Sem produto ligado"}</Info>
           <Info label="Criado em">{dateLabel(d.plan.created_at)}</Info>
           <Info label="Descrição">{d.plan.description ?? "Sem descrição"}</Info>

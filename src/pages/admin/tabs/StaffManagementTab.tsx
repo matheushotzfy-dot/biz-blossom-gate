@@ -667,7 +667,7 @@ function AuditDialog({ row, rows, failed = false, onClose }: {
     <Dialog open={!!row} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-3xl gap-0 overflow-hidden p-0 border-border [&>button]:hidden">
         <DetailDialogHeader
-          title={`Auditoria · ${row.full_name || row.email}`}
+          title={`Auditoria, ${row.full_name || row.email}`}
           subtitle={row.email || undefined}
           icon={History} onClose={onClose}
         />

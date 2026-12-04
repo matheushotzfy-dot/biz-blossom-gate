@@ -64,7 +64,7 @@ function SheetBody({ id, seed, onClose }: { id: string; seed: CourseItem | null;
 
   return (
     <>
-      <DialogHead icon={<GraduationCap className="h-5 w-5" />} title={head?.title ?? "Curso"} subtitle={`${sellerName}${head?.created_at ? ` · criado em ${dateLabel(head.created_at)}` : ""}`}
+      <DialogHead icon={<GraduationCap className="h-5 w-5" />} title={head?.title ?? "Curso"} subtitle={`${sellerName}${head?.created_at ? `, criado em ${dateLabel(head.created_at)}` : ""}`}
         aside={st ? <ToneTag tone={st.tone}>{st.label}</ToneTag> : undefined} />
       <div className="flex min-h-0 flex-1 flex-col">
         <DialogBody>
@@ -133,7 +133,7 @@ function Detail({ d }: { d: CourseDetail }) {
         </div>
       </Block>
 
-      <Block title="Conteúdo" aside={`${x.modules} ${x.modules === 1 ? "módulo" : "módulos"} · ${x.lessons} ${x.lessons === 1 ? "aula" : "aulas"} · ${durationLabel(x.minutes)}`}>
+      <Block title="Conteúdo" aside={`${x.modules} ${x.modules === 1 ? "módulo" : "módulos"}, ${x.lessons} ${x.lessons === 1 ? "aula" : "aulas"}, ${durationLabel(x.minutes)}`}>
         {d.modules.length === 0 ? <p className="text-[13.5px] text-muted-foreground">O seller ainda não criou nenhum módulo.</p> : (
           <div className="space-y-3">
             {d.modules.map((m) => (
@@ -176,7 +176,7 @@ function Detail({ d }: { d: CourseDetail }) {
               <li key={h.id} className="relative">
                 <span aria-hidden className="absolute -left-[21px] top-[7px] h-2 w-2 rounded-full bg-primary" />
                 <p className="text-[13.5px] font-semibold text-foreground">{historyLabel(h.action)}</p>
-                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? ` · ${h.admin_name}` : ""}</p>
+                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? `, ${h.admin_name}` : ""}</p>
                 {h.reason && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{h.reason}</p>}
               </li>
             ))}

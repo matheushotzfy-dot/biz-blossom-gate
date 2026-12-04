@@ -28,7 +28,7 @@ const PAGE = 100;
 const STATUS_PILL: Record<Status, { label: string; cls: string }> = {
   pending_confirmation: { label: "Aguardando você", cls: "border-warning/40 bg-warning/10 text-warning" },
   confirmed: { label: "Devolução efetivada", cls: "border-success/40 bg-success/10 text-success" },
-  reverted: { label: "Não efetivada · saldo devolvido", cls: "border-border bg-muted/40 text-muted-foreground" },
+  reverted: { label: "Não efetivada, saldo devolvido", cls: "border-border bg-muted/40 text-muted-foreground" },
 };
 const ROLE_LABEL: Record<string, string> = { seller: "Seller", admin: "Suporte/Dono", manager: "Gerente", employee: "Funcionário" };
 const METHOD_LABEL: Record<string, string> = { pix: "Pix", card: "Cartão", credit_card: "Cartão", boleto: "Boleto" };
@@ -128,7 +128,7 @@ export default function RefundApprovalsTab() {
               <div className="min-w-0 space-y-3">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <span className="font-display text-[22px] font-semibold leading-none tracking-tight tabular-nums">{brl(r.amount)}</span>
-                  <span className="text-[12.5px] text-muted-foreground">de {brl(r.tx_amount)} · {METHOD_LABEL[r.payment_method ?? ""] ?? r.payment_method ?? "—"}</span>
+                  <span className="text-[12.5px] text-muted-foreground">de {brl(r.tx_amount)}, {METHOD_LABEL[r.payment_method ?? ""] ?? r.payment_method ?? "—"}</span>
                   <span className={cn("rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold", STATUS_PILL[r.status].cls)}>{STATUS_PILL[r.status].label}</span>
                 </div>
                 <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2.5 sm:grid-cols-[repeat(2,minmax(0,1fr))]">

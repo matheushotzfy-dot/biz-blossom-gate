@@ -85,16 +85,16 @@ const Outcome = ({ t }: { t: TrailItem }) => (
 const Buyer = ({ t }: { t: TrailItem }) => (
   <>
     <p className="truncate text-[13px] font-semibold text-foreground">{t.customer_email || "E-mail não informado"}</p>
-    <p className="truncate font-mono text-[12px] text-muted-foreground">{[t.customer_document, t.customer_ip].filter(Boolean).join(" · ") || "Sem documento nem IP"}</p>
+    <p className="truncate font-mono text-[12px] text-muted-foreground">{[t.customer_document, t.customer_ip].filter(Boolean).join(", ") || "Sem documento nem IP"}</p>
   </>
 );
 const Why = ({ t }: { t: TrailItem }) => (
   <>
     <p className="text-[13px] leading-snug text-foreground/85">{t.block_reason}</p>
-    <p className="mt-0.5 [overflow-wrap:anywhere] text-[12px] text-muted-foreground">{trailTypeLabel(t.block_type)} · {trailMatch(t)}</p>
+    <p className="mt-0.5 [overflow-wrap:anywhere] text-[12px] text-muted-foreground">{trailTypeLabel(t.block_type)}, {trailMatch(t)}</p>
   </>
 );
-const Where = ({ t }: { t: TrailItem }) => <p className="text-[12px] text-muted-foreground">{[t.seller_name ? `Seller: ${t.seller_name}` : "", t.product_name ? `Produto: ${t.product_name}` : ""].filter(Boolean).join(" · ") || "Seller não identificado"}</p>;
+const Where = ({ t }: { t: TrailItem }) => <p className="text-[12px] text-muted-foreground">{[t.seller_name ? `Seller: ${t.seller_name}` : "", t.product_name ? `Produto: ${t.product_name}` : ""].filter(Boolean).join(", ") || "Seller não identificado"}</p>;
 
 function TrailTable({ rows }: { rows: TrailItem[] }) {
   return (

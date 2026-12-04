@@ -168,7 +168,7 @@ export function reportText(d: ErrDetail): string {
     d.message,
     `Página: ${d.route ?? "não registrada"} (${areaInfo(d.area).label})`,
     `Origem: ${kindLabel(context, d.error_type)}`,
-    `Vezes: ${d.occurrences} · primeira em ${d.created_at} · última em ${d.last_seen_at}`,
+    `Vezes: ${d.occurrences}, primeira em ${d.created_at}, última em ${d.last_seen_at}`,
     `Navegador: ${deviceLabel(ua)}`,
     d.stack_trace ? `\n${d.stack_trace}` : "",
   ].filter(Boolean).join("\n");

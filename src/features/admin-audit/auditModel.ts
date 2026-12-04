@@ -376,8 +376,8 @@ export function reportText(e: AuditEntry): string {
   return [
     `${actionLabel(e.action, e.entity_type)} (${e.action})`,
     `Quando: ${spDateTime(e.at)}`,
-    `Quem: ${actorName(e.actor)}${e.actor.email ? ` <${e.actor.email}>` : ""} · ${roleLabel(e.actor.role)}`,
-    `Em quê: ${t.title}${t.sub ? ` (${t.sub})` : ""}${e.entity_id ? ` · ${e.entity_id}` : ""}`,
+    `Quem: ${actorName(e.actor)}${e.actor.email ? ` <${e.actor.email}>` : ""}, ${roleLabel(e.actor.role)}`,
+    `Em quê: ${t.title}${t.sub ? ` (${t.sub})` : ""}${e.entity_id ? `, ${e.entity_id}` : ""}`,
     e.ip ? `IP: ${e.ip}` : "",
     detailText(e.detail, 4000) ? `O que mudou: ${detailText(e.detail, 4000)}` : "",
   ].filter(Boolean).join("\n");

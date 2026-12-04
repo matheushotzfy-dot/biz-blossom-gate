@@ -79,7 +79,7 @@ export function AdminAlertsBanner({ isAdmin = false }: { isAdmin?: boolean }) {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[10px] font-black uppercase tracking-wider opacity-80">
-                {a.severity} · {a.kind}
+                {a.severity}, {a.kind}
               </span>
               <span className="text-[10px] opacity-60">
                 {new Date(a.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}

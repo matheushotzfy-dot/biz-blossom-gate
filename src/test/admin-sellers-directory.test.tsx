@@ -43,7 +43,7 @@ describe("SellersDirectory", () => {
 
   it("resumo de vendas e volume aparece no cartão do seller (para telas sem as colunas), com singular correto", async () => {
     renderDir();
-    expect(await screen.findByText("1 venda · R$ 120.00")).toBeInTheDocument();
+    expect(await screen.findByText("1 venda, R$ 120.00")).toBeInTheDocument();
   });
 
   it("falha ao carregar não vira lista vazia", async () => {

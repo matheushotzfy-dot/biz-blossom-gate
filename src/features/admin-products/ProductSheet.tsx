@@ -54,7 +54,7 @@ function SheetBody({ id, seed, onClose }: { id: string; seed: ProductItem | null
 
   return (
     <>
-      <DialogHead icon={<Package className="h-5 w-5" />} title={head?.name ?? "Produto"} subtitle={`${sellerName}${head?.created_at ? ` · criado em ${dateLabel(head.created_at)}` : ""}`}
+      <DialogHead icon={<Package className="h-5 w-5" />} title={head?.name ?? "Produto"} subtitle={`${sellerName}${head?.created_at ? `, criado em ${dateLabel(head.created_at)}` : ""}`}
         aside={st ? <ToneTag tone={st.tone}>{st.label}</ToneTag> : undefined} />
       <div className="flex min-h-0 flex-1 flex-col">
         <DialogBody>
@@ -143,7 +143,7 @@ function Detail({ d, onChanged }: { d: ProductDetail; onChanged: () => void }) {
             {d.methods.map((m) => (
               <li key={m.method} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[14px]">
                 <span className="font-semibold text-foreground">{paymentLabel(m.method)}</span>
-                <span className="text-muted-foreground">{m.count} {m.count === 1 ? "venda" : "vendas"} · <span className="font-semibold tabular-nums text-foreground">{brl(m.gross)}</span></span>
+                <span className="text-muted-foreground">{m.count} {m.count === 1 ? "venda" : "vendas"}, <span className="font-semibold tabular-nums text-foreground">{brl(m.gross)}</span></span>
               </li>
             ))}
           </ul>
@@ -157,7 +157,7 @@ function Detail({ d, onChanged }: { d: ProductDetail; onChanged: () => void }) {
               const ss = saleStatus(t.status);
               return (
                 <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5 text-[14px]">
-                  <span className="min-w-0 truncate"><span className="font-semibold text-foreground">{t.buyer || "Comprador"}</span> <span className="text-muted-foreground">· {paymentLabel(t.payment_method)} · {dateLabel(t.created_at)}</span></span>
+                  <span className="min-w-0 truncate"><span className="font-semibold text-foreground">{t.buyer || "Comprador"}</span> <span className="text-muted-foreground">· {paymentLabel(t.payment_method)}, {dateLabel(t.created_at)}</span></span>
                   <span className="flex items-center gap-2"><span className="font-semibold tabular-nums text-foreground">{brl(t.amount)}</span><ToneTag tone={ss.tone}>{ss.label}</ToneTag></span>
                 </li>
               );
@@ -167,7 +167,7 @@ function Detail({ d, onChanged }: { d: ProductDetail; onChanged: () => void }) {
       </Block>
 
       {d.disputes.total > 0 && (
-        <Block title="Disputas" aside={`${d.disputes.total} no total · ${brl(d.disputes.amount)} contestados${d.disputes.open > 0 ? ` · ${d.disputes.open} em aberto` : ""}`}>
+        <Block title="Disputas" aside={`${d.disputes.total} no total, ${brl(d.disputes.amount)} contestados${d.disputes.open > 0 ? `, ${d.disputes.open} em aberto` : ""}`}>
           <ul className="divide-y divide-border/50 rounded-[14px] bg-muted/30">
             {d.disputes.items.map((x2) => (
               <li key={x2.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[14px]">
@@ -181,8 +181,8 @@ function Detail({ d, onChanged }: { d: ProductDetail; onChanged: () => void }) {
 
       <Block title="Ofertas e vendas ligadas">
         <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 sm:grid-cols-[repeat(3,minmax(0,1fr))]">
-          <Info label="Order bumps">{d.bumps.length === 0 ? "Nenhum" : d.bumps.map((b) => `${b.name} (${brl(b.price)})${b.is_active ? "" : " · desligado"}`).join("; ")}</Info>
-          <Info label="Vendas por afiliados">{d.affiliate.sales === 0 ? "Nenhuma" : `${d.affiliate.sales} · ${brl(d.affiliate.commission)} de comissão`}</Info>
+          <Info label="Order bumps">{d.bumps.length === 0 ? "Nenhum" : d.bumps.map((b) => `${b.name} (${brl(b.price)})${b.is_active ? "" : ", desligado"}`).join("; ")}</Info>
+          <Info label="Vendas por afiliados">{d.affiliate.sales === 0 ? "Nenhuma" : `${d.affiliate.sales}, ${brl(d.affiliate.commission)} de comissão`}</Info>
           <Info label="Área de membros">{d.courses.length === 0 ? "Sem curso" : d.courses.map((c) => `${c.title}${c.is_published ? "" : " (rascunho)"}`).join("; ")}</Info>
         </dl>
       </Block>
@@ -203,7 +203,7 @@ function Detail({ d, onChanged }: { d: ProductDetail; onChanged: () => void }) {
               <li key={h.id} className="relative">
                 <span aria-hidden className="absolute -left-[21px] top-[7px] h-2 w-2 rounded-full bg-primary" />
                 <p className="text-[13.5px] font-semibold text-foreground">{historyLabel(h)}</p>
-                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? ` · ${h.admin_name}` : ""}</p>
+                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? `, ${h.admin_name}` : ""}</p>
                 {h.reason && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{h.reason}</p>}
               </li>
             ))}

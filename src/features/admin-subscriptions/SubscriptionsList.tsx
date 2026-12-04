@@ -30,7 +30,7 @@ const Plan = ({ s }: { s: SubItem }) => (
 const Price = ({ s }: { s: SubItem }) => (
   <>
     <p className="text-[14px] font-semibold tabular-nums text-foreground">{brl(s.plan_price)}</p>
-    <p className="text-[12.5px] text-muted-foreground">{intervalLabel(s.plan_interval, s.plan_interval_count)} · {methodLabel(s.billing_method)}</p>
+    <p className="text-[12.5px] text-muted-foreground">{intervalLabel(s.plan_interval, s.plan_interval_count)}, {methodLabel(s.billing_method)}</p>
   </>
 );
 
@@ -114,7 +114,7 @@ const PlanName = ({ p }: { p: PlanItem }) => (
 const PlanPrice = ({ p }: { p: PlanItem }) => (
   <>
     <p className="text-[14px] font-semibold tabular-nums text-foreground">{brl(p.price)}</p>
-    <p className="text-[12.5px] text-muted-foreground">{intervalLabel(p.interval, p.interval_count)}{p.trial_days > 0 ? ` · ${plural(p.trial_days, "dia", "dias")} de teste` : ""}</p>
+    <p className="text-[12.5px] text-muted-foreground">{intervalLabel(p.interval, p.interval_count)}{p.trial_days > 0 ? `, ${plural(p.trial_days, "dia", "dias")} de teste` : ""}</p>
   </>
 );
 
@@ -134,7 +134,7 @@ const PlanSituation = ({ p }: { p: PlanItem }) => {
 const PlanSubs = ({ p }: { p: PlanItem }) => (
   <>
     <p className="text-[14px] font-semibold tabular-nums text-foreground">{plural(p.subs, "assinante", "assinantes")}</p>
-    <p className="text-[12.5px] text-muted-foreground">{p.subs === 0 ? "Ninguém assinou ainda" : `${int(p.active)} ${p.active === 1 ? "ativa" : "ativas"}${p.late > 0 ? ` · ${int(p.late)} em atraso` : ""}`}</p>
+    <p className="text-[12.5px] text-muted-foreground">{p.subs === 0 ? "Ninguém assinou ainda" : `${int(p.active)} ${p.active === 1 ? "ativa" : "ativas"}${p.late > 0 ? `, ${int(p.late)} em atraso` : ""}`}</p>
   </>
 );
 

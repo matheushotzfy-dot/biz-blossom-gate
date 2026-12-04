@@ -59,7 +59,7 @@ export default function AdminAbuseMetricsTab() {
         <PremiumMetric icon={Ban} label="E-mail ou senha errados" value={n(o?.failed)} sub={o ? lastLabel(hours) : pending} tone={o && o.failed > 0 ? "warning" : "neutral"} />
         <PremiumMetric icon={ShieldAlert} label="Barrados por excesso" value={n(o?.rate_limited)} sub={o ? "tentativas depois do limite" : pending} tone={o && o.rate_limited > 0 ? "destructive" : "neutral"} />
         <PremiumMetric icon={Fingerprint} label="IPs diferentes" value={n(o?.distinct_ips)} sub={o ? `${o.distinct_accounts.toLocaleString("pt-BR")} ${o.distinct_accounts === 1 ? "e-mail tentado" : "e-mails tentados"}` : pending} tone="info" />
-        <PremiumMetric icon={LockKeyhole} label="Em espera agora" value={n(waiting)} sub={o ? `${o.lockouts_active} ${o.lockouts_active === 1 ? "login" : "logins"} · ${o.blocks_active} ${o.blocks_active === 1 ? "IP" : "IPs"}` : pending} tone={waiting ? "warning" : "success"} />
+        <PremiumMetric icon={LockKeyhole} label="Em espera agora" value={n(waiting)} sub={o ? `${o.lockouts_active} ${o.lockouts_active === 1 ? "login" : "logins"}, ${o.blocks_active} ${o.blocks_active === 1 ? "IP" : "IPs"}` : pending} tone={waiting ? "warning" : "success"} />
       </PremiumMetricGrid>
 
       <PremiumSegmented<Section> value={section} onChange={setSection} options={sections} />

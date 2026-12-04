@@ -20,7 +20,7 @@ export default function AdminPager({ page, pageSize, totalCount, onPageChange, l
   return (
     <div className={`flex flex-wrap items-center justify-between gap-3 pt-3 ${className || ""}`}>
       <span className="text-[11px] font-semibold text-muted-foreground">
-        Página {safePage} de {totalPages} · {totalCount} registro{totalCount === 1 ? "" : "s"}
+        Página {safePage} de {totalPages}, {totalCount} registro{totalCount === 1 ? "" : "s"}
       </span>
       <div className="flex items-center gap-2">
         <button

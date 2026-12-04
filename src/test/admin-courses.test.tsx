@@ -163,8 +163,8 @@ describe("CoursesCenter", () => {
     expect(within(rows[1]).getByText("No ar sem nenhuma aula")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Tirado do ar")).toBeInTheDocument();
     expect(within(rows[2]).getByText(/Motivo: Promessa irreal de resultado/)).toBeInTheDocument();
-    expect(screen.getByText("Todos · 3")).toBeInTheDocument();
-    expect(screen.getByText("Tirados do ar · 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Todos · 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tirados do ar · 1" })).toBeInTheDocument();
     expect(from).not.toHaveBeenCalled();
   });
 

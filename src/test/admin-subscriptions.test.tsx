@@ -223,13 +223,13 @@ describe("SubscriptionsCenter", () => {
     expect(screen.getByText("1 assinatura atrasada")).toBeInTheDocument();
     expect(screen.getByText(/cobrança automática de cada ciclo ainda não existe/)).toBeInTheDocument();
     expect(screen.getByText("R$ 156,53")).toBeInTheDocument();
-    expect(screen.getByText("de 3 · 1 pausados")).toBeInTheDocument();
+    expect(screen.getByText("de 3, 1 pausados")).toBeInTheDocument();
     const rows = tableRows();
     expect(rows).toHaveLength(4);
     expect(within(rows[0]).getByText("Atrasada")).toBeInTheDocument();
     expect(within(rows[0]).getByText("5 cobranças pagas")).toBeInTheDocument();
     expect(within(rows[1]).getByText("R$ 49,90")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("por mês · Pix")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("por mês, Pix")).toBeInTheDocument();
     expect(within(rows[2]).getByText("ana@exemplo.com")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Sem nome informado")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Em teste")).toBeInTheDocument();
@@ -237,9 +237,9 @@ describe("SubscriptionsCenter", () => {
     expect(within(rows[3]).getByText("Plano pausado pela equipe")).toBeInTheDocument();
     expect(within(rows[3]).getByText(/Encerra em/)).toBeInTheDocument();
     expect(within(rows[3]).getByText("3 cobranças pagas de 12")).toBeInTheDocument();
-    expect(within(rows[3]).getByText("a cada 3 meses · Pix")).toBeInTheDocument();
-    expect(screen.getByText("Todas · 4")).toBeInTheDocument();
-    expect(screen.getByText("Atrasadas · 1")).toBeInTheDocument();
+    expect(within(rows[3]).getByText("a cada 3 meses, Pix")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Todas · 4" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Atrasadas · 1" })).toBeInTheDocument();
   });
 
   it("sem atrasada nem plano pausado o aviso do topo fica tranquilo", async () => {
@@ -291,7 +291,7 @@ describe("SubscriptionsCenter", () => {
     fireEvent.click(screen.getByRole("button", { name: "Planos" }));
     await screen.findAllByText("Plano Bronze");
     expect(screen.getByText("R$ 156,53")).toBeInTheDocument();
-    expect(screen.getByText("de 3 · 1 pausados")).toBeInTheDocument();
+    expect(screen.getByText("de 3, 1 pausados")).toBeInTheDocument();
   });
 
   it("sem resultado e sem assinaturas têm textos diferentes", async () => {

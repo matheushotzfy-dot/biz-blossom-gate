@@ -104,10 +104,10 @@ function Center() {
                             <ToneTag tone={t.tone}>{t.label}</ToneTag>
                           </span>
                           <span className="text-[12.5px] text-muted-foreground">{shortDate(g.starts_at)} a {shortDate(g.ends_at)}</span>
-                          <span className="text-[12.5px] tabular-nums text-muted-foreground">{brl(g.target)} · {g.reward_title}</span>
+                          <span className="text-[12.5px] tabular-nums text-muted-foreground">{brl(g.target)}, {g.reward_title}</span>
                           <span className="text-[12.5px] text-muted-foreground">
                             {plural(g.reached, "bateu", "bateram")}
-                            {g.to_deliver > 0 && <span className="font-semibold text-warning"> · {g.to_deliver.toLocaleString("pt-BR")} a entregar</span>}
+                            {g.to_deliver > 0 && <span className="font-semibold text-warning">, {g.to_deliver.toLocaleString("pt-BR")} a entregar</span>}
                           </span>
                         </button>
                       </li>

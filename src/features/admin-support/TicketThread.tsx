@@ -39,8 +39,8 @@ function Bubble({ m, seller }: { m: ThreadMessage; seller: string }) {
     <div className={cn("flex flex-col", staff ? "items-end" : "items-start")}>
       <p className="mb-1 max-w-full truncate px-1 text-[12.5px] text-muted-foreground" title={formatFull(m.created_at)}>
         <span className="font-semibold text-foreground">{label.who}</span>
-        {staff && label.role && label.role !== label.who ? <span> · {label.role}</span> : null}
-        <span> · {formatClock(m.created_at)}</span>
+        {staff && label.role && label.role !== label.who ? <span>, {label.role}</span> : null}
+        <span>, {formatClock(m.created_at)}</span>
       </p>
       <div className={cn("max-w-[min(92%,640px)] whitespace-pre-wrap break-words rounded-[18px] px-4 py-3 text-[14px] leading-relaxed",
         staff ? "rounded-tr-[6px] bg-primary text-primary-foreground" : "rounded-tl-[6px] bg-muted text-foreground")}>
@@ -192,7 +192,7 @@ function ThreadBody({ d, who, closed, groups, about, setAbout, busy, scroller, t
               <span className="font-mono text-[12px] text-muted-foreground">{ticketRef(d.id)}</span>
             </div>
             <h2 className="mt-1.5 break-words text-[16px] font-bold leading-snug text-foreground">{d.subject}</h2>
-            <p className="mt-0.5 truncate text-[13px] text-muted-foreground">{who}{d.user.email && d.user.name ? ` · ${d.user.email}` : ""} · aberto {agoLabel(d.created_at)}</p>
+            <p className="mt-0.5 truncate text-[13px] text-muted-foreground">{who}{d.user.email && d.user.name ? `, ${d.user.email}` : ""}, aberto {agoLabel(d.created_at)}</p>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">

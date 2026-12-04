@@ -45,7 +45,7 @@ function SheetBody({ id, seed, onClose }: { id: string; seed: CouponItem | null;
 
   return (
     <>
-      <DialogHead icon={<Tag className="h-5 w-5" />} title={head?.code ?? "Cupom"} subtitle={`${sellerName}${head?.created_at ? ` · criado em ${dateLabel(head.created_at)}` : ""}`}
+      <DialogHead icon={<Tag className="h-5 w-5" />} title={head?.code ?? "Cupom"} subtitle={`${sellerName}${head?.created_at ? `, criado em ${dateLabel(head.created_at)}` : ""}`}
         aside={st ? <ToneTag tone={st.tone}>{st.label}</ToneTag> : undefined} />
       <div className="flex min-h-0 flex-1 flex-col">
         <DialogBody>
@@ -90,7 +90,7 @@ function Detail({ d }: { d: CouponDetail }) {
         <Info label="Ofertas adicionais">{c.apply_to_bumps ? "O desconto vale também nelas" : "Só no produto principal"}</Info>
         <Info label="Validade">{expiry ?? "Sem validade"}</Info>
         <Info label="Limite de usos">{c.max_uses == null ? "Sem limite" : int(c.max_uses)}</Info>
-        <Info label="Seller">{s.name}{s.email ? ` · ${s.email}` : ""}</Info>
+        <Info label="Seller">{s.name}{s.email ? `, ${s.email}` : ""}</Info>
       </dl>
 
       <Block title="Uso" aside="não conta venda simulada">
@@ -139,7 +139,7 @@ function Detail({ d }: { d: CouponDetail }) {
               <li key={h.id} className="relative">
                 <span aria-hidden className="absolute -left-[21px] top-[7px] h-2 w-2 rounded-full bg-primary" />
                 <p className="text-[13.5px] font-semibold text-foreground">{historyLabel(h.action)}</p>
-                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? ` · ${h.admin_name}` : ""}</p>
+                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? `, ${h.admin_name}` : ""}</p>
                 {h.reason && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{h.reason}</p>}
               </li>
             ))}

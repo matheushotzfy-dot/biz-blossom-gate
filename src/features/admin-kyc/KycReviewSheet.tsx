@@ -93,7 +93,7 @@ function Body({ id, seed, confirm, onDecided }: {
   return (
     <>
       <DialogHead icon={<IdCard className="h-5 w-5" />} title={name}
-        subtitle={seed ? [seed.email, `${seed.documentType === "cnpj" ? "CNPJ" : "CPF"} ${seed.documentMasked ?? "não informado"}`].filter(Boolean).join(" · ") : "Verificação de identidade"} />
+        subtitle={seed ? [seed.email, `${seed.documentType === "cnpj" ? "CNPJ" : "CPF"} ${seed.documentMasked ?? "não informado"}`].filter(Boolean).join(", ") : "Verificação de identidade"} />
       <DialogBody>
         <KycReviewPanel
           sellerId={id}

@@ -114,7 +114,7 @@ function Detail({ d, onHoldLink }: { d: AffiliateDetail; onHoldLink: (l: LinkRow
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium text-foreground">{l.product_name ?? "Produto sem nome"}{l.product_deleted ? " (apagado)" : ""}</span>
                     <span className="block truncate text-[12.5px] text-muted-foreground">
-                      {l.seller_name} · comissão {pctLabel(l.commission_pct)} · {int(l.clicks)} {l.clicks === 1 ? "clique" : "cliques"} · {int(l.sales)} {l.sales === 1 ? "venda" : "vendas"} ({brl(l.commission)})
+                      {l.seller_name}, comissão {pctLabel(l.commission_pct)}, {int(l.clicks)} {l.clicks === 1 ? "clique" : "cliques"}, {int(l.sales)} {l.sales === 1 ? "venda" : "vendas"} ({brl(l.commission)})
                     </span>
                     {ineffective(l) && <span className="block text-[12.5px] font-medium text-warning">O afiliado vê o link no ar, mas o checkout não paga comissão por ele.</span>}
                     {l.hold_reason && <span className="block text-[12.5px] text-muted-foreground">Motivo: {l.hold_reason}</span>}
@@ -164,7 +164,7 @@ function Detail({ d, onHoldLink }: { d: AffiliateDetail; onHoldLink: (l: LinkRow
               <li key={h.id} className="relative">
                 <span aria-hidden className="absolute -left-[21px] top-[7px] h-2 w-2 rounded-full bg-primary" />
                 <p className="text-[13.5px] font-semibold text-foreground">{historyLabel(h.action, h.links)}</p>
-                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? ` · ${h.admin_name}` : ""}</p>
+                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? `, ${h.admin_name}` : ""}</p>
                 {h.reason && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{h.reason}</p>}
               </li>
             ))}

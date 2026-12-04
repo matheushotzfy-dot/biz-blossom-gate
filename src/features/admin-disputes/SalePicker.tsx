@@ -16,9 +16,9 @@ export function SaleSummary({ sale, onClear }: { sale: SaleHit; onClear?: () => 
       <div className="min-w-0 space-y-0.5">
         <p className="truncate text-[14.5px] font-bold text-foreground">{sale.customer_name || sale.customer_email || "Comprador sem nome"}</p>
         {sale.customer_name && sale.customer_email && <p className="truncate text-[13px] text-muted-foreground">{sale.customer_email}</p>}
-        <p className="text-[13px] text-muted-foreground">{sale.product_name || "Produto"} · {sale.seller_name || "Seller"}</p>
+        <p className="text-[13px] text-muted-foreground">{sale.product_name || "Produto"}, {sale.seller_name || "Seller"}</p>
         <p className="text-[13px] text-muted-foreground">
-          <span className="font-semibold text-foreground">{brl(sale.amount)}</span> no {methodLabel(sale.payment_method)} · {dateLabel(sale.created_at)} · venda {shortId(sale.id)}
+          <span className="font-semibold text-foreground">{brl(sale.amount)}</span> no {methodLabel(sale.payment_method)}, {dateLabel(sale.created_at)}, venda {shortId(sale.id)}
         </p>
         {sale.refunded_amount > 0 && <p className="text-[13px] text-muted-foreground">Já reembolsado: {brl(sale.refunded_amount)}. Ainda pode: {brl(remainingOf(sale))}.</p>}
       </div>
@@ -78,8 +78,8 @@ export function SalePicker({ value, onChange, mode }: { value: SaleHit | null; o
                     <span className="truncate text-[14px] font-semibold text-foreground">{s.customer_name || s.customer_email || "Comprador sem nome"}</span>
                     <span className="shrink-0 text-[14px] font-bold tabular-nums text-foreground">{brl(s.amount)}</span>
                   </span>
-                  <span className="truncate text-[12.5px] text-muted-foreground">{s.customer_email} · {s.product_name || "Produto"} · {s.seller_name || "Seller"}</span>
-                  <span className="text-[12.5px] text-muted-foreground">{methodLabel(s.payment_method)} · {dateLabel(s.created_at)} · venda {shortId(s.id)}</span>
+                  <span className="truncate text-[12.5px] text-muted-foreground">{s.customer_email}, {s.product_name || "Produto"}, {s.seller_name || "Seller"}</span>
+                  <span className="text-[12.5px] text-muted-foreground">{methodLabel(s.payment_method)}, {dateLabel(s.created_at)}, venda {shortId(s.id)}</span>
                   {blocked && <span className="text-[12.5px] font-medium text-destructive">{blocked}</span>}
                 </button>
               </li>

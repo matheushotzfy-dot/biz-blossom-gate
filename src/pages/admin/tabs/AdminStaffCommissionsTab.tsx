@@ -224,7 +224,7 @@ export default function AdminStaffCommissionsTab({ profiles }: Props) {
         <PremiumMetric icon={Wallet} label="Saldo a Pagar" value={fmt(totals.balance)} sub={`${rows.filter(r => r.balance > 0).length} contas com saldo`} tone="success" />
         <PremiumMetric icon={Coins} label="Gerado (total)" value={fmt(totals.accrued)} sub="todas as comissões já geradas" tone="primary" />
         <PremiumMetric icon={TrendingDown} label="Estornos" value={fmt(totals.clawbacks)} sub="descontados por reembolso ou MED" tone="destructive" />
-        <PremiumMetric icon={CheckCircle2} label="Pago (total)" value={fmt(totals.paid)} sub={`${totals.managers} ${totals.managers === 1 ? "gerente" : "gerentes"} · ${totals.staff} staff`} tone="info" />
+        <PremiumMetric icon={CheckCircle2} label="Pago (total)" value={fmt(totals.paid)} sub={`${totals.managers} ${totals.managers === 1 ? "gerente" : "gerentes"}, ${totals.staff} staff`} tone="info" />
       </PremiumMetricGrid>
 
       {/* Toolbar limpa */}

@@ -110,7 +110,7 @@ function FindingCard({ f, busy, resolving, onAnalyze, onResolve }: { f: Finding;
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[12px] font-semibold text-muted-foreground">{SOURCE_LABEL[f.source] ?? "Outro"}</span>
             {f.risk_level && <span className={cn("rounded-full border px-2.5 py-0.5 text-[12px] font-semibold", RISK_TONE[f.risk_level])}>{RISK_LABEL[f.risk_level]}</span>}
-            <span className="text-[12px] text-muted-foreground">{STATUS_LABEL[f.status] ?? f.status} · {fmtDateTime(f.created_at)}</span>
+            <span className="text-[12px] text-muted-foreground">{STATUS_LABEL[f.status] ?? f.status}, {fmtDateTime(f.created_at)}</span>
           </div>
           <h3 className="mt-2 text-[14px] font-semibold text-foreground">{f.title}</h3>
           <p className="mt-1 max-w-3xl whitespace-pre-line text-[13px] leading-relaxed text-muted-foreground">{f.description}</p>

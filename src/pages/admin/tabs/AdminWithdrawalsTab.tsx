@@ -162,7 +162,7 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
     if (out.done.length) parts.push(out.done.length === 1 ? "1 saque recusado" : `${out.done.length} saques recusados`);
     if (out.skipped.length) parts.push(`${out.skipped.length} já tinha${out.skipped.length > 1 ? "m" : ""} sido processado${out.skipped.length > 1 ? "s" : ""} por outra pessoa`);
     if (out.failed.length) parts.push(`${out.failed.length} com erro (${out.failed[0].message})`);
-    const text = parts.join(" · ");
+    const text = parts.join(", ");
     if (out.failed.length === 0 && out.skipped.length === 0) toast.success(`${text}. O valor voltou para o saldo do seller.`);
     else if (out.done.length === 0) toast.error(text);
     else toast.warning(text);
@@ -227,7 +227,7 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
   return (
     <div className="space-y-5 animate-fade-in">
       <AdminPageHeader
-        eyebrow="Financeiro · Saques" title="Saques"
+        title="Saques"
         subtitle="Fila de pedidos dos sellers, ajustes de saldo e o saque automático de cada seller."
         status={heroStatus}
         actions={(
@@ -250,9 +250,9 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
       )}
 
       <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={Clock} label="Na fila" value={brl(totals.pendingAmount)} sub={`${totals.pendingCount} ${totals.pendingCount === 1 ? "pedido" : "pedidos"} · qualquer data`} tone="warning" />
+        <PremiumMetric icon={Clock} label="Na fila" value={brl(totals.pendingAmount)} sub={`${totals.pendingCount} ${totals.pendingCount === 1 ? "pedido" : "pedidos"}, de qualquer data`} tone="warning" />
         <PremiumMetric icon={ShieldAlert} label="Pedem atenção" value={String(totals.flagged)} sub="Seller novo ou valor alto" tone={totals.flagged > 0 ? "destructive" : "neutral"} />
-        <PremiumMetric icon={CheckCircle2} label="Aprovados no período" value={brl(totals.paidAmount)} sub={`${totals.paidCount} aprovados · ${totals.rejectedCount} recusados`} tone="success" />
+        <PremiumMetric icon={CheckCircle2} label="Aprovados no período" value={brl(totals.paidAmount)} sub={`${totals.paidCount} aprovados e ${totals.rejectedCount} recusados`} tone="success" />
         <PremiumMetric icon={Wallet} label="Taxas no período" value={brl(totals.fees)} sub="Só de saques aprovados" tone="primary" />
       </PremiumMetricGrid>
       {withdrawals.length >= LOAD_CAP && (
@@ -260,18 +260,18 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
       )}
 
       <PremiumSegmented<SubTab> value={subTab} onChange={setSubTab} options={[
-        { value: "queue", label: `Fila${totals.pendingCount > 0 ? ` · ${totals.pendingCount}` : ""}` },
+        { value: "queue", label: `Fila${totals.pendingCount > 0 ? ` (${totals.pendingCount})` : ""}` },
         { value: "adjustments", label: "Ajustes de saldo" },
         { value: "statement", label: "Extrato" },
       ]} />
 
       {subTab === "queue" && (
-        <PremiumPanel eyebrow="Saques" title={statusFilter === "pending" ? `Pedidos esperando · ${filtered.length}` : `Saques · ${filtered.length}`} icon={ArrowDownToLine}>
+        <PremiumPanel eyebrow="Saques" title={statusFilter === "pending" ? `Pedidos esperando (${filtered.length})` : `Saques (${filtered.length})`} icon={ArrowDownToLine}>
           <div className="mb-4 space-y-3">
             <PremiumSegmented<StatusFilter> value={statusFilter} onChange={setStatusFilter} options={[
-              { value: "pending", label: `Pendentes · ${totals.pendingCount}` },
-              { value: "approved", label: `Aprovados · ${totals.paidCount}` },
-              { value: "rejected", label: `Recusados · ${totals.rejectedCount}` },
+              { value: "pending", label: `Pendentes (${totals.pendingCount})` },
+              { value: "approved", label: `Aprovados (${totals.paidCount})` },
+              { value: "rejected", label: `Recusados (${totals.rejectedCount})` },
               { value: "all", label: "Todos" },
             ]} />
             <p className="text-[12px] text-muted-foreground">
@@ -341,7 +341,7 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
       )}
 
       {subTab === "adjustments" && (
-        <PremiumPanel eyebrow="Manual" title={`Ajustes de saldo · ${adjustments.length}`} icon={ArrowUpDown}
+        <PremiumPanel eyebrow="Manual" title={`Ajustes de saldo (${adjustments.length})`} icon={ArrowUpDown}
           action={<Button type="button" size="sm" onClick={() => setAdjustOpen(true)}>Novo ajuste</Button>}>
           {adjQ.isError ? <LoadProblem what="os ajustes" error={adjQ.error} onRetry={() => void adjQ.refetch()} />
             : adjQ.isLoading ? <p className="flex items-center gap-2 py-8 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando ajustes…</p>
@@ -349,7 +349,7 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
                 : (
                   <div className="space-y-3">
                     <p className="text-[12.5px] text-muted-foreground">
-                      Créditos <strong className="text-success">{brl(adjTotals.credit)}</strong> · Débitos <strong className="text-destructive">{brl(adjTotals.debit)}</strong> nos últimos {adjustments.length} ajustes. Todo ajuste fica na auditoria.
+                      Créditos <strong className="text-success">{brl(adjTotals.credit)}</strong>, débitos <strong className="text-destructive">{brl(adjTotals.debit)}</strong> nos últimos {adjustments.length} ajustes. Todo ajuste fica na auditoria.
                     </p>
                     <AdjustmentList rows={adjRows} nameOf={(id) => nameOf(id)} />
                     <AdminPager page={adjPage} pageSize={PAGE_SIZE} totalCount={adjustments.length} onPageChange={setAdjPage} />

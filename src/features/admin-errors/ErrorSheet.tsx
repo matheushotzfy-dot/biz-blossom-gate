@@ -55,7 +55,7 @@ function Body({ id, seed, onClose }: { id: string; seed: ErrItem | null; onClose
   return (
     <>
       <DialogHead icon={<AlertTriangle className="h-5 w-5" />} title={kindLabel(context, d?.error_type ?? seed?.error_type)}
-        subtitle={d ? `${areaInfo(d.area).label} · ${timesLabel(d.occurrences)}` : seed ? `${areaInfo(seed.area).label} · ${timesLabel(seed.occurrences)}` : "Erro registrado"}
+        subtitle={d ? `${areaInfo(d.area).label}, ${timesLabel(d.occurrences)}` : seed ? `${areaInfo(seed.area).label}, ${timesLabel(seed.occurrences)}` : "Erro registrado"}
         aside={<ToneTag tone={resolved ? "success" : "destructive"}>{resolved ? "Resolvido" : "Aberto"}</ToneTag>} />
       <div className="flex min-h-0 flex-1 flex-col">
         <DialogBody>

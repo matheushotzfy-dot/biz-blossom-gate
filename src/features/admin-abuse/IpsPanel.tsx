@@ -104,7 +104,7 @@ function IpTable({ rows, act, onBlock }: { rows: IpRow[]; act: Act; onBlock: (h:
               <td className="px-4 py-3.5 font-mono text-[13px] font-semibold text-foreground" title={r.ip_hash}>{shortHash(r.ip_hash)}</td>
               <td className="px-4 py-3.5 text-[13px] tabular-nums">
                 {r.events.toLocaleString("pt-BR")}
-                <span className="block text-[12px] text-muted-foreground">{r.failed.toLocaleString("pt-BR")} com erro{r.rate_limited > 0 ? ` · ${r.rate_limited.toLocaleString("pt-BR")} barradas` : ""}</span>
+                <span className="block text-[12px] text-muted-foreground">{r.failed.toLocaleString("pt-BR")} com erro{r.rate_limited > 0 ? `, ${r.rate_limited.toLocaleString("pt-BR")} barradas` : ""}</span>
               </td>
               <td className="px-4 py-3.5 text-[13px] tabular-nums">{r.accounts.toLocaleString("pt-BR")}</td>
               <td className="whitespace-nowrap px-4 py-3.5 text-[12.5px] text-muted-foreground">{fmtDateTime(r.last_at)}</td>

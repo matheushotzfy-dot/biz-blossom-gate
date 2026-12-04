@@ -26,7 +26,7 @@ const Money = ({ d }: { d: DisputeItem }) => (
 const Sale = ({ d }: { d: DisputeItem }) => (
   <>
     <p className="truncate text-[14px] font-semibold text-foreground">{d.seller_name}</p>
-    <p className="truncate text-[13px] text-muted-foreground">{d.product_name || "Produto"} · {methodLabel(d.payment_method)} · venda {shortId(d.transaction_id)}</p>
+    <p className="truncate text-[13px] text-muted-foreground">{d.product_name || "Produto"}, {methodLabel(d.payment_method)}, venda {shortId(d.transaction_id)}</p>
     <p className="truncate text-[13px] text-muted-foreground">Comprador: {d.buyer_name || d.buyer_email || "sem nome"}</p>
   </>
 );

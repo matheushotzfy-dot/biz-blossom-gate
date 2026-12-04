@@ -57,7 +57,7 @@ export function TransactionSheet({ tx, onClose, nameOf, productOf, onNavigate }:
                 Transação <span className="font-mono text-[12.5px] font-medium text-muted-foreground">#{tx.id.slice(0, 8)}</span>
                 <StatusBadge status={deriveTransactionStatus(tx)} />
               </SheetTitle>
-              <SheetDescription>{fmtDateTime(tx.created_at)} · {nameOf(tx.user_id)}</SheetDescription>
+              <SheetDescription>{fmtDateTime(tx.created_at)}, {nameOf(tx.user_id)}</SheetDescription>
             </SheetHeader>
 
             <div className="space-y-5 p-5">
@@ -83,7 +83,7 @@ export function TransactionSheet({ tx, onClose, nameOf, productOf, onNavigate }:
                   <Timer className="mt-0.5 h-4 w-4 shrink-0" />
                   <div>
                     <p className="font-semibold">{tx.retention_released ? "Valor retido já liberado" : "Valor retido"}</p>
-                    <p className="text-foreground/80">{brl(tx.retained_amount)}{tx.retained_until ? ` · até ${fmtDateTime(tx.retained_until)}` : ""}</p>
+                    <p className="text-foreground/80">{brl(tx.retained_amount)}{tx.retained_until ? `, até ${fmtDateTime(tx.retained_until)}` : ""}</p>
                   </div>
                 </div>
               )}

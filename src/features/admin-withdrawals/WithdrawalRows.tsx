@@ -80,7 +80,7 @@ export function StatusCell({ w, ctx }: { w: Withdrawal; ctx: RowContext }) {
       <StatusPill status={w.status} />
       {w.status === "pending" && <span className="text-[12px] text-muted-foreground">Na fila {waitingLabel(w.created_at, ctx.now)}</span>}
       {w.status !== "pending" && (
-        <span className="text-[12px] text-muted-foreground">{ctx.adminNameOf(w.processed_by ?? null)}{w.processed_at ? ` · ${fmtDateTime(w.processed_at)}` : ""}</span>
+        <span className="text-[12px] text-muted-foreground">{ctx.adminNameOf(w.processed_by ?? null)}{w.processed_at ? `, ${fmtDateTime(w.processed_at)}` : ""}</span>
       )}
       {w.status === "rejected" && w.rejection_reason && <p className="line-clamp-3 break-words text-[12px] text-foreground/80">Motivo: {w.rejection_reason}</p>}
       {w.failure_code && <p className="text-[12px] text-destructive">Última falha: {w.failure_code}</p>}

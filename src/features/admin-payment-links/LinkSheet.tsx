@@ -57,7 +57,7 @@ export function LinkSheet({ link, onClose }: { link: LinkRow | null; onClose: ()
                 </Row>
                 <Row label="Valor">{link.pricing_type === "fixed" || !link.pricing_type ? brl(link.amount) : "Escolhido por quem paga"}</Row>
                 <Row label="Receita líquida">{brl(link.net_revenue)}{link.pending_count > 0 ? <span className="block text-muted-foreground">{link.pending_count} {link.pending_count === 1 ? "pagamento pendente" : "pagamentos pendentes"}</span> : null}</Row>
-                <Row label="Visitas e usos">{link.clicks.toLocaleString("pt-BR")} {link.clicks === 1 ? "visita" : "visitas"} · {uses(link)} {link.current_uses === 1 && !link.max_uses ? "pagamento" : "pagamentos"}</Row>
+                <Row label="Visitas e usos">{link.clicks.toLocaleString("pt-BR")} {link.clicks === 1 ? "visita" : "visitas"}, {uses(link)} {link.current_uses === 1 && !link.max_uses ? "pagamento" : "pagamentos"}</Row>
                 <Row label="Vence em">{link.expires_at ? fmtDateTime(link.expires_at) : "Não vence"}</Row>
                 <Row label="Criado em">{fmtDateTime(link.created_at)}</Row>
                 {link.admin_status === "blocked" && <Row label="Motivo do bloqueio">{link.admin_block_reason || "—"}{link.admin_blocked_at ? <span className="block text-muted-foreground">em {fmtDateTime(link.admin_blocked_at)}</span> : null}</Row>}

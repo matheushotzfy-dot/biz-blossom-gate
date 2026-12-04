@@ -25,7 +25,7 @@ const Name = ({ p, price }: { p: ProductItem; price?: boolean }) => (
     <Thumb url={p.image_url} name={p.name} />
     <div className="min-w-0">
       <p className="truncate text-[14px] font-semibold text-foreground" title={p.name}>{p.name}</p>
-      <p className="truncate text-[13px] text-muted-foreground">{p.seller_name}{price ? ` · ${brl(p.price)}` : ""}</p>
+      <p className="truncate text-[13px] text-muted-foreground">{p.seller_name}{price ? `, ${brl(p.price)}` : ""}</p>
     </div>
   </div>
 );

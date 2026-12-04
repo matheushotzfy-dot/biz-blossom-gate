@@ -185,9 +185,8 @@ export default function AdminCommandCenterTab({
         </div>
       )}
       <AdminPageHeader
-        eyebrow="Admin · Operações"
         title="Centro de Comando"
-        subtitle={`Período: ${dateRange.from.toLocaleDateString("pt-BR")} a ${dateRange.to.toLocaleDateString("pt-BR")} · Filas atuais · Atualizado ${new Date(command.data.operations.checked_at).toLocaleTimeString("pt-BR")}`}
+        subtitle={`Período: ${dateRange.from.toLocaleDateString("pt-BR")} a ${dateRange.to.toLocaleDateString("pt-BR")}. Filas de agora, atualizado ${new Date(command.data.operations.checked_at).toLocaleTimeString("pt-BR")}`}
         status={{
           tone: alerts.length > 0 ? "warning" : "success",
           label: alerts.length > 0 ? (alerts.length === 1 ? "1 alerta ativo" : `${alerts.length} alertas ativos`) : "Sem alertas nos dados consultados",
@@ -302,7 +301,7 @@ export default function AdminCommandCenterTab({
                 <li key={s.user_id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[12.5px] font-medium text-foreground">{s.name}</p>
-                    <p className="text-[11px] text-muted-foreground">{s.approved} aprovadas · {fmtCurrency(s.volume)}</p>
+                    <p className="text-[11px] text-muted-foreground">{s.approved} aprovadas, {fmtCurrency(s.volume)}</p>
                   </div>
                   <span className={cn("text-[12.5px] font-semibold tabular-nums", s.rate > 5 ? "text-destructive" : "text-warning")}>
                     {s.rate.toFixed(1)}%
@@ -327,7 +326,7 @@ export default function AdminCommandCenterTab({
                     </span>
                   </div>
                   <p className="truncate text-[11.5px] text-muted-foreground">
-                    {f.block_reason}{f.matched_value ? ` · ${f.matched_value}` : ""}
+                    {f.block_reason}{f.matched_value ? ` (${f.matched_value})` : ""}
                   </p>
                 </li>
               ))}
@@ -397,7 +396,7 @@ export default function AdminCommandCenterTab({
                       {h.customer_name || h.customer_email || h.id.slice(0, 8)}
                     </p>
                     <p className="truncate text-[11px] tabular-nums text-muted-foreground">
-                      {h.id.slice(0, 8)} · {new Date(h.created_at).toLocaleString("pt-BR")}
+                      {h.id.slice(0, 8)}, {new Date(h.created_at).toLocaleString("pt-BR")}
                     </p>
                   </div>
                   <span className="shrink-0 text-[11.5px] text-muted-foreground">{SEARCH_STATUS[h.status] ?? h.status}</span>

@@ -63,8 +63,8 @@ describe("AdminTransactionsTab", () => {
     renderTab();
     await screen.findByRole("table");
     expect(screen.getByText(/12\.345,50/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Aprovadas · 100/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Chargebacks · 3/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Aprovadas \(100\)/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Chargebacks \(3\)/ })).toBeTruthy();
     expect(screen.getByText("Mostrando 2 de 130")).toBeTruthy();
     expect(within(table()).getAllByRole("row")).toHaveLength(3);
   });

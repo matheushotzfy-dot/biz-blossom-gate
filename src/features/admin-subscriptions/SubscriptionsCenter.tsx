@@ -112,7 +112,7 @@ function Center() {
         <PremiumMetric icon={CheckCircle2} label="Assinaturas ativas" value={n(prog?.active)} tone="success" sub={prog ? (prog.trial > 0 ? `${prog.trial.toLocaleString("pt-BR")} em teste` : `${prog.subs.toLocaleString("pt-BR")} no total`) : pending} />
         <PremiumMetric icon={AlertTriangle} label="Atrasadas" value={n(prog?.late)} tone={prog && prog.late > 0 ? "warning" : undefined} sub={prog ? (prog.late > 0 ? "aguardando pagamento" : "nenhuma atrasada") : pending} />
         <PremiumMetric icon={TrendingUp} label="Receita mensal" value={prog ? brl(prog.monthly) : "—"} sub={prog ? "estimativa pelo preço" : pending} />
-        <PremiumMetric icon={Layers} label="Planos no ar" value={n(prog?.plans_live)} sub={prog ? (prog.plans === 0 ? "nenhum plano criado" : `de ${prog.plans.toLocaleString("pt-BR")}${prog.plans_held > 0 ? ` · ${prog.plans_held.toLocaleString("pt-BR")} pausados` : ""}`) : pending} />
+        <PremiumMetric icon={Layers} label="Planos no ar" value={n(prog?.plans_live)} sub={prog ? (prog.plans === 0 ? "nenhum plano criado" : `de ${prog.plans.toLocaleString("pt-BR")}${prog.plans_held > 0 ? `, ${prog.plans_held.toLocaleString("pt-BR")} pausados` : ""}`) : pending} />
       </PremiumMetricGrid>
 
       <PremiumPanel title="Receita recorrente" icon={Repeat}>

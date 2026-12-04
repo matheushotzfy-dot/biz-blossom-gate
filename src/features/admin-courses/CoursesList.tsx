@@ -43,7 +43,7 @@ function State({ c }: { c: CourseItem }) {
 const Content = ({ c }: { c: CourseItem }) => (
   <>
     <p className="text-[14px] font-semibold tabular-nums text-foreground">{int(c.lessons)} {c.lessons === 1 ? "aula" : "aulas"}</p>
-    <p className="text-[12.5px] text-muted-foreground">{int(c.modules)} {c.modules === 1 ? "módulo" : "módulos"}{c.minutes > 0 ? ` · ${durationLabel(c.minutes)}` : ""}</p>
+    <p className="text-[12.5px] text-muted-foreground">{int(c.modules)} {c.modules === 1 ? "módulo" : "módulos"}{c.minutes > 0 ? `, ${durationLabel(c.minutes)}` : ""}</p>
   </>
 );
 

@@ -78,7 +78,7 @@ function Body({ t, onClose, onDone }: { t: ModerationTarget; onClose: () => void
 
   return (
     <>
-      <DialogHead icon={<Icon className="h-5 w-5" />} title={`${label}?`} subtitle={`${product.name} · ${product.seller_name}`} />
+      <DialogHead icon={<Icon className="h-5 w-5" />} title={`${label}?`} subtitle={`${product.name}, ${product.seller_name}`} />
       <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
         <DialogBody>
           <p className="text-[14px] leading-relaxed text-foreground/90">{actionEffect(action, product)}</p>

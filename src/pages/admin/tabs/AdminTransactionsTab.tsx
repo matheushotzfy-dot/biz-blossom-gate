@@ -127,7 +127,7 @@ export default function AdminTransactionsTab({ profiles, products, dateRange, on
     }
   };
 
-  const withCount = (label: string, n?: number) => (n === undefined ? label : `${label} · ${n.toLocaleString("pt-BR")}`);
+  const withCount = (label: string, n?: number) => (n === undefined ? label : `${label} (${n.toLocaleString("pt-BR")})`);
   const pills: { value: StatusKey; label: string }[] = [
     { value: "all", label: withCount("Tudo", summary?.total) },
     { value: "completed", label: withCount("Aprovadas", summary?.approved) },
@@ -140,7 +140,7 @@ export default function AdminTransactionsTab({ profiles, products, dateRange, on
   return (
     <div className="space-y-5 animate-fade-in">
       <AdminPageHeader
-        eyebrow="Financeiro · Transações" title="Transações"
+        title="Transações"
         subtitle="Todas as vendas da plataforma no período escolhido no topo. Clique numa transação para ver o dossiê."
         status={heroStatus}
         actions={(
@@ -163,7 +163,7 @@ export default function AdminTransactionsTab({ profiles, products, dateRange, on
       </PremiumMetricGrid>
       <p className="-mt-2 text-[12px] text-muted-foreground">Os números acima consideram o período inteiro e os filtros de método, seller e busca, não só as linhas que aparecem abaixo.</p>
 
-      <PremiumPanel eyebrow="Vendas" title={summary ? `Transações · ${matching.toLocaleString("pt-BR")}` : "Transações"} icon={DollarSign}>
+      <PremiumPanel eyebrow="Vendas" title={summary ? `Transações (${matching.toLocaleString("pt-BR")})` : "Transações"} icon={DollarSign}>
         <div className="mb-4 space-y-3">
           <PremiumSegmented<StatusKey> value={status} onChange={setStatus} options={pills} />
           <p className="text-[12px] text-muted-foreground">Pendente há mais de 24 horas (ou com o Pix vencido) conta como expirada. Mais recentes primeiro.</p>

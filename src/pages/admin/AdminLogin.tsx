@@ -163,7 +163,7 @@ export default function AdminLogin() {
   return (
     <div className="admin-frame flex min-h-[100dvh] flex-col">
       <Helmet>
-        <title>Administração · Vemprapay</title>
+        <title>Administração, Vemprapay</title>
         <meta name="robots" content="noindex,nofollow" />
       </Helmet>
 

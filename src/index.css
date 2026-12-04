@@ -5477,3 +5477,77 @@ html.vp-seller [role="dialog"] input.pc-amount-input.pc-amount-input {
 .admin-frame.adm-frame .ax-seg { border-radius: 999px; }
 .admin-frame.adm-frame .ax-seg button { border-radius: 999px !important; }
 .admin-frame.adm-frame .ax-metric-value { font-weight: 800; letter-spacing: -.03em; }
+
+/* ── Admin no desenho do seller, miolo (2026-12-04) ──
+   Uma camada só, por cima do kit `ax-*`: vale para todas as telas do admin sem tocar em cada uma. */
+.adm-frame .admin-shell { --adm-r: 14px; }
+/* Botões: cantos do painel do seller; o principal é o verde da marca, cheio e redondo. */
+.adm-frame .admin-shell button:not(.vp-pill):not([role="tab"]):not([role="switch"]):not([role="checkbox"]):not([role="radio"]):not(.ov-queue-item):not(.ax-metric-btn) { border-radius: 12px !important; }
+.adm-frame .admin-shell button.bg-primary, .adm-frame .admin-shell button.bg-slate-900 { border-radius: 999px !important; padding-left: 18px; padding-right: 18px; font-weight: 700 !important; }
+.adm-frame .admin-shell button.border.bg-background { border-color: hsl(var(--border)) !important; background: hsl(var(--card)) !important; }
+.adm-frame .admin-shell button.border.bg-background:hover { background: hsl(var(--muted)) !important; border-color: hsl(var(--border)) !important; }
+/* Campos: mais altos, cantos de 14px, foco no verde. */
+.adm-frame .admin-shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+.adm-frame .admin-shell select, .adm-frame .admin-shell [role="combobox"] { min-height: 42px; border-radius: var(--adm-r) !important; border-color: hsl(var(--border)) !important; background-color: hsl(var(--card)) !important; }
+.adm-frame .admin-shell textarea { border-radius: var(--adm-r) !important; border-color: hsl(var(--border)) !important; background-color: hsl(var(--card)) !important; }
+.adm-frame .admin-shell input:focus-visible, .adm-frame .admin-shell textarea:focus-visible, .adm-frame .admin-shell [role="combobox"]:focus-visible { border-color: hsl(var(--primary)) !important; outline: 2px solid hsl(var(--primary) / .25) !important; outline-offset: 0 !important; box-shadow: none !important; }
+/* Abas e segmentados: trilho em pílula, a ativa em tinta escura (como os filtros do seller). */
+.adm-frame .admin-shell [role="tablist"], .adm-frame .admin-shell .ax-seg { padding: 4px !important; border-radius: 999px !important; background-color: hsl(var(--muted)) !important; border-color: transparent !important; }
+.adm-frame .admin-shell [role="tab"], .adm-frame .admin-shell .ax-seg button { min-height: 34px; border-radius: 999px !important; padding: 0 16px !important; }
+.adm-frame .admin-shell [role="tab"][data-state="active"], .adm-frame .admin-shell .ax-seg button[aria-pressed="true"] { background-color: hsl(var(--foreground)) !important; color: hsl(var(--background)) !important; box-shadow: none !important; }
+/* Painéis: mais ar e título maior. */
+.adm-frame .ax-panel-head { padding: 20px 24px 16px; border-bottom-color: transparent; }
+.adm-frame .admin-shell .ax-panel-head h2 { font-size: 17px !important; font-weight: 800 !important; letter-spacing: -.02em !important; }
+.adm-frame .ax-panel-body { padding: 4px 24px 24px; }
+.adm-frame .ax-panel-body:has(> .ax-table-wrap:only-child) { padding: 0; }
+.adm-frame .ax-panel > .ax-panel-body:first-child { padding-top: 24px; }
+/* Indicadores: número grande e rótulo discreto; o primeiro da faixa leva o verde da marca. */
+.adm-frame .ax-metric { padding: 20px 22px 22px; }
+.adm-frame .ax-metric-value { margin-top: 8px; font-size: 26px; }
+.adm-frame .ax-kpis-grid > .ax-metric:first-child .ax-metric-value { color: hsl(var(--vp-green-ink, var(--primary))); }
+.adm-frame .ax-metric[data-tone="destructive"] .ax-metric-value { color: hsl(var(--destructive)); }
+/* Tabelas: cabeçalho sem faixa cinza, linhas com respiro e realce ao passar. */
+.adm-frame .admin-shell thead, .adm-frame .admin-shell thead tr { background-color: transparent !important; }
+.adm-frame .admin-shell thead th { padding: 14px 18px 10px !important; font-size: 12.5px !important; font-weight: 600 !important; border-bottom: 1px solid hsl(var(--border)); }
+.adm-frame .admin-shell tbody td { padding: 14px 18px !important; }
+.adm-frame .admin-shell tbody tr { transition: background-color .12s ease; }
+.adm-frame .admin-shell tbody tr:hover { background-color: hsl(var(--muted) / .55) !important; }
+.adm-frame .admin-shell tbody tr + tr td { border-top: 1px solid hsl(var(--border) / .7); }
+/* Cabeçalho da tela. */
+.adm-frame .ax-head { align-items: center; padding: 4px 0 2px; }
+.adm-frame .ax-head p { margin-top: 6px; font-size: 14.5px; }
+/* Etiquetas um pouco maiores. */
+.adm-frame :is(.ax-tag, .ax-status) { height: 26px; padding: 0 11px; }
+
+/* Contagem dentro de um filtro: bolinha ao lado do nome. */
+.ax-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 7px; padding: 0 6px; border-radius: 999px; background: hsl(var(--foreground) / .08); font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+[aria-pressed="true"] > .ax-count, [data-state="active"] > .ax-count { background: hsl(var(--background) / .22); }
+.vp-pill[aria-pressed="true"] > .ax-count { background: hsl(var(--primary) / .16); }
+
+/* ── Admin: popups e fichas laterais no desenho do seller (2026-12-04) ──
+   Os diálogos ficam em portais, fora de `.admin-shell`; `html.vp-admin` existe só com o painel admin aberto. */
+html.vp-admin [role="dialog"][class*="left-[50%]"], html.vp-admin [role="alertdialog"][class*="left-[50%]"] { border-radius: 26px !important; border-color: hsl(var(--border)) !important; background: hsl(var(--card)); }
+html.vp-admin [role="dialog"][class*="inset-y-0"] { border-color: hsl(var(--border)) !important; }
+@media (min-width: 640px) { html.vp-admin [role="dialog"][class*="inset-y-0"][class*="right-0"] { top: 12px; bottom: 12px; right: 12px; height: auto; border-radius: 26px !important; border: 1px solid hsl(var(--border)); overflow: hidden auto; } }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) h2 { font-size: 19px; font-weight: 800; letter-spacing: -.025em; line-height: 1.2; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) h3, html.vp-admin :is([role="dialog"], [role="alertdialog"]) h4 { font-weight: 700; letter-spacing: -.01em; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) button:not(.vp-pill):not([role="tab"]):not([role="switch"]):not([role="checkbox"]):not([role="radio"]):not([class*="rounded-full"]):not(.sd-nav-item):not(.sd-copy):not(.vp-cta):not(.vp-ghost) { border-radius: 12px !important; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) button.bg-primary, html.vp-admin :is([role="dialog"], [role="alertdialog"]) button.bg-destructive { border-radius: 999px !important; padding-left: 18px; padding-right: 18px; font-weight: 700; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(.vp-field),
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) [role="combobox"]:not(.vp-r16) { min-height: 44px; border-radius: 14px !important; border-color: hsl(var(--border)) !important; background-color: hsl(var(--card)) !important; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) textarea:not(.vp-field) { border-radius: 14px !important; border-color: hsl(var(--border)) !important; background-color: hsl(var(--card)) !important; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) :is(input, textarea, [role="combobox"]):focus-visible { border-color: hsl(var(--primary)) !important; outline: 2px solid hsl(var(--primary) / .25) !important; outline-offset: 0 !important; box-shadow: none !important; }
+html.vp-admin [role="dialog"] [role="tablist"]:not(.sd-nav):not(.sd-pills) { height: auto; padding: 4px !important; border: 0 !important; border-radius: 999px !important; background: hsl(var(--muted)) !important; }
+html.vp-admin [role="dialog"] [role="tablist"]:not(.sd-nav):not(.sd-pills) [role="tab"] { min-height: 34px; padding: 0 16px; border-radius: 999px !important; font-size: 13px; font-weight: 600; color: hsl(var(--muted-foreground)); }
+html.vp-admin [role="dialog"] [role="tablist"]:not(.sd-nav):not(.sd-pills) [role="tab"][data-state="active"] { background: hsl(var(--foreground)) !important; color: hsl(var(--background)) !important; box-shadow: none !important; }
+html.vp-admin [role="dialog"] thead, html.vp-admin [role="dialog"] thead tr { background: transparent !important; }
+html.vp-admin [role="dialog"] thead th { font-size: 12.5px; font-weight: 600; color: hsl(var(--muted-foreground)); border-bottom: 1px solid hsl(var(--border)); }
+html.vp-admin [role="dialog"] tbody tr + tr td { border-top: 1px solid hsl(var(--border) / .7); }
+html.vp-admin [role="dialog"] :is(.ax-panel, .ax-kpis, .ax-table-wrap) { border-radius: 18px; }
+html.vp-admin [role="dialog"] .rounded-xl.border, html.vp-admin [role="dialog"] .rounded-lg.border { border-radius: 16px !important; border-color: hsl(var(--border)) !important; }
+html.vp-admin [role="menu"] { border-radius: 16px !important; padding: 6px !important; border-color: hsl(var(--border)) !important; }
+html.vp-admin [role="menu"] [role="menuitem"] { border-radius: 10px !important; min-height: 38px; font-size: 13.5px; }
+html.vp-admin [role="listbox"] { border-radius: 16px !important; padding: 6px; }
+html.vp-admin [role="listbox"] [role="option"] { border-radius: 10px !important; min-height: 38px; }
+
+.ax-count-title { min-width: 24px; height: 24px; margin-left: 9px; padding: 0 8px; font-size: 12.5px; vertical-align: 2px; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }

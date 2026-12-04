@@ -67,7 +67,7 @@ function Body({ t, onClose }: { t: ActionTarget; onClose: () => void }) {
   const Icon = ICON[t.outcome];
   return (
     <>
-      <DialogHead icon={<Icon className="h-5 w-5" />} title={`${copy.title}?`} subtitle={`${t.referred_email} · ${brl(t.reward)}`} />
+      <DialogHead icon={<Icon className="h-5 w-5" />} title={`${copy.title}?`} subtitle={`${t.referred_email}, ${brl(t.reward)}`} />
       <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
         <DialogBody>
           <p className="text-[14px] leading-relaxed text-foreground/90">{copy.effect}</p>

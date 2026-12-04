@@ -102,7 +102,7 @@ export function RankingPanel({ detail, onChanged }: { detail: RaceDetail; onChan
                     </p>
                     <p className="text-[13px] text-muted-foreground">
                       Fixo em <span className="font-semibold tabular-nums text-foreground">{brl2(e.revenue_cents)}</span>, {plural(e.sales_count, "venda", "vendas")}
-                      {e.seller_id && <> · real na corrida: <span className="tabular-nums">{brl2(e.real_revenue_cents)}</span></>}
+                      {e.seller_id && <>, real na corrida: <span className="tabular-nums">{brl2(e.real_revenue_cents)}</span></>}
                     </p>
                     <p className="text-[12px] text-muted-foreground/80">Atualizado em {dateLabel(e.updated_at)}</p>
                   </div>

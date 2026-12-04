@@ -53,7 +53,7 @@ export function KycDocViewer({ documents, required, urls }: { documents: KycDocu
                   </span>
                   <span className="block px-3 py-2.5">
                     <span className="block truncate text-[13px] font-semibold text-foreground">{KYC_DOC_LABEL[type]}</span>
-                    <span className="block truncate text-[12px] text-muted-foreground">{when(d.uploadedAt)} · {formatBytes(d.size)}</span>
+                    <span className="block truncate text-[12px] text-muted-foreground">{when(d.uploadedAt)}, {formatBytes(d.size)}</span>
                   </span>
                 </button>
               ) : (

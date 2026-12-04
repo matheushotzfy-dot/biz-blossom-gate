@@ -743,7 +743,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
 
                 {/* ── Info & KYC ── */}
                 <TabsContent value="info" className="mt-0 space-y-4">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="sd-info-grid">
                     <InfoRow label="Nome completo" value={selectedUser?.full_name} />
                     <InfoRow label="E-mail" value={selectedUser?.email} />
                     <InfoRow label="Telefone" value={formatPhone(selectedUser?.phone ?? null)} />
@@ -759,7 +759,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                   </div>
 
                   {/* ── Histórico de IP ── */}
-                  <div className="rounded-xl border border-border bg-muted/20 p-4">
+                  <div className="sd-block">
                     <p className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-foreground">
                       <Globe className="h-3.5 w-3.5 text-muted-foreground" /> Histórico de IP ({ipHistory.length})
                     </p>
@@ -787,7 +787,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                       <p className="text-sm text-foreground">{selectedUser.kyc_rejection_reason}</p>
                     </div>
                   )}
-                  <div className="rounded-xl border border-border bg-muted/20 p-4">
+                  <div className="sd-block">
                     <p className="mb-1 text-[13px] font-semibold text-foreground">Classificação do seller</p>
                     <p className="mb-3 text-[12.5px] text-muted-foreground">Marcação interna de risco. Agora: {sellerTypeLabel(selectedUser?.seller_type)}.</p>
                     <div className="flex gap-2">
@@ -804,7 +804,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                   </div>
 
                   {/* ── Métodos de Pagamento Permitidos ── */}
-                  <div className="rounded-xl border border-border bg-muted/20 p-4">
+                  <div className="sd-block">
                     <p className="mb-1 text-[13px] font-semibold text-foreground">Formas de pagamento</p>
                     <p className="mb-3 text-[12.5px] text-muted-foreground">O bloqueio vale para produtos, links e checkouts públicos.</p>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -913,7 +913,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                     {(["medpix", "pre_med_pix", "chargeback", "refund"] as const).map(type => {
                       const list = userDisputes.filter(d => d.type === type);
                       return (
-                        <div key={type} className="rounded-xl border border-border bg-muted/20 p-4">
+                        <div key={type} className="sd-block">
                           <p className="text-xs text-muted-foreground">{disputeTypeLabel(type)}</p>
                           <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">{list.length}</p>
                           <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">{fmtCurrency(list.reduce((a, d) => a + Number(d.amount || 0), 0))}</p>
@@ -1417,9 +1417,9 @@ function pctLabel(v: number | string) { return `${Number(v || 0).toLocaleString(
 
 function InfoRow({ label, value, mono }: { label: string; value?: string | null; mono?: boolean }) {
   return (
-    <div className="min-w-0 rounded-xl border border-border bg-card px-3 py-2.5">
-      <p className="mb-0.5 text-xs text-muted-foreground">{label}</p>
-      <p className={cn("break-words text-[13.5px]", mono && "font-mono", value ? "font-medium text-foreground" : "text-muted-foreground")}>{value || "Não informado"}</p>
+    <div className="sd-info">
+      <p className="sd-info-label">{label}</p>
+      <p className={cn("sd-info-value", mono && "font-mono", !value && "text-muted-foreground")}>{value || "Não informado"}</p>
     </div>
   );
 }
@@ -1435,8 +1435,8 @@ function MiniKpi({ label, value, tone = "neutral" }: { label: string; value: str
     neutral: "text-foreground",
   };
   return (
-    <div className="min-w-0 rounded-xl border border-border bg-card p-4">
-      <p className="text-xs text-muted-foreground">{label}</p>
+    <div className="sd-block min-w-0">
+      <p className="text-[12.5px] text-muted-foreground">{label}</p>
       <p className={`mt-1 text-[19px] font-semibold leading-tight tabular-nums ${valueCls[tone]}`}>{value}</p>
     </div>
   );

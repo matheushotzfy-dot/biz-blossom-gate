@@ -116,7 +116,7 @@ export default function StaffPanel() {
           <div className="ax-brand-mark"><Shield className="h-[18px] w-[18px]" strokeWidth={2.25} /></div>
           <div className="min-w-0 flex-1">
             <p className="ax-brand-name">Vemprapay</p>
-            <p className="ax-brand-sub">{data ? `Equipe · ${ROLE_LABEL[data.role]}` : "Painel da equipe"}</p>
+            <p className="ax-brand-sub">{data ? `Equipe, ${ROLE_LABEL[data.role]}` : "Painel da equipe"}</p>
           </div>
           <button onClick={() => setMenuOpen(false)} aria-label="Fechar menu" className="ml-auto grid h-8 w-8 place-items-center rounded-md af-muted lg:hidden"><X className="h-4 w-4" /></button>
         </div>

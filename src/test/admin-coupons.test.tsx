@@ -161,8 +161,8 @@ describe("CouponsCenter", () => {
     expect(within(rows[1]).getByText("100%: sai de graça")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Pausado pela equipe")).toBeInTheDocument();
     expect(within(rows[2]).getByText(/Motivo: Autocompra do seller/)).toBeInTheDocument();
-    expect(screen.getByText("Todos · 3")).toBeInTheDocument();
-    expect(screen.getByText("Pausados · 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Todos · 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pausados · 1" })).toBeInTheDocument();
   });
 
   it("sem cupom de 100% o aviso do topo fica tranquilo", async () => {

@@ -164,8 +164,8 @@ describe("modelo das premiações do admin", () => {
     expect(h("reward_claim_note", { note: "ligar" })).toMatchObject({ title: "Anotação interna", internal: true });
     expect(h("outra").title).toBe("Alteração no pedido");
     const d = parseClaimDetail(detail());
-    expect(fullAddress(d)).toBe("Rua das Palmeiras, 120 · Apto 32 · Zona 7 · Maringá/PR · CEP 87020-100");
-    expect(labelText(d).split("\n")).toEqual(["Marina Duarte Lima", "(44) 99999-0000 · 123.456.789-09", "Rua das Palmeiras, 120 - Apto 32", "Zona 7", "Maringá/PR", "CEP 87020-100"]);
+    expect(fullAddress(d)).toBe("Rua das Palmeiras, 120, Apto 32, Zona 7, Maringá/PR, CEP 87020-100");
+    expect(labelText(d).split("\n")).toEqual(["Marina Duarte Lima", "(44) 99999-0000, 123.456.789-09", "Rua das Palmeiras, 120 - Apto 32", "Zona 7", "Maringá/PR", "CEP 87020-100"]);
     expect(mapsUrl("Rua A, 1")).toContain("query=Rua%20A%2C%201");
     expect(claimRef(ID1)).toBe("#11111111");
     const now = Date.now();
@@ -244,7 +244,7 @@ describe("ficha do pedido", () => {
   it("mostra o seller, o faturamento contra a meta, o endereço, o histórico e quem lê cada coisa", async () => {
     wrap(<RewardsCenter />);
     const dlg = await openClaim(/Placa 100 MIL, de Marina Duarte/);
-    expect(await within(dlg).findByText("Rua das Palmeiras, 120 · Apto 32 · Zona 7 · Maringá/PR · CEP 87020-100")).toBeInTheDocument();
+    expect(await within(dlg).findByText("Rua das Palmeiras, 120, Apto 32, Zona 7, Maringá/PR, CEP 87020-100")).toBeInTheDocument();
     expect(within(dlg).getByText(/R\$\s184\.201 de R\$\s100\.000/)).toBeInTheDocument();
     expect(within(dlg).getByText(/Meta batida/)).toBeInTheDocument();
     expect(within(dlg).getByText("Kit Pulseiras VENXPAY: entregue")).toBeInTheDocument();

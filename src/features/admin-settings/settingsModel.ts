@@ -152,7 +152,7 @@ export function describeHistory(h: HistoryItem): HistoryLine {
       return { title: "Taxas individuais zeradas", detail: `${n} ${n === 1 ? "seller voltou" : "sellers voltaram"} ao padrão`, reason };
     }
     case "max_ticket_set":
-      return { title: "Limite de ticket alterado", detail: `${brl(num(x.from))} → ${brl(num(x.to))} · ${x.scope === "all" ? "para todos" : "só para quem criar conta depois"}`, reason };
+      return { title: "Limite de ticket alterado", detail: `${brl(num(x.from))} → ${brl(num(x.to))}, ${x.scope === "all" ? "para todos" : "só para quem criar conta depois"}`, reason };
     case "card_release_set":
       return { title: x.scope === "seller" ? "Prazo do cartão de um seller" : "Prazo padrão do cartão", detail: `${releaseLabel(num(x.from))} → ${releaseLabel(num(x.to))}`, reason };
     case "card_release_clear":

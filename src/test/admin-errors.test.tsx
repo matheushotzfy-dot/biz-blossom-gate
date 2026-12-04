@@ -183,9 +183,9 @@ describe("ErrorsCenter", () => {
     expect(screen.getByText("41 ocorrências")).toBeInTheDocument();
     expect(screen.getByText("hoje: 5")).toBeInTheDocument();
     expect(screen.getByText("no mínimo")).toBeInTheDocument();
-    expect(screen.getByText("Abertos · 3")).toBeInTheDocument();
-    expect(screen.getByText("Resolvidos · 1")).toBeInTheDocument();
-    expect(screen.getByText("Todos · 4")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Abertos · 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resolvidos · 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Todos · 4" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Checkout · 1" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Área do aluno · 1" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Login e cadastro/ })).toBeNull(); // sem erro nessa parte, sem chip

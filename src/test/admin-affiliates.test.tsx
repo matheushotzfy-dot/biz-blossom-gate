@@ -206,8 +206,8 @@ describe("AffiliatesCenter", () => {
     expect(within(rows[2]).getByText("Sem e-mail")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Nenhum link no ar")).toBeInTheDocument();
     expect(within(rows[2]).getByText(/sem cliques ainda/)).toBeInTheDocument();
-    expect(screen.getByText("Todos · 3")).toBeInTheDocument();
-    expect(screen.getByText("Pausados · 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Todos · 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pausados · 1" })).toBeInTheDocument();
   });
 
   it("sem link pausado o aviso do topo fica tranquilo", async () => {

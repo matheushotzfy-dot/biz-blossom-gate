@@ -188,8 +188,8 @@ describe("ReferralsCenter", () => {
     expect(screen.getByText("R$ 100,00 previstos")).toBeInTheDocument();
     expect(screen.getByText("de 2 sellers")).toBeInTheDocument();
     expect(screen.getByText("1 qualificada")).toBeInTheDocument();
-    expect(screen.getByText("Todas · 6")).toBeInTheDocument();
-    expect(screen.getByText("Qualificadas · 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Todas · 6" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Qualificadas · 1" })).toBeInTheDocument();
     const rows = tableRows();
     expect(rows).toHaveLength(6);
     expect(within(rows[0]).getByText("Qualificada")).toBeInTheDocument();
@@ -260,8 +260,8 @@ describe("ReferralsCenter", () => {
     expect(await within(dlg).findByText(/Falta pagar a recompensa de R\$ 75,50/)).toBeInTheDocument();
     expect(calls("get_admin_referral_detail")[0]).toEqual({ _id: "r1" });
     expect(within(dlg).getByText("paga por fora, sem crédito automático no saldo")).toBeInTheDocument();
-    expect(within(dlg).getByText("4 indicações · 1 paga")).toBeInTheDocument();
-    expect(within(dlg).getByText("3 vendas · R$ 591,00")).toBeInTheDocument();
+    expect(within(dlg).getByText("4 indicações, 1 paga")).toBeInTheDocument();
+    expect(within(dlg).getByText("3 vendas, R$ 591,00")).toBeInTheDocument();
     expect(within(dlg).getAllByText("Aprovada")).toHaveLength(2);
     expect(within(dlg).queryByText("approved")).toBeNull();
     for (const n of ["Registrar pagamento", "Recusar", "Cancelar"]) expect(within(dlg).getByRole("button", { name: n })).toBeEnabled();

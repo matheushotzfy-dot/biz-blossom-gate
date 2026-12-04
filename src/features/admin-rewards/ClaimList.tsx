@@ -30,7 +30,7 @@ export function ClaimList({ rows, selectedId, onSelect, now = Date.now() }: { ro
                 c.id === selectedId && "bg-primary/10")}>
               <span className="block min-w-0">
                 <span className="block truncate text-[14.5px] font-bold text-foreground">{c.tier_label}</span>
-                <span className="block truncate text-[13px] text-muted-foreground">Meta {brl0(c.tier_value)} · {claimRef(c.id)}</span>
+                <span className="block truncate text-[13px] text-muted-foreground">Meta {brl0(c.tier_value)}, {claimRef(c.id)}</span>
               </span>
               <span className="block min-w-0">
                 <span className="block truncate text-[14px] font-semibold text-foreground">{sellerLabel(c.seller)}</span>

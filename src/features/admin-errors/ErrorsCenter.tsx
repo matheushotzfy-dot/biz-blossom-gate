@@ -135,7 +135,7 @@ function Center() {
           <Chip active={area === "all"} onClick={() => { setArea("all"); setPage(1); }} className="!h-9 px-3.5 text-[13px]">Todas as partes</Chip>
           {areaChips.map((a) => (
             <Chip key={a.value} active={area === a.value} onClick={() => { setArea(a.value); setPage(1); }} className="!h-9 px-3.5 text-[13px]">
-              {a.label} · {(areaCounts[a.value] ?? 0).toLocaleString("pt-BR")}
+              {`${a.label} · ${(areaCounts[a.value] ?? 0).toLocaleString("pt-BR")}`}
             </Chip>
           ))}
         </div>

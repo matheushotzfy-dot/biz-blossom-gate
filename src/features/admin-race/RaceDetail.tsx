@@ -105,7 +105,7 @@ function Loaded({ detail, view, setView, stale, onRetry, refresh, onDeleted, onS
               <p className="text-[13.5px] text-muted-foreground">{phaseLine(race)}</p>
               {race.description && <p className="mt-1.5 max-w-2xl text-[13.5px] leading-relaxed text-foreground/80">{race.description}</p>}
               <p className="mt-1.5 text-[13px] text-muted-foreground">
-                {plural(detail.totals.participants, "participante real", "participantes reais")} · {brl2(detail.totals.revenue_cents)} em {plural(detail.totals.sales, "venda", "vendas")}
+                {plural(detail.totals.participants, "participante real", "participantes reais")}, {brl2(detail.totals.revenue_cents)} em {plural(detail.totals.sales, "venda", "vendas")}
               </p>
             </div>
           </div>

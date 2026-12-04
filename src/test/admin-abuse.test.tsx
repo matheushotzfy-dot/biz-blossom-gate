@@ -290,7 +290,7 @@ describe("IpsPanel", () => {
     expect(calls("get_admin_abuse_ips")[0]).toEqual({ _hours: 72, _search: null, _page: 1, _page_size: 25 });
     expect(screen.getByText(/com erro nos últimos 3 dias\./)).toBeTruthy();
     expect(within(table).getByText("d38cf9763f4e…")).toBeTruthy();
-    expect(within(table).getByText("15 com erro · 4 barradas")).toBeTruthy();
+    expect(within(table).getByText("15 com erro, 4 barradas")).toBeTruthy();
     expect(within(table).getByText("8 com erro")).toBeTruthy();
     expect(within(table).getByText(/Em quarentena até/)).toBeTruthy();
     expect(screen.getByText(/3 IPs no período, 1 em quarentena\./)).toBeTruthy();
@@ -415,7 +415,7 @@ describe("AdminAbuseMetricsTab", () => {
     expect(screen.getByText("nas últimas 24 horas")).toBeTruthy();
     expect(screen.getByText("tentativas depois do limite")).toBeTruthy();
     expect(screen.getByText("11 e-mails tentados")).toBeTruthy();
-    expect(screen.getByText("2 logins · 1 IP")).toBeTruthy();
+    expect(screen.getByText("2 logins, 1 IP")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Em espera agora · 3" })).toBeTruthy();
     expect(await screen.findByText(/Hora mais movimentada/)).toBeTruthy();
     expect(calls("get_admin_abuse_overview")[0]).toEqual({ _hours: 24 });
@@ -425,7 +425,7 @@ describe("AdminAbuseMetricsTab", () => {
     setup({ get_admin_abuse_overview: { data: overview({ blocks_active: 0, lockouts_active: 0 }) } });
     wrap(<AdminAbuseMetricsTab />);
     expect(await screen.findByText("Nada travado agora")).toBeTruthy();
-    expect(screen.getByText("0 logins · 0 IPs")).toBeTruthy();
+    expect(screen.getByText("0 logins, 0 IPs")).toBeTruthy();
   });
 
   it("trocar a janela consulta de novo com as horas certas", async () => {

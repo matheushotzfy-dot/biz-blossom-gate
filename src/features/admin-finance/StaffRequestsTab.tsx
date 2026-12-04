@@ -108,7 +108,7 @@ export default function StaffRequestsTab({ profiles }: { profiles: Tables<"profi
               <article key={r.id} className="space-y-3 rounded-[12px] border border-border/60 bg-card p-4 sm:p-5">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <h3 className="font-display text-[15px] font-semibold tracking-tight text-foreground">{STAFF_KIND_LABEL[r.kind] ?? r.kind}</h3>
-                  <span className="text-[12.5px] text-muted-foreground">por {ROLE[r.requested_role] ?? r.requested_role} {name(r.requested_by)} · {when(r.created_at)}</span>
+                  <span className="text-[12.5px] text-muted-foreground">por {ROLE[r.requested_role] ?? r.requested_role} {name(r.requested_by)}, {when(r.created_at)}</span>
                 </div>
                 <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2 text-[13px] sm:grid-cols-[repeat(2,minmax(0,1fr))]">
                   {(r.target_seller_id || payloadEmail) && <div><dt className="text-[11.5px] font-medium text-muted-foreground/80">Seller</dt><dd>{r.target_seller_id ? name(r.target_seller_id) : payloadEmail}</dd></div>}

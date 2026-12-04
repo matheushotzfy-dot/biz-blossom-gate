@@ -160,7 +160,7 @@ describe("modelo da auditoria", () => {
     expect(text).toContain("Motivo: Ajuste combinado com o vendedor");
     const report = reportText(parseAuditEntry(ENTRY()));
     expect(report).toContain("Mudou as taxas do vendedor (update_custom_fees)");
-    expect(report).toContain("Quem: Matheus <matheus@exemplo.com> · Administrador");
+    expect(report).toContain("Quem: Matheus <matheus@exemplo.com>, Administrador");
   });
 
   it("CSV: separador ;, cabeçalho em português e fórmula neutralizada", () => {

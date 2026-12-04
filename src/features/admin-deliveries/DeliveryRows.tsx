@@ -26,7 +26,7 @@ const Detail = ({ d }: { d: Delivery }) => {
     <>
       <p className="text-[12.5px] leading-snug text-foreground/85">{explain(d)}</p>
       <p className="mt-0.5 text-[12px] text-muted-foreground">
-        {[when, `${d.attempt_count} ${d.attempt_count === 1 ? "tentativa" : "tentativas"}`, d.tx_amount != null ? brl(d.tx_amount) : ""].filter(Boolean).join(" · ")}
+        {[when, `${d.attempt_count} ${d.attempt_count === 1 ? "tentativa" : "tentativas"}`, d.tx_amount != null ? brl(d.tx_amount) : ""].filter(Boolean).join(", ")}
       </p>
     </>
   );

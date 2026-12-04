@@ -105,7 +105,7 @@ function Center() {
             <div role="group" aria-label="Situação do pedido" className="flex flex-wrap gap-1.5">
               {pills.map((p) => (
                 <Chip key={p.value} active={filter === p.value} onClick={() => { setFilter(p.value); setPage(1); }} className="!h-8 !px-3 !text-[12.5px]">
-                  {p.label}{p.count !== null ? ` · ${p.count.toLocaleString("pt-BR")}` : ""}
+                  {p.count !== null ? `${p.label} · ${p.count.toLocaleString("pt-BR")}` : p.label}
                 </Chip>
               ))}
             </div>

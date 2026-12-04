@@ -95,8 +95,8 @@ function SheetBody({ d, onClose }: { d: DisputeItem; onClose: () => void }) {
 
   return (
     <>
-      <DialogHead icon={<Scale className="h-5 w-5" />} title={`${typeLabel(d.type)} · ${brl(d.amount)}`}
-        subtitle={`${d.seller_name} · aberta em ${dateLabel(d.created_at)}`} aside={<ToneTag tone={st.tone}>{st.label}</ToneTag>} />
+      <DialogHead icon={<Scale className="h-5 w-5" />} title={`${typeLabel(d.type)}, ${brl(d.amount)}`}
+        subtitle={`${d.seller_name}, aberta em ${dateLabel(d.created_at)}`} aside={<ToneTag tone={st.tone}>{st.label}</ToneTag>} />
       <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={onSubmit}>
         <DialogBody>
           <div className="flex flex-wrap items-center gap-2 sm:hidden"><ToneTag tone={st.tone}>{st.label}</ToneTag></div>
@@ -105,7 +105,7 @@ function SheetBody({ d, onClose }: { d: DisputeItem; onClose: () => void }) {
           <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
             <Info label="Comprador">{d.buyer_name || "Sem nome"}{d.buyer_email && <span className="block text-[13px] font-normal text-muted-foreground">{d.buyer_email}</span>}</Info>
             <Info label="Seller">{d.seller_name}{d.seller_email && d.seller_email !== d.seller_name && <span className="block text-[13px] font-normal text-muted-foreground">{d.seller_email}</span>}</Info>
-            <Info label="Venda">{d.product_name || "Produto"}<span className="block text-[13px] font-normal text-muted-foreground">{brl(d.tx_amount)} no {methodLabel(d.payment_method)} · {shortId(d.transaction_id)}</span></Info>
+            <Info label="Venda">{d.product_name || "Produto"}<span className="block text-[13px] font-normal text-muted-foreground">{brl(d.tx_amount)} no {methodLabel(d.payment_method)}, {shortId(d.transaction_id)}</span></Info>
             <Info label={active ? "Congelado no saldo do seller" : "Ficou congelado"}>{brl(d.held_amount)}</Info>
             {d.external_ref && <Info label="Referência do banco">{d.external_ref}</Info>}
           </dl>
@@ -145,7 +145,7 @@ function SheetBody({ d, onClose }: { d: DisputeItem; onClose: () => void }) {
                         <li key={ev.id} className="relative">
                           <span aria-hidden className="absolute -left-[21px] top-[7px] h-2 w-2 rounded-full bg-primary" />
                           <p className="text-[13.5px] font-semibold text-foreground">{eventLabel(ev.event)}</p>
-                          <p className="text-[12.5px] text-muted-foreground">{dateLabel(ev.created_at)}{ev.actor_name ? ` · ${ev.actor_name}` : ""}</p>
+                          <p className="text-[12.5px] text-muted-foreground">{dateLabel(ev.created_at)}{ev.actor_name ? `, ${ev.actor_name}` : ""}</p>
                           {ev.note && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{ev.note}</p>}
                         </li>
                       ))}

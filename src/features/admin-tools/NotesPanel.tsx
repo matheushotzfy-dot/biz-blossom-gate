@@ -71,7 +71,7 @@ export function NotesPanel() {
       <div className="space-y-2.5">
         <p className="text-[13.5px] font-semibold text-foreground">
           {seller ? `Notas de ${seller.name}` : "Notas mais recentes"}
-          {list.data && <span className="font-normal text-muted-foreground">{` · ${plural(list.data.total, "nota", "notas")}`}</span>}
+          {list.data && <span className="font-normal text-muted-foreground">{`, ${plural(list.data.total, "nota", "notas")}`}</span>}
         </p>
         {list.isError && !list.data ? (
           <ErrorBlock title="Não foi possível carregar as notas." error={list.error} onRetry={() => void list.refetch()} />

@@ -77,6 +77,8 @@ export default function AdminDashboard() {
   const { theme, toggleTheme } = useTheme();
   // Os diálogos do admin (portais fora da casca) usam o kit seller-ui, que depende destas classes no <html>.
   useSellerSkin();
+  // Marca o <html> enquanto o admin está aberto: os popups ficam fora da casca e pegam o mesmo desenho por aqui.
+  useEffect(() => { document.documentElement.classList.add("vp-admin"); return () => document.documentElement.classList.remove("vp-admin"); }, []);
   // Diálogos e menus saem da casca (portal); esta marca deixa o CSS do admin valer para eles também.
   useEffect(() => {
     document.documentElement.classList.add("vp-admin");

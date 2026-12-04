@@ -153,7 +153,7 @@ function PodiumCard({ p, totalGross, money }: { p: TopProduct; totalGross: numbe
       <div className="space-y-3">
         <div>
           <p className="font-display text-[26px] font-semibold leading-none tabular-nums text-foreground">{money(p.gross)}</p>
-          <p className="mt-1.5 text-[13px] text-muted-foreground">{int(p.sales)} {p.sales === 1 ? "venda" : "vendas"} · ticket médio {money(ticket(p))}</p>
+          <p className="mt-1.5 text-[13px] text-muted-foreground">{int(p.sales)} {p.sales === 1 ? "venda" : "vendas"}, ticket médio {money(ticket(p))}</p>
         </div>
         <ShareBar value={share(p.gross, totalGross)} long />
       </div>

@@ -157,7 +157,7 @@ function Center() {
             <Chip active={!filters.entity} onClick={() => change({ entity: null })} className="!h-9 px-3.5 text-[13px]">Todos os alvos</Chip>
             {entityChips.map((g) => (
               <Chip key={g.value} active={filters.entity === g.value} onClick={() => change({ entity: filters.entity === g.value ? null : g.value })} className="!h-9 px-3.5 text-[13px]">
-                {g.label}{g.n > 0 ? ` · ${g.n.toLocaleString("pt-BR")}` : ""}
+                {g.n > 0 ? `${g.label} · ${g.n.toLocaleString("pt-BR")}` : g.label}
               </Chip>
             ))}
           </div>

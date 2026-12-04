@@ -38,16 +38,16 @@ export function AnalyticsSellerTable({ data, filters, onFilters, fmtCurrency: mo
           <td className={`${premiumTable.td} whitespace-nowrap text-xs`}>{seller.refunds + seller.chargebacks + seller.med === 0
             ? <span className="text-muted-foreground">Nenhuma</span>
             : <div className="space-y-0.5">
-                {seller.refunds > 0 && <p>{seller.refunds} {seller.refunds === 1 ? "reembolso" : "reembolsos"} · {money(seller.refund_amount)}</p>}
-                {seller.chargebacks > 0 && <p>{seller.chargebacks} chargeback{seller.chargebacks === 1 ? "" : "s"} · {money(seller.chargeback_amount)}</p>}
-                {seller.med > 0 && <p>{seller.med} MED Pix · {money(seller.med_amount)}</p>}
+                {seller.refunds > 0 && <p>{seller.refunds} {seller.refunds === 1 ? "reembolso" : "reembolsos"}, {money(seller.refund_amount)}</p>}
+                {seller.chargebacks > 0 && <p>{seller.chargebacks} chargeback{seller.chargebacks === 1 ? "" : "s"}, {money(seller.chargeback_amount)}</p>}
+                {seller.med > 0 && <p>{seller.med} MED Pix, {money(seller.med_amount)}</p>}
               </div>}</td>
           <td className={premiumTable.td}><Button variant="ghost" size="icon" aria-label={`Abrir ficha de ${seller.name}`} onClick={() => setSelected({ userId: seller.user_id, name: seller.name })}><ExternalLink className="h-4 w-4" /></Button></td>
         </tr>)}
         {!data.sellers.length && <tr><td colSpan={9} className="py-10 text-center text-sm text-muted-foreground">Nenhum seller encontrado para estes filtros.</td></tr>}
       </tbody></table></div>
-      <div className="mt-4 flex items-center justify-between gap-3 text-xs text-muted-foreground"><span>Página {data.page + 1} de {pages} · {data.page_size} por página</span><div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Página anterior" disabled={busy || filters.page === 0} onClick={() => onFilters({ ...filters, page: filters.page - 1 })}><ChevronLeft className="h-4 w-4" /></Button><Button variant="outline" size="icon" aria-label="Próxima página" disabled={busy || filters.page + 1 >= pages} onClick={() => onFilters({ ...filters, page: filters.page + 1 })}><ChevronRight className="h-4 w-4" /></Button></div></div>
+      <div className="mt-4 flex items-center justify-between gap-3 text-xs text-muted-foreground"><span>Página {data.page + 1} de {pages}, {data.page_size} por página</span><div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Página anterior" disabled={busy || filters.page === 0} onClick={() => onFilters({ ...filters, page: filters.page - 1 })}><ChevronLeft className="h-4 w-4" /></Button><Button variant="outline" size="icon" aria-label="Próxima página" disabled={busy || filters.page + 1 >= pages} onClick={() => onFilters({ ...filters, page: filters.page + 1 })}><ChevronRight className="h-4 w-4" /></Button></div></div>
     </PremiumPanel>
-    <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) setSelected(null); }}><DialogContent className="z-[100] max-h-[85dvh] max-w-5xl overflow-y-auto"><DialogHeader><DialogTitle>Ficha do seller · {selected?.name}</DialogTitle></DialogHeader>{selected && <Suspense fallback={<Loader2 className="h-5 w-5 animate-spin text-primary" />}><Seller360 userId={selected.userId} /></Suspense>}</DialogContent></Dialog>
+    <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) setSelected(null); }}><DialogContent className="z-[100] max-h-[85dvh] max-w-5xl overflow-y-auto"><DialogHeader><DialogTitle>Ficha do seller, {selected?.name}</DialogTitle></DialogHeader>{selected && <Suspense fallback={<Loader2 className="h-5 w-5 animate-spin text-primary" />}><Seller360 userId={selected.userId} /></Suspense>}</DialogContent></Dialog>
   </>;
 }

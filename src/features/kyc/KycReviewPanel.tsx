@@ -80,7 +80,7 @@ export function KycReviewPanel({ sellerId, onDecide, decideLabel, approveSlot, s
     [s.address.street, s.address.number].filter(Boolean).join(", "),
     s.address.complement, s.address.neighborhood,
     [s.address.city, s.address.state].filter(Boolean).join("/"), s.address.zip,
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join(", ");
 
   return (
     <div className="space-y-6">

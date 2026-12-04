@@ -24,7 +24,7 @@ function AnalyticsContent({ dateRange, fmtCurrency: money }: Props) {
   const refresh = () => { void details.refetch(); void overview.refetch(); };
   const period = `${dateKey(dateRange.from).split("-").reverse().join("/")} — ${dateKey(dateRange.to).split("-").reverse().join("/")}`;
   return <div className="space-y-5">
-    <AdminPageHeader eyebrow="Admin · Analytics" title="Visão completa da operação" subtitle={`${period} · Brasília · apenas transações reais`} status={{ tone: failed ? "warning" : "neutral", label: failed ? "Consulta incompleta" : busy ? "Atualizando" : "Dados consultados", pulse: false }} actions={<Button variant="outline" onClick={refresh} disabled={busy}><RefreshCw className="mr-2 h-4 w-4" />Atualizar</Button>} />
+    <AdminPageHeader eyebrow="Admin · Analytics" title="Visão completa da operação" subtitle={`${period}, Brasília, apenas transações reais`} status={{ tone: failed ? "warning" : "neutral", label: failed ? "Consulta incompleta" : busy ? "Atualizando" : "Dados consultados", pulse: false }} actions={<Button variant="outline" onClick={refresh} disabled={busy}><RefreshCw className="mr-2 h-4 w-4" />Atualizar</Button>} />
     {failed && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-card p-4 text-sm"><p>{data || metrics ? "Não foi possível atualizar todos os indicadores. O que aparece pode estar incompleto." : "Não foi possível carregar o Analytics deste período."}</p><Button variant="outline" onClick={refresh} disabled={busy}>Tentar novamente</Button></div>}
     {!failed && (!data || !metrics) && <div role="status" className="flex items-center justify-center gap-2 py-16 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Carregando Analytics…</div>}
     {data && metrics && <>
@@ -62,7 +62,7 @@ function AnalyticsContent({ dateRange, fmtCurrency: money }: Props) {
         </PremiumMetricGrid>
         <p className="text-xs text-muted-foreground">Reembolsos pela data de confirmação da devolução; disputas pela data de abertura. Valores de MED representam reclamações, não perda confirmada.</p>
       </section>
-      <section className="space-y-3"><h2 className="flex items-center gap-2 font-display text-base font-semibold"><Wallet className="h-4 w-4 text-warning" />Pendências atuais · independente do período</h2>
+      <section className="space-y-3"><h2 className="flex items-center gap-2 font-display text-base font-semibold"><Wallet className="h-4 w-4 text-warning" />Pendências atuais, independente do período</h2>
         <PremiumMetricGrid cols={3}>
           <PremiumMetric label="Reembolsos aguardando aprovação" value={String(data.operations.pending_refunds)} subtitle={`${money(data.operations.refunds_reserved)} já descontados dos sellers`} tone="warning" />
           <PremiumMetric label="Saques pendentes/em processamento" value={String(data.operations.pending_withdrawals)} subtitle={money(data.operations.withdrawal_amount)} tone="warning" />

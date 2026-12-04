@@ -85,12 +85,12 @@ export default function DisputesCenter({ initialType = "all", onNavigate }: Prop
 
       <PremiumMetricGrid cols={4}>
         <PremiumMetric icon={Scale} label="Em aberto" value={n(s?.active)} tone={s && s.active > 0 ? "warning" : "neutral"}
-          sub={s ? `${s.open} ${s.open === 1 ? "nova" : "novas"} · ${s.in_review} em análise` : pending} />
+          sub={s ? `${s.open} ${s.open === 1 ? "nova" : "novas"}, ${s.in_review} em análise` : pending} />
         <PremiumMetric icon={Lock} label="Congelado nos sellers" value={s ? brl(s.held) : "—"} tone="info" sub={s ? `de ${brl(s.active_amount)} contestados` : pending} />
         <PremiumMetric icon={Clock} label="Prazo vencido" value={n(s?.overdue)} tone={s && s.overdue > 0 ? "destructive" : s && s.soon > 0 ? "warning" : "neutral"}
           sub={s ? (s.soon > 0 ? `${s.soon} vence${s.soon === 1 ? "" : "m"} em 48 h` : "nenhum vence em 48 h") : pending} />
         <PremiumMetric icon={CheckCheck} label="Já decididas" value={s ? (s.seller + s.buyer).toLocaleString("pt-BR") : "—"}
-          sub={s ? `${s.seller} a favor · ${s.buyer} contra` : pending} />
+          sub={s ? `${s.seller} a favor, ${s.buyer} contra` : pending} />
       </PremiumMetricGrid>
 
       <PremiumPanel title="Disputas" icon={Scale}>

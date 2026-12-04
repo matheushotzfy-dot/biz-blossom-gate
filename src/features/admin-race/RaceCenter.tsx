@@ -92,8 +92,8 @@ function Center() {
                       </span>
                       <span className="text-[12.5px] text-muted-foreground">{shortDate(r.starts_at)} a {shortDate(r.ends_at)}</span>
                       <span className="text-[12.5px] text-muted-foreground">
-                        {plural(r.prizes, "prêmio", "prêmios")} · {plural(r.participants, "participante", "participantes")}
-                        {r.fictional > 0 && <span className="font-semibold text-warning"> · {plural(r.fictional, "sem conta", "sem conta")}</span>}
+                        {plural(r.prizes, "prêmio", "prêmios")}, {plural(r.participants, "participante", "participantes")}
+                        {r.fictional > 0 && <span className="font-semibold text-warning">, {plural(r.fictional, "sem conta", "sem conta")}</span>}
                       </span>
                     </button>
                   </li>

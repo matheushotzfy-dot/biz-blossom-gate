@@ -95,7 +95,7 @@ function LockoutRow({ l, now, busy, disabled, onRelease }: { l: Lockout; now: nu
         <p className={cn("break-all text-[13px] font-semibold text-foreground", l.kind === "ip" && "font-mono")}>{name}</p>
         <Tag tone="muted">{l.kind === "email" ? scopeLabel(l.scope) : "IP"}</Tag>
       </div>
-      <p className="text-[12.5px] text-muted-foreground">{l.fails.toLocaleString("pt-BR")} {l.fails === 1 ? "erro" : "erros"} seguidos · destrava às {clockLabel(l.resets_at)} ({timeLeft(l.resets_at, now)})</p>
+      <p className="text-[12.5px] text-muted-foreground">{l.fails.toLocaleString("pt-BR")} {l.fails === 1 ? "erro" : "erros"} seguidos, destrava às {clockLabel(l.resets_at)} ({timeLeft(l.resets_at, now)})</p>
     </Row>
   );
 }
@@ -108,7 +108,7 @@ function BlockRow({ b, now, busy, disabled, onRelease }: { b: Block; now: number
         <p className="inline-flex items-center gap-1.5 font-mono text-[13px] font-semibold text-foreground" title={b.ip_hash}><ShieldBan className="h-3.5 w-3.5 text-muted-foreground" />{shortHash(b.ip_hash)}</p>
         <Tag tone={r.manual ? "info" : "warning"}>{r.manual ? "Manual" : "Automático"}</Tag>
       </div>
-      <p className="text-[12.5px] text-muted-foreground">{r.text} · até {clockLabel(b.blocked_until)} ({timeLeft(b.blocked_until, now)})</p>
+      <p className="text-[12.5px] text-muted-foreground">{r.text}, até {clockLabel(b.blocked_until)} ({timeLeft(b.blocked_until, now)})</p>
     </Row>
   );
 }

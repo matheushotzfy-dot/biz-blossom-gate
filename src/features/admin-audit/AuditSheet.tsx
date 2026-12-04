@@ -53,7 +53,7 @@ function Body({ t, seed, onClose, onJump }: { t: AuditTarget; seed: AuditItem | 
     <>
       <DialogHead icon={head?.sensitive ? <ShieldAlert className="h-5 w-5" /> : <Activity className="h-5 w-5" />}
         title={head ? actionLabel(head.action, head.entity_type) : "Registro da auditoria"}
-        subtitle={head ? `${sourceLabel(head.source)} · ${fmtDateTime(head.at)}` : "Carregando…"}
+        subtitle={head ? `${sourceLabel(head.source)}, ${fmtDateTime(head.at)}` : "Carregando…"}
         aside={head?.sensitive ? <ToneTag tone="warning">Sensível</ToneTag> : undefined} />
       <div className="flex min-h-0 flex-1 flex-col">
         <DialogBody>

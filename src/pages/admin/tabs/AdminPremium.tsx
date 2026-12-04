@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import { splitCount } from "@/features/admin-settings/Chip";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +26,7 @@ export function PremiumPanel({ children, className, title, description, action }
       {(title || description || action) && (
         <header className="ax-panel-head">
           <div className="min-w-0">
-            {title && <h2>{title}</h2>}
+            {title && <h2 aria-label={splitCount(title).full}>{splitCount(title).text}{splitCount(title).count && <span className="ax-count ax-count-title">{splitCount(title).count}</span>}</h2>}
             {description && <p>{description}</p>}
           </div>
           {action && <div className="ax-panel-action">{action}</div>}
@@ -83,9 +84,11 @@ export function PremiumSegmented<T extends string>({ value, options, onChange }:
           key={option.value}
           type="button"
           aria-pressed={value === option.value}
+          aria-label={splitCount(option.label).full}
           onClick={() => onChange(option.value)}
         >
-          {option.label}
+          {splitCount(option.label).text}
+          {splitCount(option.label).count && <span className="ax-count">{splitCount(option.label).count}</span>}
         </button>
       ))}
     </div>
