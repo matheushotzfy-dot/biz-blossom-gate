@@ -1,4 +1,5 @@
 import { safeNavigationUrl } from "@/lib/safeUrl";
+import "./builder.css";
 import { useRef } from "react";
 import { ArrowLeft, Download, File as FileIcon, Globe, Loader2, Paperclip, Plus, Trash2, Upload, Video } from "lucide-react";
 
@@ -55,7 +56,7 @@ export function LessonEditor(p: LessonEditorProps) {
   const titleEmpty = p.title.trim() === "";
 
   return (
-    <div className="mx-auto w-full max-w-[760px] space-y-5 px-4 pb-16 pt-5 sm:px-6 lg:pt-8">
+    <div className="cb-editor mx-auto w-full max-w-[980px] px-4 pb-16 pt-5 sm:px-8 lg:pt-9">
       <button type="button" onClick={p.onBack} className="vp-ghost h-10 px-4 text-[13.5px] lg:hidden">
         <ArrowLeft className="h-4 w-4" strokeWidth={2.2} />
         Voltar para as aulas

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import "./builder.css";
 import { ArrowDown, ArrowUp, ChevronRight, Copy, GripVertical, Layers, MoreHorizontal, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { Reorder, useDragControls } from "framer-motion";
 
@@ -111,7 +112,7 @@ export function CurriculumPanel(p: CurriculumPanelProps) {
   };
 
   return (
-    <div className="space-y-3 p-4 sm:p-5">
+    <div className="cb-curr p-4 sm:p-5">
       {p.modules.length === 0 && !p.creatingModule && (
         <div className="vp-sheet grid place-items-center px-6 py-12 text-center">
           <span className="grid h-14 w-14 place-items-center rounded-full bg-accent text-accent-foreground"><Layers className="h-6 w-6" /></span>

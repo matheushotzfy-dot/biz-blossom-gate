@@ -1,0 +1,25 @@
+/* Construtor da área de membros (2026-12-04): menos caixa dentro de caixa.
+   Editor em seções com fio, título e explicação numa coluna e o controle na outra; lista de módulos plana. */
+.cb-editor > header { margin-bottom: 8px; }
+.cb-editor > button:first-child { margin-bottom: 14px; }
+.cb-editor input#lesson-title { height: auto !important; padding: 6px 0 12px !important; border: 0 !important; border-bottom: 1px solid transparent !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; font-size: clamp(1.6rem, 2.6vw, 2.1rem) !important; letter-spacing: -.035em; }
+.cb-editor input#lesson-title:hover { border-bottom-color: hsl(var(--border)) !important; }
+.cb-editor input#lesson-title:focus { border-bottom-color: hsl(var(--primary)) !important; outline: none !important; }
+.cb-editor > section.vp-sheet { padding: 28px 0 !important; border: 0 !important; border-top: 1px solid hsl(var(--border)) !important; border-radius: 0 !important; background: transparent !important; }
+.cb-editor > section.vp-sheet > div:first-child h3 { font-size: 16px; font-weight: 700; }
+.cb-editor > section.vp-sheet > div:first-child p { font-size: 13.5px; line-height: 1.5; }
+@media (min-width: 1180px) {
+  .cb-editor > section.vp-sheet { display: grid; grid-template-columns: 230px minmax(0, 1fr); column-gap: 48px; align-items: start; }
+  .cb-editor > section.vp-sheet > div:first-child { grid-column: 1; grid-row: 1 / span 12; flex-direction: column; margin-bottom: 0; }
+  .cb-editor > section.vp-sheet > :not(:first-child) { grid-column: 2; }
+}
+
+.cb-curr > * + * { margin-top: 0; }
+.cb-curr section.vp-sheet { border: 0 !important; border-bottom: 1px solid hsl(var(--border)) !important; border-radius: 0 !important; background: transparent !important; overflow: visible; }
+.cb-curr section.vp-sheet > div:first-child span.rounded-full.bg-accent { width: 22px; height: auto; background: transparent; color: hsl(var(--muted-foreground)); font-size: 13px; justify-items: start; }
+.cb-curr section.vp-sheet > div:first-child [class*="px-4"] { padding-left: 4px; gap: 6px; }
+.cb-curr section.vp-sheet > div.border-t { border-top: 0 !important; padding: 0 0 12px; }
+.cb-curr li[class*="rounded-[16px]"] { border-radius: 12px; }
+.cb-curr li[class*="rounded-[16px]"].bg-accent { box-shadow: inset 3px 0 0 hsl(var(--primary)); }
+.cb-curr button.border-dashed { justify-content: flex-start; height: 40px; padding-left: 38px; border: 0 !important; color: hsl(var(--primary)); }
+.cb-curr button.border-dashed:hover { background: hsl(var(--muted) / .7); }
