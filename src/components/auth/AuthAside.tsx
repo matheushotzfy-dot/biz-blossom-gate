@@ -1,5 +1,4 @@
-import { Bell, Check, ChevronDown, IdCard, Lock, LockKeyhole, Phone, Store, User, type LucideIcon } from "lucide-react";
-import painelInicio from "@/assets/landing/painel-inicio.webp";
+import { Check, ChevronDown, IdCard, Lock, LockKeyhole, Phone, Store, User, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { VenxpayLogo } from "@/components/VenxpayLogo";
 import { AFTER_SIGNUP, SIGNUP_STEPS, STEP_REASONS, type AccountPreview } from "@/features/auth/authModel";
@@ -24,6 +23,13 @@ export interface AuthAsideProps {
   preview?: AccountPreview | null;
   className?: string;
 }
+
+/** O que o painel mostra de verdade a quem entra. */
+const LOGIN_FACTS = [
+  { t: "Saldo", d: "Separado entre disponível, em análise e aguardando liberação." },
+  { t: "Vendas", d: "Cada venda com a situação real, a taxa e o que você recebe." },
+  { t: "Saques", d: "Pedidos por Pix, sempre confirmados com a sua senha." },
+] as const;
 
 const RECOVERY_STEPS = [
   { t: "Informe o e-mail da conta", d: "O mesmo que você usa para entrar no painel." },
@@ -161,6 +167,20 @@ export function AfterSignupList({ className, tone = "light" }: { className?: str
   );
 }
 
+/** A conta numa linha: quem é, o e-mail, o documento só com o fim, e o saldo com que toda conta nasce. Repete o formulário, então fica fora do leitor de tela. */
+export function AccountLine({ preview: p }: { preview: AccountPreview }) {
+  return (
+    <div className="au-id" aria-hidden="true" data-testid="account-preview">
+      <span className="au-id-avatar">{p.initials || <User />}</span>
+      <div className="min-w-0 flex-1">
+        <p className="au-id-name">{p.fullName || "Sua conta aparece aqui"}</p>
+        <p className="au-id-sub">{[p.email, p.documentMasked && `${p.documentLabel} ${p.documentMasked}`].filter(Boolean).join("  ") || "Conforme você preenche."}</p>
+      </div>
+      <div className="au-id-bal"><span>Saldo inicial</span><b>R$ 0,00</b></div>
+    </div>
+  );
+}
+
 export function AuthAside({ mode = "login", step = 1, preview, className }: AuthAsideProps) {
   const current = Math.min(Math.max(step, 1), STEP_REASONS.length);
   const reason = STEP_REASONS[current - 1];
@@ -172,54 +192,60 @@ export function AuthAside({ mode = "login", step = 1, preview, className }: Auth
 
       {mode === "login" && (
         <>
-          <div className="relative mt-14 max-w-[470px]">
+          <div className="relative mt-auto max-w-[470px]">
             <h2 className="vp-auth-title"><Tight>Seu saldo, suas vendas e seus saques, do jeito que estão agora.</Tight></h2>
             <p className="vp-auth-text mt-4">Entre para ver cada venda com o status real e o saldo separado entre disponível, em análise e aguardando liberação.</p>
           </div>
-          <figure className="vp-auth-stage" aria-label="Tela real do painel">
-            <div className="vp-auth-window">
-              <div className="vp-auth-window-bar" aria-hidden="true"><i /><i /><i /><span><Lock />Painel do vendedor</span></div>
-              <img src={painelInicio} width={1440} height={900} alt="Painel do vendedor com saldo disponível, vendas de hoje e faturamento" decoding="async" />
-            </div>
-            <div className="vp-auth-note" aria-hidden="true">
-              <span className="vp-auth-note-icon"><Bell /></span>
-              <span className="min-w-0"><b>Venda aprovada</b><small>Você recebe R$ 278,42.</small></span>
-            </div>
-            <figcaption>Tela real do painel. Nomes e valores são exemplos.</figcaption>
-          </figure>
+          <dl className="au-facts" aria-label="O que você encontra ao entrar">
+            {LOGIN_FACTS.map((f) => (
+              <div key={f.t}><dt>{f.t}</dt><dd>{f.d}</dd></div>
+            ))}
+          </dl>
         </>
       )}
 
       {mode === "signup" && (
-        <div className="relative my-auto flex w-full max-w-[480px] flex-col gap-7 py-8" data-final={!created && current === SIGNUP_STEPS.length ? "" : undefined}>
-          <div>
-            <h2 className="vp-auth-title"><Tight>{created ? "Falta só confirmar o seu e-mail." : "A sua conta, montada enquanto você preenche."}</Tight></h2>
-            <p className="vp-auth-text mt-3">
-              {created
-                ? "Abra o link que enviamos e entre no painel. Depois é enviar os documentos e montar o primeiro produto."
-                : "O que você digita aparece aqui. Nada é criado antes de você confirmar, no último passo."}
-            </p>
-          </div>
-          <AccountCard preview={preview ?? EMPTY_PREVIEW} step={created ? 6 : current} />
-          {(created || current < SIGNUP_STEPS.length) && (
-            <ol className="vp-auth-path" aria-label="O caminho até a primeira venda" style={{ ["--au-p" as string]: created ? 1 : (current - 1) / SIGNUP_STEPS.length }}>
-              {PATH.map((t, i) => (
-                <li key={t} data-on={i === 0 || (created && i === 1) ? "" : undefined}><span>{t}</span></li>
-              ))}
-            </ol>
-          )}
-          {!created && current < SIGNUP_STEPS.length && (
-            <p key={current} className="vp-auth-swap vp-auth-reason" aria-live="polite">
-              <span className="vp-auth-reason-n">{current}/{SIGNUP_STEPS.length}</span>
-              <span><b>{reason.title}</b> {reason.text}</span>
-            </p>
-          )}
-          {!created && current === SIGNUP_STEPS.length && (
-            <div key="next" className="vp-auth-swap">
-              <p className="text-[14.5px] font-bold">Depois de criar a conta</p>
-              <AfterSignupList tone="green" className="mt-3" />
-            </div>
-          )}
+        // Sem cartão, sem barras cinza: só tipografia sobre o verde. O caminho real até a primeira venda, com o
+        // cadastro aberto no passo em que a pessoa está, e a conta dela numa linha embaixo.
+        <div className="au-side relative my-auto flex w-full max-w-[470px] flex-col py-8">
+          <h2 className="vp-auth-title"><Tight>{created ? "Falta só confirmar o seu e-mail." : "Do cadastro à primeira venda."}</Tight></h2>
+          <p className="vp-auth-text mt-3">
+            {created
+              ? "Abra o link que enviamos e entre no painel. Depois é enviar os documentos e montar o primeiro produto."
+              : "São quatro etapas. Você está na primeira, e nada é criado antes de você confirmar no último passo."}
+          </p>
+
+          <ol className="au-road" aria-label="O caminho até a primeira venda">
+            <li data-state={created ? "done" : "now"}>
+              <span className="au-road-mark" aria-hidden="true">{created ? <Check /> : 1}</span>
+              <div className="min-w-0">
+                <p className="au-road-title">Cadastro</p>
+                {!created && (
+                  <>
+                    <p className="au-road-meta">Passo {current} de {SIGNUP_STEPS.length}, {SIGNUP_STEPS[current - 1].tag.toLowerCase()}</p>
+                    <div className="au-ticks" aria-hidden="true">{SIGNUP_STEPS.map((st, i) => <i key={st.tag} data-on={i < current - 1 ? "" : undefined} data-now={i === current - 1 ? "" : undefined} />)}</div>
+                    {current < SIGNUP_STEPS.length && (
+                      <p key={current} className="vp-auth-swap au-road-why" aria-live="polite"><b>{reason.title}</b> {reason.text}</p>
+                    )}
+                  </>
+                )}
+              </div>
+            </li>
+            <li data-state={created ? "now" : undefined}>
+              <span className="au-road-mark" aria-hidden="true">2</span>
+              <div><p className="au-road-title">Documentos</p><p className="au-road-meta">Você entra no painel e envia os documentos de identidade.</p></div>
+            </li>
+            <li>
+              <span className="au-road-mark" aria-hidden="true">3</span>
+              <div><p className="au-road-title">Aprovação</p><p className="au-road-meta">A equipe confere o cadastro.</p></div>
+            </li>
+            <li>
+              <span className="au-road-mark" aria-hidden="true">4</span>
+              <div><p className="au-road-title">Primeira venda</p><p className="au-road-meta">Aprovado, você cria produtos e saca.</p></div>
+            </li>
+          </ol>
+
+          <AccountLine preview={preview ?? EMPTY_PREVIEW} />
         </div>
       )}
 

@@ -225,3 +225,43 @@
   .vp-acct-head { padding-bottom: .65rem; }
   .vp-auth-reason { font-size: 13.5px; line-height: 1.5; }
 }
+
+/* ── Painel ao lado do cadastro, revisão de 2026-12-04 ──
+   O dono não gostou do cartão branco com barras cinza. Agora é só tipografia sobre o verde: o caminho real até a
+   primeira venda em quatro etapas, com o cadastro aberto no passo atual, e a conta numa linha no pé. */
+.au-side { gap: 0; }
+.au-road { position: relative; display: grid; gap: 0; margin: 34px 0 0; padding: 0; list-style: none; }
+.au-road > li { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 16px; padding-bottom: 26px; color: hsl(0 0% 100% / .62); }
+.au-road > li:last-child { padding-bottom: 0; }
+.au-road > li::before { content: ""; position: absolute; left: 16.5px; top: 36px; bottom: 2px; width: 1px; background: hsl(0 0% 100% / .22); }
+.au-road > li:last-child::before { display: none; }
+.au-road-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid hsl(0 0% 100% / .32); font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.au-road-mark svg { width: 15px; height: 15px; }
+.au-road > li[data-state="now"] { color: #fff; }
+.au-road > li[data-state="now"] .au-road-mark { border-color: #fff; background: #fff; color: hsl(158 100% 19%); }
+.au-road > li[data-state="done"] .au-road-mark { border-color: hsl(0 0% 100% / .7); color: #fff; }
+.au-road-title { padding-top: 5px; font-size: 17px; font-weight: 700; letter-spacing: -.02em; line-height: 1.3; }
+.au-road-meta { margin-top: 3px; font-size: 14px; line-height: 1.5; color: hsl(0 0% 100% / .74); }
+.au-road > li:not([data-state]) .au-road-meta { color: hsl(0 0% 100% / .56); }
+.au-ticks { display: flex; gap: 5px; margin-top: 12px; }
+.au-ticks i { flex: 1; max-width: 44px; height: 3px; background: hsl(0 0% 100% / .22); transition: background .25s ease; }
+.au-ticks i[data-on] { background: hsl(0 0% 100% / .92); }
+.au-ticks i[data-now] { background: hsl(150 80% 72%); }
+.au-road-why { margin-top: 14px; padding-top: 14px; border-top: 1px solid hsl(0 0% 100% / .18); font-size: 14.5px; line-height: 1.6; color: hsl(0 0% 100% / .82); }
+.au-road-why b { color: #fff; font-weight: 700; }
+.au-id { display: flex; align-items: center; gap: 14px; margin-top: 34px; padding-top: 22px; border-top: 1px solid hsl(0 0% 100% / .2); }
+.au-id-avatar { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: hsl(0 0% 100% / .14); font-size: 15px; font-weight: 800; letter-spacing: -.02em; }
+.au-id-avatar svg { width: 18px; height: 18px; }
+.au-id-name { font-size: 15.5px; font-weight: 700; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.au-id-sub { margin-top: 1px; font-size: 13px; color: hsl(0 0% 100% / .72); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.au-id-bal { flex: none; text-align: right; }
+.au-id-bal span { display: block; font-size: 12px; color: hsl(0 0% 100% / .66); }
+.au-id-bal b { display: block; margin-top: 1px; font-size: 17px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+@media (max-height: 760px) { .au-road { margin-top: 22px; } .au-road > li { padding-bottom: 16px; } .au-id { margin-top: 20px; padding-top: 16px; } .au-road-why { display: none; } }
+@media (prefers-reduced-motion: reduce) { .au-ticks i { transition: none; } }
+
+/* Entrar: sem captura de tela. O título e três linhas do que o painel mostra, com fios. */
+.au-facts { position: relative; display: grid; margin: 36px 0 auto; max-width: 470px; border-top: 1px solid hsl(0 0% 100% / .2); }
+.au-facts > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; padding: 16px 0; border-bottom: 1px solid hsl(0 0% 100% / .2); }
+.au-facts dt { font-size: 15px; font-weight: 700; }
+.au-facts dd { margin: 0; font-size: 14.5px; line-height: 1.55; color: hsl(0 0% 100% / .8); }

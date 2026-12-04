@@ -620,11 +620,12 @@ describe("painel ao lado do formulário", () => {
     const { AuthAside } = await import("@/components/auth/AuthAside");
     const { STEP_REASONS } = await import("@/features/auth/authModel");
     const { rerender } = render(<AuthAside mode="login" />);
-    expect(screen.getByRole("img", { name: /Painel do vendedor/ })).toBeTruthy();
-    expect(screen.getByText(/Nomes e valores são exemplos/)).toBeTruthy();
+    // Entrar não usa captura de tela: só o que o painel mostra, em três linhas.
+    expect(document.querySelector("img")).toBeNull();
+    expect(Array.from(screen.getByLabelText("O que você encontra ao entrar").querySelectorAll("dt")).map((t) => t.textContent)).toEqual(["Saldo", "Vendas", "Saques"]);
     rerender(<AuthAside mode="signup" step={3} />);
     expect(screen.getByText(STEP_REASONS[2].title)).toBeTruthy();
-    expect(screen.getByText("3/6")).toBeTruthy();
+    expect(screen.getByText(/Passo 3 de 6/)).toBeTruthy();
     rerender(<AuthAside mode="recovery" />);
     expect(screen.getByText(/todos os aparelhos conectados saem da conta/)).toBeTruthy();
   });
@@ -664,25 +665,31 @@ describe("painel ao lado do formulário", () => {
     expect(card.textContent).not.toContain("52998224725");
   });
 
-  it("mostra o caminho até a primeira venda, que some na revisão", async () => {
+  it("mostra o caminho até a primeira venda com o cadastro aberto no passo atual", async () => {
     const { AuthAside } = await import("@/components/auth/AuthAside");
+    const { STEP_REASONS } = await import("@/features/auth/authModel");
     const { rerender } = render(<AuthAside mode="signup" step={3} />);
     const path = screen.getByRole("list", { name: "O caminho até a primeira venda" });
-    expect(within(path).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Cadastro", "Documentos", "Aprovação", "Primeira venda"]);
-    expect(path.style.getPropertyValue("--au-p")).toBe(String(2 / 6));
+    const items = within(path).getAllByRole("listitem");
+    expect(items.map((li) => li.querySelector(".au-road-title")?.textContent)).toEqual(["Cadastro", "Documentos", "Aprovação", "Primeira venda"]);
+    expect(items[0].getAttribute("data-state")).toBe("now");
+    expect(items[0].textContent).toContain("Passo 3 de 6, documento");
+    expect(items[0].querySelectorAll(".au-ticks i[data-on]")).toHaveLength(2);
+    expect(screen.getByText(STEP_REASONS[2].title)).toBeInTheDocument();
     rerender(<AuthAside mode="signup" step={6} />);
-    expect(screen.queryByRole("list", { name: "O caminho até a primeira venda" })).toBeNull();
+    expect(screen.getByRole("list", { name: "O caminho até a primeira venda" }).textContent).toContain("Passo 6 de 6, revisão");
   });
 
-  it("no último passo troca o motivo pelo que acontece depois de criar a conta", async () => {
+  it("no último passo some o motivo e o caminho diz o que vem depois de criar a conta", async () => {
     const { AuthAside } = await import("@/components/auth/AuthAside");
     const { buildAccountPreview, EMPTY_SIGNUP, STEP_REASONS } = await import("@/features/auth/authModel");
     const preview = buildAccountPreview({ ...EMPTY_SIGNUP, fullName: "Maria da Silva", nickname: "Mari" }, 6);
     render(<AuthAside mode="signup" step={6} preview={preview} />);
     expect(screen.queryByText(STEP_REASONS[5].title)).toBeNull();
-    const next = screen.getByRole("list", { name: "Depois de criar a conta" });
-    expect(within(next).getAllByRole("listitem")).toHaveLength(3);
-    expect(next.textContent).toMatch(/Aprovado, você cria produtos e saca\./);
+    const path = screen.getByRole("list", { name: "O caminho até a primeira venda" });
+    expect(within(path).getAllByRole("listitem")).toHaveLength(4);
+    expect(path.textContent).toMatch(/envia os documentos de identidade/);
+    expect(path.textContent).toMatch(/Aprovado, você cria produtos e saca\./);
   });
 
   it("no celular a conta aparece numa faixa que abre, com o motivo do passo, e some na revisão", async () => {
