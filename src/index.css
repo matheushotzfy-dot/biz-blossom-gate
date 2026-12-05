@@ -5556,3 +5556,11 @@ html.vp-admin [role="listbox"] [role="option"] { border-radius: 10px !important;
 @media (prefers-reduced-motion: reduce) {
   [role="alertdialog"][data-state], [role="dialog"][class*="inset-y-0"][data-state] { animation: none !important; }
 }
+
+/* Admin: todo botão de texto (o Button do kit, `group/btn`) é pílula, como `vp-cta`/`vp-ghost` do seller.
+   Os quadrados de ícone (largura fixa) continuam com canto de 12px. */
+html.vp-admin :is([role="dialog"], [role="alertdialog"], .admin-shell) button[class*="group/btn"][class*="group/btn"][class*="group/btn"][class*="group/btn"][class*="group/btn"]:not([class*="underline-offset"]):not([class*="p-0"]):not([class*="w-7"]):not([class*="w-8"]):not([class*="w-9"]):not([class*="w-10"]):not([class*="w-11"]) { border-radius: 999px !important; padding-left: 18px; padding-right: 18px; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) button[class*="group/btn"][class*="group/btn"][class*="group/btn"][class*="group/btn"][class*="group/btn"]:not([class*="underline-offset"]):not([class*="p-0"]):not([class*="w-7"]):not([class*="w-8"]):not([class*="w-9"]):not([class*="w-10"]):not([class*="w-11"]) { min-height: 42px; font-size: 14px; }
+/* Cabeçalho dos diálogos antigos (sem o ícone redondo): mesmo respiro e fio dos novos. */
+html.vp-admin [role="dialog"][class*="left-[50%]"] > .flex.flex-col.space-y-1\.5:first-child { padding-bottom: 14px; border-bottom: 1px solid hsl(var(--border)); }
+html.vp-admin [role="dialog"] button[class*="absolute"][class*="right-4"][class*="top-4"] { border-radius: 999px !important; width: 34px; height: 34px; }
