@@ -1,4 +1,6 @@
 import { MAX_ORDER_BUMPS, orderBumpError, withVersion } from "@/components/products/orderBumps";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import "./productEditor.css";
 import { useState, useRef, useEffect, useCallback, type ChangeEvent, type Dispatch, type SetStateAction, type RefObject } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -23,7 +25,6 @@ import { Notice, OptionCard, StepEmpty, StudioHeading, StudioPanel } from "@/com
 import { STATUS_META, formatCurrency, getEffectiveStatus } from "@/components/products/productPresentation";
 import { ConfirmDialog } from "@/components/seller-ui/confirm";
 import {
-  ArrowLeft,
   Save,
   Package,
   ImagePlus,
@@ -726,7 +727,10 @@ export default function ProductEditor() {
 
   if (loading) {
     return (
-      <div className="vp-seller-shell vp-stage grid h-[100dvh] place-items-center">
+      <Dialog open onOpenChange={(o) => { if (!o) navigate("/vendas/produtos"); }}>
+      <DialogContent className="pe-dialog pe-dialog-narrow" aria-describedby={undefined}>
+      <DialogTitle className="sr-only">Carregando produto</DialogTitle>
+      <div className="vp-seller-shell grid h-full place-items-center">
         <div role="status" className="flex flex-col items-center gap-4 text-center">
           <span className="grid h-16 w-16 place-items-center rounded-full bg-accent text-accent-foreground"><Loader2 className="h-6 w-6 animate-spin motion-reduce:animate-none" /></span>
           <div>
@@ -735,6 +739,8 @@ export default function ProductEditor() {
           </div>
         </div>
       </div>
+      </DialogContent>
+      </Dialog>
     );
   }
 
@@ -751,14 +757,16 @@ export default function ProductEditor() {
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="vp-seller-shell vp-stage h-[100dvh] overflow-hidden">
-      <div ref={contentRef} className="h-full overflow-y-auto overscroll-contain">
-        <header className="sticky top-0 z-30 border-b border-border bg-background">
-          <div className="mx-auto flex h-[72px] max-w-[1180px] items-center gap-3 px-4 sm:px-6">
-            <button type="button" onClick={() => navigate("/vendas/produtos")} aria-label="Voltar para produtos" className="vp-orb"><ArrowLeft className="h-[18px] w-[18px]" /></button>
+    {/* Popup por cima da lista de produtos. Clique fora não fecha (para não perder o que foi digitado); X e Esc fecham. */}
+    <Dialog open onOpenChange={(o) => { if (!o) navigate("/vendas/produtos"); }}>
+    <DialogContent className={cn("pe-dialog", tabsLocked && "pe-dialog-narrow")} aria-describedby={undefined}
+      onInteractOutside={(e) => e.preventDefault()} onOpenAutoFocus={(e) => e.preventDefault()}>
+    <div className="vp-seller-shell flex h-full min-h-0 flex-col">
+        <header className="pe-head">
+          <div className="flex h-[76px] items-center gap-3 pl-5 pr-[68px] sm:pl-7">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2.5">
-                <h1 className="truncate font-heading text-[19px] font-extrabold leading-tight tracking-[-0.03em] text-foreground">{name.trim() || "Novo produto"}</h1>
+                <DialogTitle className="truncate font-heading text-[19px] font-extrabold leading-tight tracking-[-0.03em] text-foreground">{name.trim() || "Novo produto"}</DialogTitle>
                 <StatusPill label={statusMeta.label} tone={statusMeta.tone} className="hidden shrink-0 sm:inline-flex" />
               </div>
               <p className="hidden truncate text-[13px] text-muted-foreground sm:block">
@@ -792,9 +800,9 @@ export default function ProductEditor() {
           </div>
         </header>
 
-        {/* Produto novo: só o formulário do essencial, no meio da tela. As etapas (checkout, ofertas, links) aparecem depois de criar. */}
-        <div className={cn("mx-auto grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-16 pt-5 sm:px-6 lg:pt-8", tabsLocked ? "max-w-[820px]" : "max-w-[1180px] lg:grid-cols-[248px_minmax(0,1fr)] lg:gap-10")}>
-          {!tabsLocked && <aside className="max-lg:sticky max-lg:top-[75px] max-lg:z-20 max-lg:-mx-4 max-lg:border-b max-lg:border-border max-lg:bg-background max-lg:px-4 max-lg:py-2 sm:max-lg:-mx-6 sm:max-lg:px-6 lg:sticky lg:top-[104px] lg:self-start">
+        {/* Produto novo: só o formulário do essencial. As etapas (checkout, ofertas, links) aparecem depois de criar, numa coluna à esquerda. */}
+        <div className={cn("pe-body", !tabsLocked && "pe-body-split")}>
+          {!tabsLocked && <aside className="pe-side">
             <div className="hidden px-1 lg:block">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="text-[14px] font-bold text-foreground">{completionPercent}% preenchido</p>
@@ -826,7 +834,7 @@ export default function ProductEditor() {
             </nav>
           </aside>}
 
-          <main className="min-w-0">
+          <main ref={contentRef as React.RefObject<HTMLElement>} className="pe-main">
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTab}
@@ -893,7 +901,6 @@ export default function ProductEditor() {
             </div>
           </main>
         </div>
-      </div>
 
       <ConfirmDialog
         open={deleteOpen} onOpenChange={setDeleteOpen} busy={deleting}
@@ -902,6 +909,8 @@ export default function ProductEditor() {
         onConfirm={confirmDelete}
       />
     </div>
+    </DialogContent>
+    </Dialog>
     </MotionConfig>
   );
 }
@@ -1489,7 +1498,7 @@ function TabCheckout({ isNew, name, price, imagePreview, productId, buttonColor,
           </StudioPanel>
         </div>
 
-        <div className="max-lg:order-first lg:sticky lg:top-[104px] lg:self-start">
+        <div className="max-lg:order-first lg:sticky lg:top-0 lg:self-start">
           <section className="vp-sheet p-5" aria-label="Pré-visualização do checkout">
             <div className="mb-4 flex items-center justify-between gap-2">
               <h3 className="text-[16px] font-bold tracking-[-0.01em] text-foreground">Pré-visualização</h3>

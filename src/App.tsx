@@ -167,7 +167,6 @@ const App = () => (
 
                 <Route path="/vendas/conteudo/:courseId/analytics" element={<RequireAuth><CourseAnalytics /></RequireAuth>} />
                 <Route path="/vendas/conteudo/:courseId/builder" element={<RequireAuth><CourseBuilder /></RequireAuth>} />
-                <Route path="/vendas/produtos/:productId/editar" element={<RequireAuth><ProductEditor /></RequireAuth>} />
                 <Route path="/vendas/produtos/:productId/checkout-builder" element={<RequireAuth><CheckoutBuilder /></RequireAuth>} />
 
                 <Route
@@ -189,6 +188,8 @@ const App = () => (
                   <Route path="/financeiro/config" element={<ConfigFinanceiro />} />
                   <Route path="/vendas" element={<Vendas />} />
                   <Route path="/vendas/produtos" element={<Produtos />} />
+                  {/* Criar e editar produto abrem como popup por cima da lista de produtos. */}
+                  <Route path="/vendas/produtos/:productId/editar" element={<><Produtos /><ProductEditor /></>} />
                   <Route path="/vendas/checkout" element={<Checkout />} />
 
                   <Route path="/vendas/conteudo" element={<Conteudo />} />
