@@ -101,8 +101,15 @@ Deno.serve(async (req) => {
       .eq("user_id", userId);
     const roles = (roleRows ?? []).map((r: { role: string }) => r.role);
     const isManager = roles.includes("manager") || roles.includes("employee");
+    // O papel real da conta (antes o registro e a resposta diziam "manager" também para funcionário).
+    const staffRole = roles.includes("manager") ? "manager" : "employee";
+    // A senha conferiu, então já existe uma sessão aberta. Se a conta não pode entrar aqui, ela é encerrada na hora.
+    const dropSession = async () => {
+      try { await adminClient.auth.admin.signOut(authData.session.access_token); } catch (_) { /* a sessão nunca foi entregue ao navegador */ }
+    };
 
     if (!isManager) {
+      await dropSession();
       await adminClient.from("admin_login_attempts").insert({ email: trimmedEmail, success: false, scope: "manager" });
       return new Response(
         JSON.stringify({ success: false, error: "Credenciais inválidas ou acesso não autorizado." }),
@@ -117,6 +124,7 @@ Deno.serve(async (req) => {
       .eq("user_id", userId)
       .maybeSingle();
     if (profileRow?.frozen) {
+      await dropSession();
       await adminClient.from("admin_login_attempts").insert({ email: trimmedEmail, success: false, scope: "manager" });
       return new Response(
         JSON.stringify({ success: false, error: "Conta congelada. Contate o administrador." }),
@@ -132,7 +140,7 @@ Deno.serve(async (req) => {
       action: "manager_login",
       entity_type: "auth",
       entity_id: userId,
-      details: { role: "manager", timestamp: new Date().toISOString() },
+      details: { role: staffRole, timestamp: new Date().toISOString() },
     });
 
     return new Response(
@@ -140,7 +148,7 @@ Deno.serve(async (req) => {
         success: true,
         access_token: authData.session.access_token,
         refresh_token: authData.session.refresh_token,
-        role: "manager",
+        role: staffRole,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );

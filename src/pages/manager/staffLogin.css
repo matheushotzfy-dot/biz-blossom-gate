@@ -1,0 +1,19 @@
+/* Entrada da equipe (/gerentes) e do admin, no desenho da plataforma: cartão branco de cantos largos, campos de
+   48px e botão em pílula. As regras antigas do admin (raio 8px, fundo cinza do campo) perdem aqui de propósito. */
+.admin-frame.eq-login { background: hsl(var(--background)); color: hsl(var(--foreground)); }
+.eq-login .eq-tag { margin-left: -4px; padding: 2px 8px; border-radius: 999px; background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); font-size: 11.5px; font-weight: 700; }
+.eq-login .eq-title { margin: 0; font-family: var(--font-heading, inherit); font-size: clamp(28px, 3.4vw, 34px); font-weight: 800; line-height: 1.08; letter-spacing: -.035em; color: hsl(var(--foreground)); }
+.eq-login .eq-card { padding: 26px 24px; border: 1px solid hsl(var(--border)); border-radius: 24px; background: hsl(var(--card)); }
+@media (min-width: 640px) { .eq-login .eq-card { padding: 32px; } }
+.eq-login input.eq-input.eq-input { width: 100%; height: 48px; padding: 0 14px; border: 1px solid hsl(var(--border)) !important; border-radius: 12px !important; background: hsl(var(--background)) !important; color: hsl(var(--foreground)); font-size: 15px; outline: none; transition: border-color .15s, box-shadow .15s; }
+.eq-login input.eq-input.eq-input.pr-12 { padding-right: 48px; }
+.eq-login input.eq-input.eq-input::placeholder { color: hsl(var(--muted-foreground) / .75); }
+.eq-login input.eq-input.eq-input:focus { border-color: hsl(var(--primary)) !important; box-shadow: 0 0 0 3px hsl(var(--primary) / .16) !important; }
+.eq-login input.eq-input.eq-input[aria-invalid="true"] { border-color: hsl(var(--destructive)) !important; }
+.eq-login button.eq-submit.eq-submit.eq-submit.eq-submit.eq-submit.eq-submit { width: 100%; height: 48px; margin-top: 14px; border-radius: 999px !important; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: 15px; font-weight: 700; box-shadow: none; }
+.eq-login button.eq-submit.eq-submit:hover:not(:disabled) { filter: brightness(1.05); }
+.eq-login .eq-roles { margin: 22px 0 0; border-top: 1px solid hsl(var(--border)); }
+.eq-login .eq-roles > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid hsl(var(--border)); font-size: 13.5px; line-height: 1.45; }
+.eq-login .eq-roles dt { font-weight: 700; color: hsl(var(--foreground)); }
+.eq-login .eq-roles dd { margin: 0; color: hsl(var(--muted-foreground)); }
+.eq-login input.eq-input.eq-input.eq-code { height: 56px; text-align: center; font-size: 22px; font-weight: 700; letter-spacing: .3em; font-variant-numeric: tabular-nums; }

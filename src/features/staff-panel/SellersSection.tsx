@@ -1,3 +1,4 @@
+import { usePlatformScope } from "./scope";
 import { useEffect, useState } from "react";
 import { Loader2, Search, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ export function SellersSection({ data, loading, fetching, search, page, onSearch
   onPage: (p: number) => void;
   onOpen: (id: string) => void;
 }) {
+  const platform = usePlatformScope();
   const [text, setText] = useState(search);
   useEffect(() => {
     const t = setTimeout(() => { if (text.trim() !== search) onSearch(text.trim()); }, 350);
@@ -35,8 +37,8 @@ export function SellersSection({ data, loading, fetching, search, page, onSearch
   const rows = data?.sellers ?? [];
   return (
     <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader title="Sellers" subtitle="Quem está na sua carteira, desde quando, e quanto vendeu no período. Abra um seller para ver a ficha e o que você pode fazer por ele." />
-      <PremiumPanel title={data ? `${int(data.metrics.sellers)} ${data.metrics.sellers === 1 ? "seller na carteira" : "sellers na carteira"}` : "Sellers da carteira"} icon={Users}>
+      <AdminPageHeader title="Sellers" subtitle={platform ? "Todos os sellers da plataforma e quanto venderam no período. Abra um seller para ver a ficha e o que você pode fazer por ele." : "Quem está na sua carteira, desde quando, e quanto vendeu no período. Abra um seller para ver a ficha e o que você pode fazer por ele."} />
+      <PremiumPanel title={data ? `${int(data.metrics.sellers)} ${data.metrics.sellers === 1 ? "seller" : "sellers"} ${platform ? "na plataforma" : "na carteira"}` : platform ? "Sellers da plataforma" : "Sellers da carteira"} icon={Users}>
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <div className="relative min-w-[240px] max-w-md flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -50,8 +52,8 @@ export function SellersSection({ data, loading, fetching, search, page, onSearch
         {loading && !data ? (
           <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando a carteira…</p>
         ) : rows.length === 0 ? (
-          <PremiumEmpty icon={Users} title={search ? "Ninguém com essa busca" : "Sua carteira está vazia"}
-            subtitle={search ? "Confira o nome ou o e-mail." : "O dono é quem liga sellers a você. Quando ligar, eles aparecem aqui."} />
+          <PremiumEmpty icon={Users} title={search ? "Ninguém com essa busca" : platform ? "Nenhum seller cadastrado" : "Sua carteira está vazia"}
+            subtitle={search ? "Confira o nome ou o e-mail." : platform ? "Quando alguém criar conta, aparece aqui." : "O dono é quem liga sellers a você. Quando ligar, eles aparecem aqui."} />
         ) : (
           <>
             <ul className="m-0 grid grid-cols-[minmax(0,1fr)] gap-2.5 p-0" style={{ listStyle: "none" }} aria-label="Sellers da carteira">
@@ -67,7 +69,7 @@ export function SellersSection({ data, loading, fetching, search, page, onSearch
                       <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-muted text-[13px] font-semibold text-foreground">{initials(s.name)}</span>
                       <span className="min-w-0">
                         <span className="block truncate text-[14px] font-semibold text-foreground">{s.name}</span>
-                        <span className="block truncate text-[12.5px] text-muted-foreground">{s.email ?? "Sem e-mail"}{s.since ? `, na carteira desde ${day(s.since)}` : ""}</span>
+                        <span className="block truncate text-[12.5px] text-muted-foreground">{s.email ?? "Sem e-mail"}{s.since ? (platform ? `, conta criada em ${day(s.since)}` : `, na carteira desde ${day(s.since)}`) : ""}</span>
                       </span>
                     </span>
                     <span className="justify-self-end lg:justify-self-start"><ToneTag tone={toneOf(s.status)}>{ACCOUNT_STATUS_LABEL[s.status] ?? s.status}</ToneTag></span>

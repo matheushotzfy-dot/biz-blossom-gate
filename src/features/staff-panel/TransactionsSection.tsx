@@ -1,3 +1,4 @@
+import { usePlatformScope } from "./scope";
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CreditCard, Loader2, Search, X } from "lucide-react";
@@ -17,6 +18,7 @@ const TONE = { ok: "success", wait: "warning", alert: "destructive", idle: "neut
 
 /** Vendas dos sellers da carteira, só depois do vínculo de cada um. O servidor exige a permissão "Ver as vendas". */
 export default function TransactionsSection({ range }: { range: { from: Date; to: Date } }) {
+  const platform = usePlatformScope();
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -36,8 +38,8 @@ export default function TransactionsSection({ range }: { range: { from: Date; to
 
   return (
     <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader title="Vendas" subtitle="Todas as tentativas de venda dos sellers da sua carteira no período, pagas ou não. Venda de antes do vínculo não aparece." />
-      <PremiumPanel title={q.data ? `${q.data.total.toLocaleString("pt-BR")} ${q.data.total === 1 ? "venda no período" : "vendas no período"}` : "Vendas da carteira"} icon={CreditCard}>
+      <AdminPageHeader title="Vendas" subtitle={platform ? "Todas as tentativas de venda da plataforma no período, pagas ou não." : "Todas as tentativas de venda dos sellers da sua carteira no período, pagas ou não. Venda de antes do vínculo não aparece."} />
+      <PremiumPanel title={q.data ? `${q.data.total.toLocaleString("pt-BR")} ${q.data.total === 1 ? "venda no período" : "vendas no período"}` : platform ? "Vendas da plataforma" : "Vendas da carteira"} icon={CreditCard}>
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <div className="relative min-w-[240px] max-w-md flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

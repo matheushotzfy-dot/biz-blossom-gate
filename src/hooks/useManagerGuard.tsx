@@ -51,13 +51,11 @@ export function RequireManager({ children }: { children: React.ReactNode }) {
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-4">
-          <div className="flex h-14 w-14 animate-pulse items-center justify-center rounded-lg border border-primary/30 bg-primary/10">
-            <Shield className="h-7 w-7 text-primary" />
+        <div role="status" className="flex flex-col items-center gap-4">
+          <div className="grid h-14 w-14 animate-pulse place-items-center rounded-full bg-accent text-accent-foreground">
+            <Shield className="h-6 w-6" />
           </div>
-          <p className="text-[11px] font-medium uppercase text-muted-foreground">
-            Verificando permissões...
-          </p>
+          <p className="text-[13.5px] font-medium text-muted-foreground">Conferindo o seu acesso…</p>
         </div>
       </div>
     );

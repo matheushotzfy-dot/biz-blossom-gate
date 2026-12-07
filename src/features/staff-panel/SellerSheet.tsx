@@ -1,3 +1,4 @@
+import { usePlatformScope } from "./scope";
 import { useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, IdCard, Loader2, Lock, MessageSquareText, Percent, RefreshCw, ShieldAlert, User, Wallet } from "lucide-react";
@@ -40,6 +41,7 @@ export function SellerSheet({ sellerId, portfolio, onClose, onChanged }: { selle
 }
 
 function Body({ id, portfolio, onChanged }: { id: string; portfolio: Portfolio; onChanged: () => void }) {
+  const platform = usePlatformScope();
   const f = portfolio.flags;
   const q = useQuery({
     queryKey: ["staff-seller", id],
@@ -75,7 +77,7 @@ function Body({ id, portfolio, onChanged }: { id: string; portfolio: Portfolio; 
         ) : q.isError || !d ? (
           <div role="alert" className="flex flex-col items-start gap-3 py-6">
             <p className="text-[14px] font-semibold text-foreground">Não foi possível abrir este seller.</p>
-            <p className="text-[13px] text-muted-foreground">{staffError(q.error)} Se ele saiu da sua carteira, atualize a lista.</p>
+            <p className="text-[13px] text-muted-foreground">{staffError(q.error)}{platform ? "" : " Se ele saiu da sua carteira, atualize a lista."}</p>
             <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold" style={{ border: "1px solid hsl(var(--border))" }} onClick={() => void q.refetch()}><RefreshCw className="h-3.5 w-3.5" />Tentar de novo</button>
           </div>
         ) : (
@@ -108,20 +110,21 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function Summary({ d, canSee }: { d: SellerDetail; canSee: boolean }) {
+  const platform = usePlatformScope();
   const s = d.seller;
   return (
     <div className="space-y-6">
       {s.status === "rejected" && s.rejectionReason && <p className="rounded-[12px] bg-destructive/10 px-3.5 py-2.5 text-[13px] text-destructive">Verificação reprovada: {s.rejectionReason}</p>}
       {s.balanceFrozen && <p className="flex items-center gap-2 rounded-[12px] bg-warning/10 px-3.5 py-2.5 text-[13px] font-medium text-warning"><Lock className="h-4 w-4" aria-hidden />O dono congelou o saldo deste seller.</p>}
       <section aria-labelledby="sum-since">
-        <h3 id="sum-since" className="mb-3 text-[14px] font-semibold text-foreground">Desde que entrou na sua carteira ({day(d.assignedAt)})</h3>
+        <h3 id="sum-since" className="mb-3 text-[14px] font-semibold text-foreground">{platform ? `Desde que criou a conta (${day(d.assignedAt)})` : `Desde que entrou na sua carteira (${day(d.assignedAt)})`}</h3>
         <dl className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-4 sm:grid-cols-[repeat(4,minmax(0,1fr))]">
           <Row label="Vendas pagas"><span className="text-[20px] font-semibold tabular-nums">{int(d.stats.sales)}</span></Row>
           <Row label="Volume pago"><span className="text-[20px] font-semibold tabular-nums">{money(d.stats.volume)}</span></Row>
           <Row label="Líquido do seller"><span className="text-[20px] font-semibold tabular-nums">{money(d.stats.net)}</span></Row>
           <Row label="Tentativas"><span className="text-[20px] font-semibold tabular-nums">{int(d.stats.attempts)}</span></Row>
         </dl>
-        <p className="mt-2 text-[12.5px] text-muted-foreground">{d.stats.lastSaleAt ? `Última venda paga em ${dayTime(d.stats.lastSaleAt)}.` : "Nenhuma venda paga desde o vínculo."}</p>
+        <p className="mt-2 text-[12.5px] text-muted-foreground">{d.stats.lastSaleAt ? `Última venda paga em ${dayTime(d.stats.lastSaleAt)}.` : platform ? "Nenhuma venda paga até agora." : "Nenhuma venda paga desde o vínculo."}</p>
       </section>
       <section aria-labelledby="sum-acc">
         <h3 id="sum-acc" className="mb-3 text-[14px] font-semibold text-foreground">Conta</h3>
@@ -223,6 +226,7 @@ function Fees({ d, portfolio, onChanged }: { d: SellerDetail; portfolio: Portfol
 }
 
 function Withdrawals({ d, canBlock, onChanged }: { d: SellerDetail; canBlock: boolean; onChanged: () => void }) {
+  const platform = usePlatformScope();
   const { ask, dialog } = useReason();
   const [busy, setBusy] = useState(false);
   const b = d.withdrawalBlock;
@@ -264,7 +268,7 @@ function Withdrawals({ d, canBlock, onChanged }: { d: SellerDetail; canBlock: bo
       )}
       {d.withdrawals && (
         <section aria-labelledby="wd-list">
-          <h3 id="wd-list" className="mb-2.5 text-[14px] font-semibold text-foreground">Últimos saques desde o vínculo</h3>
+          <h3 id="wd-list" className="mb-2.5 text-[14px] font-semibold text-foreground">{platform ? "Últimos saques" : "Últimos saques desde o vínculo"}</h3>
           {d.withdrawals.length === 0 ? <p className="text-[13px] text-muted-foreground">Nenhum saque.</p> : (
             <ul className="m-0 space-y-1.5 p-0" style={{ listStyle: "none" }}>
               {d.withdrawals.map((w) => {
@@ -286,8 +290,9 @@ function Withdrawals({ d, canBlock, onChanged }: { d: SellerDetail; canBlock: bo
 }
 
 function Disputes({ d }: { d: SellerDetail }) {
+  const platform = usePlatformScope();
   const list = d.disputes ?? [];
-  if (list.length === 0) return <p className="py-4 text-[14px] text-muted-foreground">Nenhuma disputa desde que o seller entrou na sua carteira.</p>;
+  if (list.length === 0) return <p className="py-4 text-[14px] text-muted-foreground">{platform ? "Nenhuma disputa até agora." : "Nenhuma disputa desde que o seller entrou na sua carteira."}</p>;
   return (
     <ul className="m-0 space-y-1.5 p-0" style={{ listStyle: "none" }}>
       {list.map((x) => {
@@ -307,6 +312,7 @@ function Disputes({ d }: { d: SellerDetail }) {
 }
 
 function Notes({ d, onChanged }: { d: SellerDetail; onChanged: () => void }) {
+  const platform = usePlatformScope();
   const { user } = useAuth();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -327,7 +333,7 @@ function Notes({ d, onChanged }: { d: SellerDetail; onChanged: () => void }) {
 
   return (
     <div className="space-y-5">
-      <p className="text-[13.5px] text-muted-foreground">Só a equipe e o dono leem. O seller nunca vê. Você vê as observações feitas depois que o seller entrou na sua carteira.</p>
+      <p className="text-[13.5px] text-muted-foreground">Só a equipe e o dono leem. O seller nunca vê.{platform ? "" : " Você vê as observações feitas depois que o seller entrou na sua carteira."}</p>
       <div>
         <label htmlFor="staff-note" className="sr-only">Nova observação</label>
         <textarea id="staff-note" value={text} onChange={(e) => { setText(e.target.value); setError(null); }} maxLength={2000} rows={3}

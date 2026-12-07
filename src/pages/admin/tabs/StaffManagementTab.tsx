@@ -23,7 +23,7 @@ import { actionLabel, entityLabel } from "@/features/admin-audit/auditModel";
 import { functionErrorMessage } from "@/lib/functionError";
 import { StaffPasswordDialog, generateStaffPassword } from "./StaffPasswordDialog";
 
-import { STAFF_PERMISSIONS, DEFAULT_STAFF_LIMITS, validStaffLimits, type StaffFeeLimits } from "@/features/staff/staffPolicy";
+import { STAFF_PERMISSIONS, DEFAULT_STAFF_LIMITS, staffPermissionGroup, staffPermissionLabel, validStaffLimits, type StaffFeeLimits } from "@/features/staff/staffPolicy";
 export { STAFF_PERMISSIONS };
 
 interface Props {
@@ -61,7 +61,7 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
   const [auditRows, setAuditRows] = useState<Tables<"staff_audit_log">[]>([]);
 
   const isManager = role === "manager";
-  const heading = isManager ? "Gerentes de Contas" : "Staff / Funcionários";
+  const heading = isManager ? "Gerentes" : "Funcionários";
 
   const load = async () => {
     setLoading(true);
@@ -196,11 +196,10 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
   return (
     <div className="space-y-6 animate-fade-in">
       <AdminPageHeader
-        eyebrow={isManager ? "Admin · Gerentes" : "Admin · Staff"}
         title={heading}
         subtitle={isManager
-          ? "Gerentes de contas com permissões delegadas e carteira de sellers."
-          : "Contas da equipe, as permissões de cada uma e o que cada conta fez."}
+          ? "Cada gerente cuida só dos sellers da própria carteira, com as permissões marcadas aqui, e ganha comissão sobre as vendas deles."
+          : "Funcionários trabalham todos os sellers da plataforma, cada um só com as permissões marcadas aqui. Não têm carteira nem comissão."}
         status={{ tone: rows.length ? "success" : "neutral", label: `${rows.length} conta${rows.length !== 1 ? "s" : ""}`, pulse: rows.length > 0 }}
         actions={
           <div className="flex gap-2">
@@ -217,7 +216,8 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
       <PremiumMetricGrid cols={isManager ? 4 : 3}>
         <PremiumMetric label="Ativas" value={String(activeCount)} sub="contas operacionais" icon={Activity} tone="success" />
         <PremiumMetric label="Congeladas" value={String(frozenCount)} sub="acesso suspenso" icon={Snowflake} tone="info" />
-        <PremiumMetric label="Comissão média" value={`${avgPct.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`} sub="sobre o valor líquido das vendas" icon={Percent} tone="primary" />
+        {isManager && <PremiumMetric label="Comissão média" value={`${avgPct.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`} sub="sobre o valor líquido das vendas" icon={Percent} tone="primary" />}
+        {!isManager && <PremiumMetric label="Permissões" value={String(STAFF_PERMISSIONS.length)} sub="ações que você liga conta a conta" icon={Shield} tone="primary" />}
         {isManager && (
           <PremiumMetric label="Sellers" value={String(totalAssigned)} sub="atribuídos no total" icon={UsersRound} tone="warning" />
         )}
@@ -245,7 +245,7 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
         <div className="flex items-center gap-2">
           <span className="text-[11.5px] font-semibold text-muted-foreground">Ordenar por</span>
           <SortBtn k="name" label="Nome" />
-          <SortBtn k="pct" label="%" />
+          {isManager && <SortBtn k="pct" label="Comissão" />}
           <SortBtn k="permissions" label="Permissões" />
           {isManager && <SortBtn k="assigned" label="Sellers" />}
         </div>
@@ -279,7 +279,7 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
               <tr className={premiumTable.headRow}>
                 <th className={premiumTable.th}>Conta</th>
                 <th className={premiumTable.th}>Status</th>
-                <th className={cn(premiumTable.th, "text-right")}>% Comissão</th>
+                {isManager && <th className={cn(premiumTable.th, "text-right")}>Comissão</th>}
                 {isManager && <th className={cn(premiumTable.th, "text-right")}>Sellers</th>}
                 <th className={premiumTable.th}>Permissões</th>
                 <th className={cn(premiumTable.th, "hidden text-right md:table-cell")}>Ações</th>
@@ -311,7 +311,7 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
                       </span>
                     )}
                   </td>
-                  <td className={cn(premiumTable.td, "text-right")}>
+                  {isManager && <td className={cn(premiumTable.td, "text-right")}>
                     <div className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 px-1.5 py-0.5 focus-within:border-primary">
                       <input
                         key={`${row.user_id}:${row.pct}`}
@@ -326,7 +326,7 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
                       />
                       <Percent className="h-3 w-3 text-muted-foreground" />
                     </div>
-                  </td>
+                  </td>}
                   {isManager && (
                     <td className={cn(premiumTable.td, "text-right")}>
                       <span className={cn(
@@ -368,6 +368,7 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
       />
 
       <PermissionsDialog
+        role={role}
         row={showPerm}
         onClose={() => setShowPerm(null)}
         onSaved={load}
@@ -441,7 +442,7 @@ function CreateStaffDialog({ open, onOpenChange, role, onCreated }: {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState(generateStaffPassword());
-  const [pct, setPct] = useState(role === "manager" ? 0.20 : 0.10);
+  const [pct, setPct] = useState(role === "manager" ? 0.20 : 0);
   const [showPw, setShowPw] = useState(false);
   const [perms, setPerms] = useState<Set<string>>(new Set());
   const [limits, setLimits] = useState<StaffFeeLimits>(DEFAULT_STAFF_LIMITS);
@@ -450,7 +451,7 @@ function CreateStaffDialog({ open, onOpenChange, role, onCreated }: {
   useEffect(() => {
     if (open) {
       setEmail(""); setName(""); setPassword(generateStaffPassword()); setSubmitting(false);
-      setPct(role === "manager" ? 0.20 : 0.10);
+      setPct(role === "manager" ? 0.20 : 0);
       setPerms(new Set()); setLimits(DEFAULT_STAFF_LIMITS);
     }
   }, [open, role]);
@@ -494,8 +495,8 @@ function CreateStaffDialog({ open, onOpenChange, role, onCreated }: {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0 border-border [&>button]:hidden">
         <DetailDialogHeader
-          title={`Nova conta de ${role === "manager" ? "Gerente" : "Staff"}`}
-          subtitle="Defina credenciais, comissão e permissões iniciais"
+          title={role === "manager" ? "Novo gerente" : "Novo funcionário"}
+          subtitle={role === "manager" ? "Acesso, comissão e o que ele pode fazer na carteira" : "Acesso e o que ele pode fazer na plataforma"}
           icon={Icon} onClose={() => onOpenChange(false)}
           tone={role === "manager" ? "success" : "primary"}
         />
@@ -516,7 +517,7 @@ function CreateStaffDialog({ open, onOpenChange, role, onCreated }: {
           </section>
 
           <section className="space-y-3 border-t border-border pt-4">
-            <h3 className="text-sm font-semibold">Acesso e comissão</h3>
+            <h3 className="text-sm font-semibold">{role === "manager" ? "Acesso e comissão" : "Acesso"}</h3>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label htmlFor="staff-new-password">Senha inicial</Label>
@@ -535,13 +536,13 @@ function CreateStaffDialog({ open, onOpenChange, role, onCreated }: {
                 </div>
                 <p className="text-xs text-muted-foreground">Mínimo de 8 caracteres. Envie à pessoa por um canal seguro.</p>
               </div>
-              <div className="space-y-1">
+              {role === "manager" && <div className="space-y-1">
                 <Label htmlFor="staff-new-pct">Comissão (% do líquido das vendas)</Label>
                 <Input id="staff-new-pct" type="number" step="0.01" min="0" max="50" value={pct}
                   onChange={(e) => setPct(parseFloat(e.target.value) || 0)}
                   className="h-10 text-sm tabular-nums" />
-                <p className="text-xs text-muted-foreground">De 0 a 50%. Só gera comissão para gerente, sobre as vendas dos sellers da carteira.</p>
-              </div>
+                <p className="text-xs text-muted-foreground">De 0 a 50%, sobre as vendas pagas dos sellers da carteira dele.</p>
+              </div>}
             </div>
           </section>
 
@@ -553,7 +554,7 @@ function CreateStaffDialog({ open, onOpenChange, role, onCreated }: {
               </p>
               <span className="text-xs tabular-nums text-muted-foreground">{perms.size} de {STAFF_PERMISSIONS.length} ligadas</span>
             </div>
-            <PermissionsGrid grouped={grouped} perms={perms} onToggle={toggle} />
+            <PermissionsGrid grouped={grouped} perms={perms} onToggle={toggle} role={role} />
           </div>
         </div>
 
@@ -569,7 +570,8 @@ function CreateStaffDialog({ open, onOpenChange, role, onCreated }: {
 }
 
 // ---------------- Permissions dialog ----------------
-function PermissionsDialog({ row, onClose, onSaved }: {
+function PermissionsDialog({ row, onClose, onSaved, role }: {
+  role: "employee" | "manager";
   row: StaffRow | null; onClose: () => void; onSaved: () => void;
 }) {
   const [perms, setPerms] = useState<Set<string>>(new Set());
@@ -611,7 +613,7 @@ function PermissionsDialog({ row, onClose, onSaved }: {
           </div>
           <div className="max-h-[60vh] overflow-y-auto space-y-4">
             <StaffLimitsFields limits={limits} onChange={setLimits} />
-            <PermissionsGrid grouped={grouped} perms={perms} onToggle={(k) => {
+            <PermissionsGrid role={role} grouped={grouped} perms={perms} onToggle={(k) => {
               const n = new Set(perms);
               if (n.has(k)) n.delete(k); else n.add(k);
               setPerms(n);
@@ -629,7 +631,8 @@ function PermissionsDialog({ row, onClose, onSaved }: {
   );
 }
 
-function PermissionsGrid({ grouped, perms, onToggle }: {
+function PermissionsGrid({ grouped, perms, onToggle, role }: {
+  role: "employee" | "manager";
   grouped: Record<string, typeof STAFF_PERMISSIONS>;
   perms: Set<string>;
   onToggle: (k: string) => void;
@@ -638,7 +641,7 @@ function PermissionsGrid({ grouped, perms, onToggle }: {
     <div className="space-y-3">
       {Object.entries(grouped).map(([group, items]) => (
         <div key={group} className="rounded-lg border border-border bg-card p-3">
-          <p className="mb-2 text-[10px] font-black uppercase tracking-wider text-muted-foreground">{group}</p>
+          <p className="mb-2 text-[12.5px] font-semibold text-muted-foreground">{staffPermissionGroup(group, role)}</p>
           <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             {items.map((p) => {
               const active = perms.has(p.key);
@@ -646,8 +649,8 @@ function PermissionsGrid({ grouped, perms, onToggle }: {
                 <label key={p.key}
                   className={cn("flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-2 text-xs font-bold transition-all duration-150",
                     active ? "border-primary/40 bg-primary/5 text-foreground" : "border-border bg-muted/20 text-muted-foreground hover:border-primary/30 hover:text-foreground")}>
-                  <Switch checked={active} aria-label={p.label} onCheckedChange={() => onToggle(p.key)} />
-                  <span className="flex-1">{p.label}</span>
+                  <Switch checked={active} aria-label={staffPermissionLabel(p, role)} onCheckedChange={() => onToggle(p.key)} />
+                  <span className="flex-1">{staffPermissionLabel(p, role)}</span>
                 </label>
               );
             })}
@@ -712,5 +715,5 @@ function StaffLimitsFields({ limits, onChange }: { limits: StaffFeeLimits; onCha
     { key: "min_transaction_fixed", label: "Valor fixo (R$)", max: 1000000 },
     { key: "min_withdrawal_fee", label: "Saque (R$)", max: 1000000 },
   ];
-  return <section className="space-y-3 border-t border-border pt-4"><div><h3 className="text-sm font-semibold">Pisos de taxas por seller</h3><p className="mt-0.5 text-[12.5px] text-muted-foreground">O menor valor que esta conta pode cobrar ao mudar as taxas de um seller da carteira.</p></div><div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">{fields.map(f => <div key={f.key} className="space-y-1"><Label htmlFor={f.key}>{f.label}</Label><Input id={f.key} type="number" min={0} max={f.max} step="0.01" value={Number.isNaN(limits[f.key]) ? "" : limits[f.key]} onChange={e => onChange({ ...limits, [f.key]: e.target.value === "" ? NaN : Number(e.target.value) })} /></div>)}</div></section>;
+  return <section className="space-y-3 border-t border-border pt-4"><div><h3 className="text-sm font-semibold">Pisos de taxas por seller</h3><p className="mt-0.5 text-[12.5px] text-muted-foreground">O menor valor que esta conta pode cobrar ao mudar as taxas de um seller.</p></div><div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">{fields.map(f => <div key={f.key} className="space-y-1"><Label htmlFor={f.key}>{f.label}</Label><Input id={f.key} type="number" min={0} max={f.max} step="0.01" value={Number.isNaN(limits[f.key]) ? "" : limits[f.key]} onChange={e => onChange({ ...limits, [f.key]: e.target.value === "" ? NaN : Number(e.target.value) })} /></div>)}</div></section>;
 }

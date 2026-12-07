@@ -50,7 +50,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "team", label: "Equipe",
     items: [
-      { id: "employees", label: "Staff", icon: UserCog, employeeAccess: false },
+      { id: "employees", label: "Funcionários", icon: UserCog, employeeAccess: false },
       { id: "managers", label: "Gerentes", icon: Shield, employeeAccess: false },
       { id: "staff-commissions", label: "Comissões", icon: Coins, employeeAccess: false },
       { id: "staff-requests", label: "Pedidos da Equipe", icon: UserCog, employeeAccess: false },

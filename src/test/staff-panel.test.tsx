@@ -166,9 +166,18 @@ describe("painel da equipe", () => {
     handlers.get_staff_portfolio_dashboard = () => ({ data: portfolio({ role: "employee", permissions: [] }), error: null });
     show("/gerentes/dashboard?s=comissao");
     expect(await screen.findByText(/aparecem aqui quando o dono liberar/)).toBeInTheDocument();
-    expect(screen.getByText("Sua carteira")).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Seções do painel" });
     expect(within(nav).queryByRole("button", { name: /Vendas|Suporte|Comissão|Pedidos/ })).toBeNull();
+  });
+
+  it("funcionário trabalha a plataforma inteira: nada na tela fala em carteira", async () => {
+    handlers.get_staff_portfolio_dashboard = () => ({ data: portfolio({ role: "employee", permissions: ["view_transactions", "view_support"] }), error: null });
+    show();
+    expect(await screen.findByRole("heading", { name: "Visão geral", level: 1 })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Seções do painel" });
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent?.replace(/\d+$/, ""))).toEqual(["Visão geral", "Sellers", "Vendas", "Suporte"]);
+    expect(screen.getByText(/Todos os sellers da plataforma/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/carteira/i);
   });
 
   it("falha ao carregar diz o que houve e deixa tentar de novo", async () => {

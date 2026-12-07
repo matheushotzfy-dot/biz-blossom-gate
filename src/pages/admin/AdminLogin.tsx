@@ -1,3 +1,4 @@
+import "@/pages/manager/staffLogin.css";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
@@ -161,7 +162,7 @@ export default function AdminLogin() {
   const dark = theme === "dark";
 
   return (
-    <div className="admin-frame flex min-h-[100dvh] flex-col">
+    <div className="admin-frame eq-login vp-seller-shell flex min-h-[100dvh] flex-col">
       <Helmet>
         <title>Administração, Vemprapay</title>
         <meta name="robots" content="noindex,nofollow" />
@@ -169,16 +170,16 @@ export default function AdminLogin() {
 
       <header className="flex items-center justify-between px-5 py-4 sm:px-8 sm:py-5">
         <div className="flex items-center gap-3">
-          <VenxpayLogo size={30} withWordmark className="text-[17px]" />
-          <span aria-hidden className="h-5 w-px af-border border-l" />
-          <span className="text-[13.5px] font-semibold af-muted">Administração</span>
+          <VenxpayLogo size={34} />
+          <span className="font-heading text-[20px] font-extrabold tracking-[-0.04em] text-foreground">vempra<span className="text-primary">pay</span></span>
+          <span className="eq-tag">admin</span>
         </div>
         <button
           type="button"
           onClick={toggleTheme}
           aria-label={dark ? "Usar tema claro" : "Usar tema escuro"}
           title={dark ? "Tema claro" : "Tema escuro"}
-          className="inline-flex h-9 w-9 items-center justify-center border af-border af-surface af-text-2 transition-opacity hover:opacity-80"
+          className="vp-orb !h-[42px] !w-[42px]"
         >
           {dark ? <Sun className="h-4 w-4" aria-hidden /> : <Moon className="h-4 w-4" aria-hidden />}
         </button>
@@ -187,7 +188,7 @@ export default function AdminLogin() {
       <main className="flex flex-1 items-start justify-center px-5 pb-16 pt-[clamp(24px,12vh,128px)]">
         <div className="w-full max-w-[420px]">
           <div className="mb-6">
-            <h1 className="text-[28px] font-extrabold leading-[1.15] af-text">
+            <h1 className="eq-title">
               {step === "credentials" ? "Entrar no painel" : "Digite o código"}
             </h1>
             <p className="mt-2 text-[14px] leading-relaxed af-muted">
@@ -197,7 +198,7 @@ export default function AdminLogin() {
             </p>
           </div>
 
-          <div className="rounded-[12px] border af-border af-surface p-6 sm:p-7">
+          <div className="eq-card">
             {step === "credentials" ? (
               <form onSubmit={handleSubmit} noValidate className="space-y-4" aria-busy={loading}>
                 {problem && <ProblemAlert problem={problem} />}
@@ -219,7 +220,7 @@ export default function AdminLogin() {
                     placeholder="voce@empresa.com"
                     aria-invalid={!!fieldErrors.email}
                     aria-describedby={fieldErrors.email ? "admin-email-error" : undefined}
-                    className="af-input h-11 w-full rounded-md px-3 text-[14px] focus:outline-none"
+                    className="eq-input"
                   />
                   <FieldMessage id="admin-email-error">{fieldErrors.email}</FieldMessage>
                 </div>
@@ -242,7 +243,7 @@ export default function AdminLogin() {
                       placeholder="Sua senha"
                       aria-invalid={!!fieldErrors.password}
                       aria-describedby={[fieldErrors.password ? "admin-password-error" : "", capsLock ? "admin-caps" : ""].filter(Boolean).join(" ") || undefined}
-                      className="af-input h-11 w-full rounded-md px-3 pr-11 text-[14px] focus:outline-none"
+                      className="eq-input pr-12"
                     />
                     <button
                       type="button"
@@ -265,7 +266,7 @@ export default function AdminLogin() {
                 <Button
                   type="submit"
                   disabled={loading}
-                  className="af-accent-bg mt-1 h-11 w-full rounded-md text-[14px] font-semibold shadow-none"
+                  className="eq-submit"
                 >
                   {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : <Lock className="mr-2 h-4 w-4" aria-hidden />}
                   {loading ? "Entrando…" : "Entrar"}
@@ -289,14 +290,14 @@ export default function AdminLogin() {
                     autoFocus
                     autoComplete="one-time-code"
                     placeholder="000000"
-                    className="af-input h-14 w-full rounded-md px-3 text-center font-mono text-[22px] focus:outline-none"
+                    className="eq-input eq-code"
                   />
                 </div>
 
                 <Button
                   type="submit"
                   disabled={loading || code.length !== 6}
-                  className="af-accent-bg h-11 w-full rounded-md text-[14px] font-semibold shadow-none"
+                  className="eq-submit"
                 >
                   {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
                   {loading ? "Conferindo…" : "Confirmar"}

@@ -16,6 +16,21 @@ export const STAFF_PERMISSIONS = [
   { key: 'view_support', label: 'Ver chamados de suporte', group: 'Suporte' },
   { key: 'respond_support', label: 'Responder chamados', group: 'Suporte' },
 ];
+/**
+ * Texto de cada permissão conforme o papel. Gerente só alcança a carteira dele; funcionário alcança todos os
+ * sellers da plataforma (o servidor decide em `app_private.staff_reach`), então "da carteira" seria mentira para ele.
+ */
+export function staffPermissionLabel(p: { key: string; label: string }, role: 'manager' | 'employee'): string {
+  if (role === 'manager') return p.label;
+  const platform: Record<string, string> = {
+    view_sellers: 'Ver telefone, documento e último acesso de qualquer seller',
+    view_transactions: 'Ver as vendas de todos os sellers',
+    view_withdrawals: 'Ver os saques de qualquer seller',
+    view_disputes: 'Ver disputas e MED de qualquer seller',
+  };
+  return platform[p.key] ?? p.label;
+}
+export const staffPermissionGroup = (group: string, role: 'manager' | 'employee') => (role === 'employee' && group === 'Carteira' ? 'Plataforma' : group);
 export interface StaffFeeLimits { min_transaction_percentage: number; min_transaction_fixed: number; min_withdrawal_fee: number }
 export const DEFAULT_STAFF_LIMITS: StaffFeeLimits = { min_transaction_percentage: 2, min_transaction_fixed: 1, min_withdrawal_fee: 3 };
 export function validStaffLimits(limits: StaffFeeLimits, commission: number): boolean {
