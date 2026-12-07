@@ -47,3 +47,50 @@ CREATE OR REPLACE VIEW public.disputes_seller WITH (security_invoker = true) AS
         response_deadline, seller_response, seller_responded_at, won_by_seller, fee_amount
    FROM public.disputes
   WHERE seller_user_id = auth.uid() OR app_private.has_role(auth.uid(), 'admin'::public.app_role);
+
+-- 6) "Desconto concedido" do cupom só somava quando a venda virava exatamente 'completed' (mesmo defeito da
+--    comissão). Agora soma quando a venda fica paga e devolve no reembolso/chargeback; venda em disputa ou com
+--    reembolso parcial continua contando até a decisão.
+CREATE OR REPLACE FUNCTION public.reserve_coupon_on_tx()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE
+  _updated int;
+  _released constant text[] := ARRAY['refunded','chargeback','chargedback','charged_back','failed','cancelled','canceled','expired','rejected','refused','error'];
+  _counted constant text[] := ARRAY['approved','paid','completed','disputed','partially_refunded'];
+BEGIN
+  IF TG_OP = 'INSERT' AND NEW.coupon_id IS NOT NULL THEN
+    UPDATE public.coupons
+       SET current_uses = current_uses + 1,
+           total_discount_amount = CASE WHEN NEW.status = ANY(_counted) THEN total_discount_amount + COALESCE(NEW.discount_amount, 0) ELSE total_discount_amount END
+     WHERE id = NEW.coupon_id
+       AND is_active = true
+       AND (expires_at IS NULL OR expires_at > now())
+       AND (max_uses IS NULL OR current_uses < max_uses);
+    GET DIAGNOSTICS _updated = ROW_COUNT;
+    IF _updated = 0 THEN
+      RAISE EXCEPTION 'Cupom esgotado, expirado ou inválido' USING ERRCODE = '22023';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE' AND NEW.coupon_id IS NOT NULL AND NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NEW.status = ANY(_released) AND NOT (COALESCE(OLD.status, '') = ANY(_released)) THEN
+      UPDATE public.coupons
+         SET current_uses = GREATEST(current_uses - 1, 0),
+             total_discount_amount = CASE WHEN OLD.status = ANY(_counted) THEN GREATEST(total_discount_amount - COALESCE(NEW.discount_amount, 0), 0) ELSE total_discount_amount END
+       WHERE id = NEW.coupon_id;
+    ELSIF OLD.status = ANY(_released) AND NOT (COALESCE(NEW.status, '') = ANY(_released)) THEN
+      UPDATE public.coupons
+         SET current_uses = current_uses + 1,
+             total_discount_amount = CASE WHEN NEW.status = ANY(_counted) THEN total_discount_amount + COALESCE(NEW.discount_amount, 0) ELSE total_discount_amount END
+       WHERE id = NEW.coupon_id;
+    ELSIF NEW.status = ANY(_counted) AND NOT (COALESCE(OLD.status, '') = ANY(_counted)) THEN
+      UPDATE public.coupons
+         SET total_discount_amount = total_discount_amount + COALESCE(NEW.discount_amount, 0)
+       WHERE id = NEW.coupon_id;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
