@@ -119,7 +119,9 @@ function topKeys(literal: string): string[] | null {
   return keys;
 }
 
-const CALL = /\.rpc\(\s*["'`]([a-z_0-9]+)["'`]\s*(?:as never\s*)?(?:,\s*(\{[\s\S]*?\})\s*(?:as never)?\s*)?\)/g;
+// Cobre `supabase.rpc("nome", {...})` e o atalho `callRpc("nome", {...})` das telas do admin (corridas, avisos,
+// premiações, erros, suporte e configurações), que ficava fora desta conferência.
+const CALL = /(?:\.rpc|\bcallRpc)\(\s*["'`]([a-z_0-9]+)["'`]\s*(?:as never\s*)?(?:,\s*(\{[\s\S]*?\})\s*(?:as never)?\s*)?\)/g;
 
 describe("contrato código ↔ banco (supabase.rpc)", () => {
   const fromMigrations = functionsFromMigrations();
@@ -140,7 +142,7 @@ describe("contrato código ↔ banco (supabase.rpc)", () => {
 
   it("lê as funções e as chamadas (sanidade do próprio teste)", () => {
     expect(fromMigrations.size).toBeGreaterThan(300);
-    expect(calls.length).toBeGreaterThan(120);
+    expect(calls.length).toBeGreaterThan(190);
   });
 
   it("toda função chamada existe no banco", () => {

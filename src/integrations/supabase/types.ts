@@ -5376,7 +5376,12 @@ export type Database = {
           buyer_phone_masked: string | null
           created_at: string | null
           id: string | null
+          fee_amount: number | null
           reason: string | null
+          response_deadline: string | null
+          seller_responded_at: string | null
+          seller_response: string | null
+          won_by_seller: boolean | null
           resolved_at: string | null
           seller_user_id: string | null
           status: string | null

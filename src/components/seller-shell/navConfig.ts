@@ -2,7 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Home, Receipt, Wallet, Package, Megaphone, Blocks, Link2, TicketPercent, Users, Repeat,
   ArrowDownToLine, Landmark, Percent, KeyRound, Webhook, Puzzle, BookOpenText, LayoutTemplate, PlayCircle,
-  Trophy, UserRound, LifeBuoy,
+  Trophy, UserRound, LifeBuoy, Scale,
 } from "lucide-react";
 
 export interface SellerNavLink {
@@ -35,10 +35,11 @@ export const SELLER_OFF_ROUTES: Record<string, string> = {
 export const SELLER_NAV: SellerNavSection[] = [
   { id: "home", label: "Início", url: "/dashboard", icon: Home, match: ["/dashboard"] },
   {
-    id: "sales", label: "Vendas", url: "/vendas", icon: Receipt, match: ["/vendas$", "/vendas/link-pagamento"],
+    id: "sales", label: "Vendas", url: "/vendas", icon: Receipt, match: ["/vendas$", "/vendas/link-pagamento", "/vendas/disputas"],
     links: [
       { title: "Todas as vendas", desc: "Extrato de pedidos e status", url: "/vendas", icon: Receipt },
       { title: "Link de pagamento", desc: "Cobre por Pix ou cartão", url: "/vendas/link-pagamento", icon: Link2 },
+      { title: "Disputas", desc: "Contestações e a sua defesa", url: "/vendas/disputas", icon: Scale },
     ],
   },
   {

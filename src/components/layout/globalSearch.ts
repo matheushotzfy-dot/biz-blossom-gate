@@ -38,6 +38,7 @@ export function sanitizeTerm(value: string): string {
 const KEYWORDS: Record<string, string[]> = {
   "/vendas": ["pedidos", "extrato", "transacoes", "pagamentos", "compras"],
   "/vendas/link-pagamento": ["cobrar", "cobranca", "link"],
+  "/vendas/disputas": ["med", "chargeback", "contestacao", "defesa", "disputa"],
   "/financeiro/saques": ["saque", "sacar", "saldo", "retirar", "transferir", "dinheiro"],
   "/financeiro/taxas": ["tarifa", "tarifas", "custos", "percentual", "plano"],
   "/financeiro/config": ["pix", "chave pix", "banco", "conta bancaria", "agencia"],

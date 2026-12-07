@@ -43,6 +43,7 @@ const Afiliados = lazy(() => import("./pages/vendas/Afiliados"));
 const Coproducoes = lazy(() => import("./pages/vendas/Coproducoes"));
 const Cupons = lazy(() => import("./pages/vendas/Cupons"));
 const LinkPagamento = lazy(() => import("./pages/vendas/LinkPagamento"));
+const Disputas = lazy(() => import("./pages/vendas/Disputas"));
 const ControleGastos = lazy(() => import("./pages/financeiro/ControleGastos"));
 const Taxas = lazy(() => import("./pages/financeiro/Taxas"));
 const Suporte = lazy(() => import("./pages/Suporte"));
@@ -216,6 +217,7 @@ const App = () => (
                   <Route path="/vendas/checkout-whatsapp" element={<Navigate to="/vendas/checkout" replace />} />
                   <Route path="/vendas/funil" element={<Navigate to="/vendas" replace />} />
                   <Route path="/vendas/link-pagamento" element={<LinkPagamento />} />
+                  <Route path="/vendas/disputas" element={<Disputas />} />
                   <Route path="/vendas/prova-social" element={<Navigate to="/vendas/checkout" replace />} />
                   <Route path="/vendas/recuperacao-whatsapp" element={<Navigate to="/integracoes?tab=apps" replace />} />
                   <Route path="/vendas/churn" element={<Navigate to="/vendas" replace />} />
