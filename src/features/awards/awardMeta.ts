@@ -110,6 +110,47 @@ export function goalPercent(value: number, revenue: number): number {
   return f >= 1 ? 100 : Math.min(Math.floor(f * 100), 99);
 }
 
+/* Ritmo: quando a pessoa chega na peça se continuar vendendo como nos últimos 30 dias. É estimativa, e a tela diz isso. */
+
+export const PACE_WINDOW_DAYS = 30;
+/** Acima de dois anos a data não diz nada de útil: a tela não mostra estimativa. */
+export const PACE_HORIZON_DAYS = 730;
+
+export interface Pace {
+  /** Média líquida por dia na janela. */
+  perDay: number;
+  /** Dias até a meta nesse ritmo (arredondado para cima). */
+  days: number;
+  date: Date;
+}
+
+/** `recent` é o líquido aprovado na janela; nulo quando não foi possível ler. Sem venda na janela não há estimativa. */
+export function paceEstimate(missing: number, recent: number | null | undefined, now: Date = new Date(), windowDays = PACE_WINDOW_DAYS): Pace | null {
+  if (recent == null || !(recent > 0) || !(missing > 0) || !(windowDays > 0)) return null;
+  const perDay = recent / windowDays;
+  const days = Math.ceil(missing / perDay);
+  if (!Number.isFinite(days) || days > PACE_HORIZON_DAYS) return null;
+  return { perDay, days, date: new Date(now.getTime() + days * 86_400_000) };
+}
+
+/** "amanhã", "em cerca de 12 dias, por volta de 21 de dezembro" ou, mais longe, só o mês ("por volta de junho de 2027"). */
+export function paceWhen(pace: Pick<Pace, "days" | "date">, now: Date = new Date()): string {
+  const tz = "America/Sao_Paulo";
+  if (pace.days <= 1) return "amanhã";
+  const sameYear = new Intl.DateTimeFormat("pt-BR", { year: "numeric", timeZone: tz }).format(pace.date) === new Intl.DateTimeFormat("pt-BR", { year: "numeric", timeZone: tz }).format(now);
+  if (pace.days <= 60) {
+    const day = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }), timeZone: tz }).format(pace.date);
+    return `em cerca de ${pace.days} dias, por volta de ${day}`;
+  }
+  return `por volta de ${new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: tz }).format(pace.date)}`;
+}
+
+/** Quanto vender por dia para fechar o que falta em `days` dias (centavos arredondados para cima: nunca promete menos do que precisa). */
+export function dailyTarget(missing: number, days: number): number {
+  if (!(missing > 0) || !(days > 0)) return 0;
+  return Math.ceil((missing / days) * 100) / 100;
+}
+
 /**
  * Peças liberadas desde a última visita. `seen` é o que ficou guardado (ids separados por vírgula);
  * sem nada guardado é a primeira visita: devolve null para só registrar o estado atual, sem comemorar o passado.

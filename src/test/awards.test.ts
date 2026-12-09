@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CLAIM_STEPS, claimHeadline, claimStepIndex, nextAward, goalFraction, goalPercent, newlyUnlocked, pieceState, railFraction, spokenBRL, sumPaged, toCents,
+  CLAIM_STEPS, PACE_HORIZON_DAYS, claimHeadline, claimStepIndex, dailyTarget, nextAward, goalFraction, goalPercent, newlyUnlocked, paceEstimate, paceWhen, pieceState, railFraction, spokenBRL, sumPaged, toCents,
   type RewardClaim,
 } from "@/features/awards/awardMeta";
 import { AWARDS } from "@/features/awards/awards-data";
@@ -216,5 +216,40 @@ describe("formulário de resgate", () => {
     expect(claimErrorMessage({ code: "42501", message: "new row violates row-level security policy" })).toMatch(/suporte/);
     expect(claimErrorMessage({ message: "Failed to fetch" })).toMatch(/Não foi possível/);
     expect(claimErrorMessage(null)).toMatch(/Não foi possível/);
+  });
+});
+
+describe("ritmo até a peça", () => {
+  const now = new Date("2026-12-09T15:00:00Z");
+
+  it("estima os dias pela média dos últimos 30 e arredonda para cima", () => {
+    const p = paceEstimate(42_226, 31_200, now)!;
+    expect(p.perDay).toBeCloseTo(1040, 6);
+    expect(p.days).toBe(41);
+    expect(p.date.toISOString().slice(0, 10)).toBe("2027-01-19");
+  });
+
+  it("não inventa data sem venda recente, sem leitura, com a meta batida ou longe demais", () => {
+    expect(paceEstimate(42_226, 0, now)).toBeNull();
+    expect(paceEstimate(42_226, null, now)).toBeNull();
+    expect(paceEstimate(42_226, undefined, now)).toBeNull();
+    expect(paceEstimate(0, 31_200, now)).toBeNull();
+    // R$ 100 por dia para R$ 1 milhão: passa de dois anos.
+    expect(paceEstimate(1_000_000, 3_000, now)).toBeNull();
+    expect(paceEstimate(PACE_HORIZON_DAYS * 100, 3_000, now)?.days).toBe(PACE_HORIZON_DAYS);
+  });
+
+  it("diz a data com dia só quando está perto; longe, só o mês", () => {
+    expect(paceWhen({ days: 1, date: new Date("2026-12-10T15:00:00Z") }, now)).toBe("amanhã");
+    expect(paceWhen({ days: 12, date: new Date("2026-12-21T15:00:00Z") }, now)).toBe("em cerca de 12 dias, por volta de 21 de dezembro");
+    expect(paceWhen({ days: 41, date: new Date("2027-01-19T15:00:00Z") }, now)).toBe("em cerca de 41 dias, por volta de 19 de janeiro de 2027");
+    expect(paceWhen({ days: 185, date: new Date("2027-06-12T15:00:00Z") }, now)).toBe("por volta de junho de 2027");
+  });
+
+  it("a meta por dia nunca promete menos do que precisa", () => {
+    expect(dailyTarget(42_226, 30)).toBe(1407.54);
+    expect(dailyTarget(100, 3)).toBe(33.34);
+    expect(dailyTarget(0, 30)).toBe(0);
+    expect(dailyTarget(100, 0)).toBe(0);
   });
 });

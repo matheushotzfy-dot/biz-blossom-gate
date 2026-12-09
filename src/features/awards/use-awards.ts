@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { uniqueChannelName } from "@/lib/realtime";
 import { useAuth } from "@/hooks/useAuth";
 import { AWARDS, EMERALD_GLOW, glowFor, type AwardItem } from "./awards-data";
-import { CLAIM_SELECT, nextAward, pieceState, sumPaged, type RewardClaim, type RevenuePage } from "./awardMeta";
+import { CLAIM_SELECT, PACE_WINDOW_DAYS, nextAward, pieceState, sumPaged, type RewardClaim, type RevenuePage } from "./awardMeta";
 
 export type { RewardClaim } from "./awardMeta";
 
@@ -68,11 +68,36 @@ async function loadRevenue(userId: string) {
   );
 }
 
+/**
+ * Líquido aprovado nos últimos 30 dias (mesma regra do total: `completed`, sem venda de teste). Serve só para a estimativa
+ * de ritmo; se a leitura falhar ou passar do teto de páginas devolve nulo e a tela simplesmente não estima.
+ */
+async function loadRecent(userId: string): Promise<number | null> {
+  try {
+    const since = new Date(Date.now() - PACE_WINDOW_DAYS * 86_400_000).toISOString();
+    const { total, capped } = await sumPaged((from, to) =>
+      supabase
+        .from("transactions")
+        .select("net_amount")
+        .eq("user_id", userId)
+        .eq("status", "completed")
+        .eq("is_simulated", false)
+        .gte("created_at", since)
+        .order("id")
+        .range(from, to) as unknown as PromiseLike<RevenuePage>,
+    undefined, 20);
+    return capped ? null : total;
+  } catch {
+    return null;
+  }
+}
+
 export function useAwards() {
   const { user } = useAuth();
   const userId = user?.id;
   const [revenue, setRevenue] = useState(0);
   const [revenueCapped, setRevenueCapped] = useState(false);
+  const [recent, setRecent] = useState<number | null>(null);
   const [claims, setClaims] = useState<RewardClaim[]>([]);
   const [tiers, setTiers] = useState<TierRow[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -106,6 +131,8 @@ export function useAwards() {
     } catch {
       patchError("revenue", true);
     }
+    // O ritmo é um extra: chega depois e nunca segura nem derruba a sala.
+    void loadRecent(userId).then(setRecent);
   }, [userId, patchError]);
 
   const load = useCallback(async () => {
@@ -143,5 +170,5 @@ export function useAwards() {
     return { unlocked, next, ready };
   }, [awards, revenue, claims]);
 
-  return { user, revenue, revenueCapped, claims, setClaims, loading, errors, reload: load, awards, ...journey };
+  return { user, revenue, revenueCapped, recent, claims, setClaims, loading, errors, reload: load, awards, ...journey };
 }

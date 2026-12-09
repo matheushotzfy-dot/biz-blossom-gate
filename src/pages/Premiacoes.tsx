@@ -207,6 +207,7 @@ export default function Premiacoes() {
             onSelect={select}
             revenue={revenue}
             revenueKnown={revenueKnown}
+            recent={a.recent}
             claimsKnown={claimsKnown}
             hidden={hidden}
             unlocked={a.unlocked}

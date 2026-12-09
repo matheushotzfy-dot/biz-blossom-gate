@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { GalaPopup } from "@/features/awards/GalaPopup";
-import { Hall, shelfX, type HallProps } from "@/features/awards/Hall";
+import { DIAL_BOX, Hall, dialPoint, shelfX, type HallProps } from "@/features/awards/Hall";
 import { OpeningFilm, cuesOf, filmPlan, filmTagline } from "@/features/awards/OpeningFilm";
 import { rememberSound, soundWanted } from "@/features/awards/filmScore";
 import { AWARDS } from "@/features/awards/awards-data";
@@ -52,6 +52,68 @@ describe("sala das premiações", () => {
     expect(text(hall())).toContain("Seu faturamento");
     expect(text(hall())).toContain("57% do caminho");
     expect(within(hall()).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("57");
+  });
+
+  it("a próxima peça da jornada mostra o ritmo e quanto vender por dia", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-09T15:00:00Z"));
+    try {
+      renderHall({ index: 1, recent: 31_200 });
+      expect(text(hall())).toContain("Sua próxima peça");
+      expect(text(hall())).toContain("Você chega nela em cerca de 41 dias, por volta de 19 de janeiro de 2027.");
+      expect(text(hall())).toContain("Estimativa pela média dos últimos 30 dias, R$ 1.040 por dia.");
+      const plan = screen.getByRole("group", { name: "Para chegar em" });
+      expect(text(plan)).toBe("Para chegar em30 diasR$ 1.408 por dia60 diasR$ 704 por dia90 diasR$ 470 por dia");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("sem venda nos últimos 30 dias diz que não dá para estimar, e sem leitura do ritmo não diz nada", () => {
+    renderHall({ index: 1, recent: 0 });
+    expect(text(hall())).toContain("Sem venda aprovada nos últimos 30 dias");
+    expect(text(hall())).not.toContain("Você chega nela");
+  });
+
+  it("peça mais adiante diz quantas vêm antes e leva à próxima da jornada", () => {
+    const p = renderHall({ index: 4, recent: 31_200 });
+    expect(text(hall())).toContain("A conquistar");
+    expect(text(hall())).not.toContain("Sua próxima peça");
+    expect(text(hall())).toContain("Antes dela vêm 3 peças. A próxima da jornada: Placa 100 MIL.");
+    expect(screen.queryByRole("group", { name: "Para chegar em" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ver a próxima peça" }));
+    expect(p.onSelect).toHaveBeenCalledWith(1);
+  });
+
+  it("com os valores ocultos o ritmo fica sem valores e o plano por dia some", () => {
+    renderHall({ index: 1, hidden: true, recent: 31_200 });
+    expect(text(hall())).toContain("Você chega nela");
+    expect(text(hall())).toContain("Estimativa pela média dos últimos 30 dias.");
+    for (const leak of ["1.040", "1.408", "704"]) expect(text(hall())).not.toContain(leak);
+    expect(screen.queryByRole("group", { name: "Para chegar em" })).toBeNull();
+  });
+
+  it("o mostrador do piso mede da ponta esquerda à direita, passando pela frente da peça", () => {
+    const a = dialPoint(0), m = dialPoint(0.5), b = dialPoint(1);
+    expect(a.y).toBeCloseTo(b.y, 6);
+    expect(a.x).toBeLessThan(m.x);
+    expect(m.x).toBeLessThan(b.x);
+    expect(m.y).toBeGreaterThan(a.y);
+    expect(dialPoint(-3)).toEqual(a);
+    expect(dialPoint(9)).toEqual(b);
+    // Tudo o que é desenhado cabe na caixa que o CSS posiciona.
+    for (const f of [0, 0.25, 0.5, 0.75, 1]) {
+      const tip = dialPoint(f, 56);
+      expect(tip.x).toBeGreaterThanOrEqual(DIAL_BOX.x);
+      expect(tip.x).toBeLessThanOrEqual(DIAL_BOX.x + DIAL_BOX.w);
+      expect(tip.y).toBeGreaterThanOrEqual(DIAL_BOX.y);
+      expect(tip.y).toBeLessThanOrEqual(DIAL_BOX.y + DIAL_BOX.h);
+    }
+  });
+
+  it("peça liberada diz que é da pessoa e por quê", () => {
+    renderHall();
+    expect(text(hall())).toContain("É sua.");
+    expect(text(hall())).toContain("Você passou de R$ 10 mil em vendas.");
+    expect(within(hall()).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("100");
   });
 
   it("com os valores ocultos não vaza faturamento nem quanto falta", () => {
@@ -128,11 +190,23 @@ describe("sala das premiações", () => {
     const claim = (o: Partial<RewardClaim>) => ({ id: "c1", tier_id: "10k", status: "shipped", created_at: "2026-11-20T12:00:00Z", tracking_code: "BR123", tracking_carrier: "Correios", delivered_at: null, admin_notes: null, ...o }) as RewardClaim;
     const p = renderHall({}, [claim({})]);
     expect(text(hall())).toContain("Rastreio Correios BR123.");
+    // As etapas do resgate ficam à vista, com a atual marcada.
+    const steps = within(screen.getByRole("list", { name: "Etapas do resgate" })).getAllByRole("listitem");
+    expect(steps.map((x) => x.textContent)).toEqual(["Em análise", "Preparando", "Postado", "Entregue"]);
+    expect(steps.findIndex((x) => x.getAttribute("aria-current") === "step")).toBe(2);
     fireEvent.click(screen.getByRole("button", { name: "Acompanhar resgate" }));
     expect(p.onBackstage).toHaveBeenCalledWith("resgates");
     expect(screen.queryByRole("button", { name: "Resgatar esta peça" })).toBeNull();
     // O botão do topo mostra quantos pedidos a conta tem.
     expect(text(screen.getByRole("button", { name: /Seus resgates/ }))).toBe("Seus resgates1");
+  });
+
+  it("peça entregue diz que já está com a pessoa e quando chegou", () => {
+    const done = { id: "c1", tier_id: "10k", status: "delivered", created_at: "2026-11-01T12:00:00Z", tracking_code: null, tracking_carrier: null, delivered_at: "2026-11-12T15:00:00Z", admin_notes: null } as RewardClaim;
+    renderHall({}, [done]);
+    expect(text(hall())).toContain("Já está com você.");
+    expect(text(hall())).toContain("Entregue em 12/11/2026.");
+    expect(screen.queryByRole("list", { name: "Etapas do resgate" })).toBeNull();
   });
 
   it("resgate cancelado não volta a oferecer o resgate", () => {

@@ -1,8 +1,12 @@
 /*
  * O popup das premiações e a sala dentro dele (prefixo gl-). Sempre escuro, nos dois temas do painel.
- * Reaproveita as peças vw- de awards.css (texto, botões, medidor, grão, a arte da peça), que leem as mesmas variáveis.
+ * Reaproveita as peças vw- de awards.css (texto, botões, a arte da peça), que leem as mesmas variáveis.
  * Nenhuma classe contém "border" (uma regra antiga recolore). Como o popup tem role="dialog", a regra "Superfícies
  * planas" não zera as sombras aqui dentro.
+ *
+ * Desenho (2026-12-09): vitrine. A peça fica no meio, em cima de um mostrador riscado no piso (.gl-dial) que acende
+ * até onde o faturamento chegou; à esquerda o que ela é, à direita o caminho até ela; embaixo a prateleira.
+ * Fios finos, números alinhados, uma luz só em cima da peça. Sem vidro, sem neon, sem partículas.
  */
 
 /* Enquanto o popup está aberto o app inteiro vira uma camada só, abaixo dele; diálogos e avisos (portais no body) ficam acima. */
@@ -28,6 +32,7 @@ html.vp-gala #root { position: relative; z-index: 0; isolation: isolate; }
   --vp-surface-2: 160 34% 7%; --vp-surface-3: 160 30% 9%; --vp-glow: 152 84% 52%; --vp-green-ink: 150 80% 62%;
   --vw-ink: 160 48% 3%; --vw-deep: 160 38% 7%; --vw-metal: 150 28% 93%; --vw-dim: 152 12% 68%;
   --glow: 158 70% 42%;
+  --gl-line: hsl(150 30% 92% / .12);
   color-scheme: dark;
   position: relative; isolation: isolate; overflow: hidden; width: 100%; max-width: 1760px; height: 100%; border-radius: 30px;
   color: hsl(var(--vw-metal)); font-family: "Plus Jakarta Sans", system-ui, sans-serif;
@@ -46,10 +51,10 @@ html.vp-seller .gl-popup .vp-cta { border-radius: 9999px !important; }
 .gl-wash {
   position: absolute; inset: 0; z-index: 0; pointer-events: none;
   background:
-    radial-gradient(70% 80% at 74% 26%, hsl(var(--glow) / .2), transparent 64%),
-    radial-gradient(50% 46% at 0% 100%, hsl(var(--glow) / .1), transparent 70%);
+    radial-gradient(46% 62% at 50% 34%, hsl(var(--glow) / .13), transparent 70%),
+    radial-gradient(70% 40% at 50% 104%, hsl(var(--glow) / .07), transparent 70%);
 }
-.gl-vignette { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(ellipse 96% 86% at 58% 44%, transparent 56%, hsl(160 50% 2% / .7) 100%); }
+.gl-vignette { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(ellipse 92% 88% at 50% 44%, transparent 58%, hsl(160 50% 2% / .62) 100%); }
 .gl-hall > :is(.gl-top, .gl-notice, .gl-main, .gl-shelf, .gl-empty) { position: relative; z-index: 3; }
 
 /* Topo */
@@ -57,6 +62,10 @@ html.vp-seller .gl-popup .vp-cta { border-radius: 9999px !important; }
 .gl-brand { flex: 1 1 0; min-width: 0; }
 .gl-brand h1 { font-size: 20px; font-weight: 800; letter-spacing: -.03em; line-height: 1.2; color: hsl(var(--vw-metal)); }
 .gl-brand p { margin-top: 1px; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-steps { display: flex; gap: 3px; margin-top: 9px; }
+.gl-steps i { width: 18px; height: 3px; background: hsl(150 30% 92% / .18); }
+.gl-steps i[data-on] { background: hsl(150 30% 92% / .92); }
+.gl-steps i[data-here] { outline: 1px solid hsl(var(--glow)); outline-offset: 2px; }
 .gl-count { display: none; margin: 0 10px 0 0; text-align: right; }
 .gl-count dt { font-size: 12.5px; font-weight: 500; }
 .gl-count dd { margin: 1px 0 0; font-size: 19px; font-weight: 800; letter-spacing: -.03em; }
@@ -67,11 +76,11 @@ html.vp-seller .gl-popup .vp-cta { border-radius: 9999px !important; }
 .gl-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; font-size: 12px; font-weight: 800; background: hsl(156 84% 60%); color: hsl(160 60% 6%); }
 .gl-top .vw-orb { width: 42px; height: 42px; }
 .gl-close { background: hsl(150 30% 92% / .1); }
-@media (min-width: 900px) {
+@media (min-width: 1000px) {
   .gl-top { flex-wrap: nowrap; padding: 20px 22px 0 30px; }
   .gl-links { order: 0; flex: none; width: auto; overflow: visible; }
 }
-@media (min-width: 1180px) { .gl-count { display: block; } }
+@media (min-width: 1200px) { .gl-count { display: block; } }
 
 /* Avisos da página */
 .gl-notice { padding: 12px 16px 0; }
@@ -83,129 +92,182 @@ html.vp-seller .gl-popup .vp-cta { border-radius: 9999px !important; }
 .gl-note b { font-weight: 700; }
 .gl-note .vw-ghost { height: 38px; padding: 0 16px; }
 .gl-note .vw-orb { width: 38px; height: 38px; }
-@media (min-width: 900px) { .gl-notice { padding: 14px 30px 0; } }
+@media (min-width: 1000px) { .gl-notice { padding: 14px 30px 0; } }
 
-/* Palco: a peça de um lado, o texto do outro */
-.gl-main { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px 20px 26px; }
-.gl-show { position: relative; display: grid; place-items: center; min-width: 0; padding: 14px 0 8%; }
-.gl-set { --pw: min(84vw, 46dvh * 1.097, 420px); position: relative; width: var(--pw); aspect-ratio: 781 / 712; }
+/* ── Palco ──
+   No celular é uma coluna: a peça, o nome, o caminho até ela e o que a pessoa recebe.
+   A partir de 760px o nome e o caminho ficam lado a lado embaixo da peça; a partir de 1200px a peça vai para o meio. */
+.gl-main {
+  --pw: min(72vw, 40dvh, 400px);
+  flex: 1 1 auto; display: grid; align-content: start; gap: 22px 28px; padding: 4px 20px 30px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "show" "id" "goal" "about";
+}
+.gl-show { grid-area: show; position: relative; display: grid; justify-items: center; min-width: 0; padding: 8px 0 0; }
+.gl-id { grid-area: id; min-width: 0; }
+.gl-goal { grid-area: goal; min-width: 0; }
+.gl-about { grid-area: about; min-width: 0; }
+
+/* A peça ocupa --pw; o mostrador do piso passa 12% para cada lado e 8% para baixo dela. */
+.gl-set { position: relative; width: var(--pw); aspect-ratio: 781 / 712; margin: 0 calc(var(--pw) * .12) calc(var(--pw) * .1); }
 .gl-piece { position: absolute; inset: 0; z-index: 2; }
-.gl-arrow { position: absolute; top: 44%; z-index: 4; }
-.gl-arrow[data-side="l"] { left: -6px; }
-.gl-arrow[data-side="r"] { right: -6px; }
+.gl-piece > * { animation: gl-float 7s ease-in-out infinite; }
+@keyframes gl-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -1.2%; } }
+.gl-arrow { position: absolute; top: 38%; z-index: 4; }
+.gl-arrow[data-side="l"] { left: -8px; }
+.gl-arrow[data-side="r"] { right: -8px; }
 
-/* A luz do palco, presa à peça: o cone do holofote, dois fachos cruzados, o clarão atrás e os anéis no piso. */
-.gl-lights { position: absolute; inset: 0; z-index: 1; pointer-events: none; transition: opacity .8s ease; }
-
+/* A luz: um cone por cima, um clarão atrás e a poça no piso. */
+.gl-lights { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .gl-cone {
-  position: absolute; left: 50%; bottom: 8%; width: 260%; height: 240%; translate: -50% 0;
-  background: conic-gradient(from 0deg at 50% 0%, transparent 160deg, hsl(var(--glow) / .07) 167deg, hsl(var(--glow) / .34) 180deg, hsl(var(--glow) / .07) 193deg, transparent 200deg);
+  position: absolute; left: 50%; bottom: 14%; width: 260%; height: 240%; translate: -50% 0;
+  background: conic-gradient(from 0deg at 50% 0%, transparent 160deg, hsl(var(--glow) / .06) 167deg, hsl(var(--glow) / .3) 180deg, hsl(var(--glow) / .06) 193deg, transparent 200deg);
   filter: blur(10px); animation: gl-breathe 9s ease-in-out infinite;
 }
-.gl-shaft {
-  position: absolute; bottom: 12%; width: 150%; height: 230%; transform-origin: 50% 100%; opacity: .75;
-  background: conic-gradient(from 0deg at 50% 100%, hsl(var(--glow) / .3) 0deg, transparent 7deg, transparent 353deg, hsl(var(--glow) / .3) 360deg);
-  filter: blur(14px);
-}
-.gl-shaft[data-side="l"] { left: -25%; rotate: -34deg; animation: gl-sway-l 11s ease-in-out infinite alternate; }
-.gl-shaft[data-side="r"] { left: -25%; rotate: 34deg; animation: gl-sway-r 13s ease-in-out infinite alternate; }
-@keyframes gl-sway-l { from { rotate: -38deg; } to { rotate: -29deg; } }
-@keyframes gl-sway-r { from { rotate: 30deg; } to { rotate: 39deg; } }
-.gl-halo { position: absolute; left: 50%; top: 40%; width: 150%; aspect-ratio: 1; translate: -50% -50%; background: radial-gradient(closest-side, hsl(var(--glow) / .3), hsl(var(--glow) / .08) 50%, transparent 76%); }
-.gl-floor {
-  position: absolute; left: 50%; top: 91%; width: 300%; aspect-ratio: 1; transform: translate(-50%, -50%) perspective(900px) rotateX(76deg);
-  background:
-    radial-gradient(closest-side, hsl(var(--glow) / .46), hsl(var(--glow) / .1) 28%, transparent 60%) center / 100% 100% no-repeat,
-    repeating-radial-gradient(circle at center, transparent 0 46px, hsl(var(--glow) / .22) 46px 47.5px) center / 100% 100%;
-  -webkit-mask-image: radial-gradient(closest-side, #000 8%, transparent 74%); mask-image: radial-gradient(closest-side, #000 8%, transparent 74%);
-  animation: gl-rings 7s linear infinite;
-}
-@keyframes gl-rings { to { background-size: 100% 100%, calc(100% + 95px) calc(100% + 95px); } }
-.gl-streak {
-  position: absolute; left: 50%; top: 91%; width: 250%; height: 2px; translate: -50% -50%; opacity: .6;
-  background: linear-gradient(90deg, transparent, hsl(var(--glow) / .5) 30%, hsl(0 0% 100% / .9) 50%, hsl(var(--glow) / .5) 70%, transparent);
-}
-.gl-streak::after { content: ""; position: absolute; left: 22%; right: 22%; top: -15px; height: 32px; background: radial-gradient(closest-side, hsl(var(--glow) / .5), transparent); filter: blur(10px); }
 @keyframes gl-breathe { 0%, 100% { opacity: .8; } 50% { opacity: 1; } }
+.gl-halo { position: absolute; left: 50%; top: 40%; width: 150%; aspect-ratio: 1; translate: -50% -50%; background: radial-gradient(closest-side, hsl(var(--glow) / .17), hsl(var(--glow) / .05) 50%, transparent 76%); }
+.gl-pool { position: absolute; left: 50%; top: 84%; width: 150%; height: 46%; translate: -50% -50%; background: radial-gradient(closest-side, hsl(var(--glow) / .3), hsl(var(--glow) / .07) 56%, transparent 100%); }
 
-/* O texto da peça */
-.gl-copy { min-width: 0; }
-.gl-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: hsl(var(--vw-dim)); }
-.gl-chip[data-tone="glow"] { color: hsl(var(--glow)); filter: brightness(1.35); }
-.gl-chip svg { width: 16px; height: 16px; }
+/* O mostrador do piso (as medidas batem com DIAL_BOX em Hall.tsx: x -120, y 592, 1240 x 384 numa arte de 1000 x 911,7).
+   O anel inteiro fica por baixo da peça; a escala da frente fica por cima do reflexo, para os riscos saírem nítidos. */
+.gl-dial, .gl-dial-back { position: absolute; left: -12%; width: 124%; top: 64.93%; height: 42.12%; pointer-events: none; }
+.gl-dial { z-index: 3; }
+.gl-dial svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.gl-dial-back { overflow: visible; }
+.gl-dial-ring { fill: none; stroke: hsl(150 30% 92% / .2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.gl-dial-tick { stroke: hsl(150 30% 92% / .3); stroke-width: 1; vector-effect: non-scaling-stroke; transition: stroke .22s ease; transition-delay: calc(var(--i) * 11ms); }
+.gl-dial-tick[data-major] { stroke: hsl(150 30% 92% / .5); }
+.gl-dial-tick[data-on] { stroke: #fff; stroke-width: 1.5; }
+.gl-dial-arc { fill: none; stroke: #fff; stroke-width: 3.4; transition: stroke-dasharray .7s cubic-bezier(.3, .7, .3, 1); }
+.gl-popup .gl-dial-head { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50% !important; background: hsl(var(--glow)); filter: brightness(1.35); box-shadow: 0 0 0 3px hsl(160 44% 5%); animation: gl-pop .35s ease .45s both; }
+.gl-dial-tag { position: absolute; translate: -50% -50%; font-size: 14px; font-weight: 800; letter-spacing: -.01em; color: #fff; white-space: nowrap; animation: gl-pop .35s ease .5s both; }
+.gl-dial[data-full] :is(.gl-dial-arc, .gl-dial-tick) { stroke: hsl(var(--glow)); filter: brightness(1.45); }
+.gl-dial[data-full] .gl-dial-tag { color: hsl(var(--glow)); filter: brightness(1.45); }
+@keyframes gl-pop { from { opacity: 0; } to { opacity: 1; } }
+
+/* Ao trocar de peça os três blocos de texto entram de novo (a chave remonta cada um). */
+.gl-swap { animation: gl-swap .34s cubic-bezier(.16, 1, .3, 1) backwards; }
+@keyframes gl-swap { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+/* O que a peça é */
+.gl-label { font-size: 13px; font-weight: 600; color: hsl(var(--vw-dim)); }
+.gl-fine { font-size: 13px; line-height: 1.5; color: hsl(var(--vw-dim)); }
+.gl-kicker { font-size: 14px; font-weight: 600; }
 .gl-title {
-  margin-top: 12px; padding-bottom: .06em; font-size: clamp(38px, 10.5vw, 56px); font-weight: 800; line-height: .98; letter-spacing: -.05em; text-wrap: balance;
-  color: transparent; background: linear-gradient(180deg, #fff 34%, hsl(var(--glow) / .95) 130%); -webkit-background-clip: text; background-clip: text;
+  margin-top: 10px; padding: .1em 0 .06em; font-size: clamp(36px, 10vw, 52px); font-weight: 800; line-height: 1.04; letter-spacing: -.05em; text-wrap: balance;
+  color: transparent; background: linear-gradient(180deg, #fff 46%, color-mix(in srgb, hsl(var(--glow)) 42%, #fff) 118%); -webkit-background-clip: text; background-clip: text;
 }
-.gl-sub { margin-top: 12px; font-size: 16px; }
-.gl-figure { font-size: 36px; font-weight: 800; line-height: 1; letter-spacing: -.04em; }
-.gl-action { margin-top: 22px; max-width: 520px; padding: 20px 22px 22px; border-radius: 24px; background: hsl(160 30% 100% / .05); box-shadow: inset 0 0 0 1px hsl(150 30% 92% / .11); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-.gl-about { margin-top: 20px; max-width: 520px; }
-.gl-about p { font-size: 15px; line-height: 1.6; }
-.gl-about ul { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0 0; padding: 0; list-style: none; }
-.gl-about li { display: flex; align-items: center; gap: 7px; font-size: 14.5px; font-weight: 600; }
-.gl-about li svg { flex: none; width: 16px; height: 16px; color: hsl(var(--glow)); filter: brightness(1.35); }
-.gl-phrase { margin-top: 18px; max-width: 30ch; font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -.015em; opacity: .9; }
+.gl-sub { margin-top: 10px; font-size: 16px; line-height: 1.4; text-wrap: balance; }
+.gl-about > p:first-child { font-size: 15px; line-height: 1.6; }
+.gl-about .gl-label { margin-top: 18px; }
+.gl-about > .gl-label:first-child { margin-top: 0; }
+.gl-perks { display: grid; margin: 8px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--gl-line); }
+.gl-perks li { display: flex; align-items: center; gap: 9px; padding: 10px 0; border-bottom: 1px solid var(--gl-line); font-size: 14.5px; font-weight: 500; }
+.gl-perks li svg { flex: none; width: 16px; height: 16px; color: hsl(var(--glow)); filter: brightness(1.35); }
+.gl-phrase { margin-top: 16px; max-width: 38ch; font-size: 14.5px; font-style: italic; line-height: 1.45; opacity: .66; }
 
-@media (min-width: 1024px) {
-  .gl-main { grid-template-columns: minmax(0, .82fr) minmax(0, 1fr); gap: 0 clamp(20px, 3vw, 56px); padding: 0 clamp(30px, 4.4vw, 84px); }
-  .gl-copy { grid-column: 1; grid-row: 1; }
-  .gl-show { grid-column: 2; grid-row: 1; padding: 14px 0 5%; }
-  .gl-set { --pw: clamp(300px, (100dvh - 424px) * 1.097, 640px); width: min(100%, var(--pw)); }
+/* O caminho até ela */
+.gl-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: hsl(var(--vw-dim)); }
+.gl-chip[data-tone="glow"] { color: hsl(var(--glow)); filter: brightness(1.4); }
+.gl-chip svg { width: 16px; height: 16px; }
+.gl-action { margin-top: 12px; }
+.gl-figure { font-size: clamp(38px, 10.4vw, 46px); font-weight: 800; line-height: 1; letter-spacing: -.045em; color: #fff; }
+.gl-need .gl-figure { margin-top: 4px; }
+.gl-way { margin-top: 8px; font-size: 14px; font-weight: 600; color: hsl(var(--glow)); filter: brightness(1.4); }
+.gl-sheet { margin: 16px 0 0; border-top: 1px solid var(--gl-line); }
+.gl-sheet > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--gl-line); }
+.gl-sheet dt { font-size: 14px; color: hsl(var(--vw-dim)); }
+.gl-sheet dd { margin: 0; font-size: 15px; font-weight: 600; color: hsl(var(--vw-metal)); }
+.gl-pace { margin-top: 16px; }
+.gl-pace-when { margin-top: 3px; font-size: 16.5px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; color: #fff; text-wrap: balance; }
+.gl-pace .gl-fine { margin-top: 4px; }
+.gl-plan { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--gl-line); }
+.gl-plan dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; margin: 6px 0 0; }
+.gl-plan dt { font-size: 13px; color: hsl(var(--vw-dim)); }
+.gl-plan dd { margin: 2px 0 0; font-size: 16px; font-weight: 700; letter-spacing: -.02em; color: #fff; white-space: nowrap; }
+.gl-plan dd span { display: block; font-size: 12px; font-weight: 500; letter-spacing: 0; color: hsl(var(--vw-dim)); }
+.gl-ahead { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--gl-line); }
+.gl-ahead .vw-ghost { margin-top: 12px; height: 42px; padding: 0 18px; }
+.gl-status { font-size: 22px; font-weight: 800; line-height: 1.2; letter-spacing: -.02em; color: #fff; text-wrap: balance; }
+/* As quatro etapas do resgate: um traço por etapa, aceso até a atual. */
+.gl-track { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 16px 0 0; padding: 0; list-style: none; }
+.gl-track li { padding-top: 9px; border-top: 2px solid hsl(150 30% 92% / .18); font-size: 12.5px; line-height: 1.25; color: hsl(var(--vw-dim)); }
+.gl-track li[data-done] { border-top-color: hsl(150 30% 96%); }
+.gl-track li[aria-current] { font-weight: 700; color: #fff; }
+.gl-claim { width: 100%; justify-content: center; }
+@media (min-width: 760px) { .gl-claim { width: auto; } }
+
+@media (min-width: 760px) {
+  .gl-main { --pw: min(52vw, 46dvh, 480px); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "show show" "id goal" "about goal"; grid-template-rows: auto auto 1fr; gap: 22px clamp(28px, 6vw, 72px); padding: 4px clamp(24px, 5vw, 56px) 34px; }
+  .gl-title { font-size: clamp(36px, 5.4vw, 54px); }
+}
+@media (min-width: 1200px) {
+  .gl-main {
+    --gap: clamp(22px, 2.2vw, 44px); --side: clamp(26px, 3.2vw, 64px);
+    /* A peça cresce até onde a altura deixa, sem tirar das colunas a largura de que elas precisam (270px cada). */
+    --pw: clamp(300px, min(100dvh - 372px, (min(100vw - 52px, 1760px) - 2 * var(--side) - 2 * var(--gap) - 540px) / 1.24), 700px);
+    grid-template-columns: minmax(0, 400px) calc(var(--pw) * 1.24) minmax(0, 400px); justify-content: center;
+    grid-template-areas: "id show goal" "about show goal"; grid-template-rows: auto auto;
+    align-content: center; gap: 22px var(--gap); padding: 0 var(--side) 6px;
+  }
+  .gl-id { align-self: end; }
+  .gl-about { align-self: start; }
+  .gl-goal { align-self: center; }
+  .gl-show { align-self: center; padding: 0; }
   .gl-arrow[data-side="l"] { left: 0; }
   .gl-arrow[data-side="r"] { right: 0; }
-  .gl-title { font-size: clamp(36px, min(4.4vw, 6.8vh), 76px); }
-  .gl-figure { font-size: 42px; }
-  .gl-sub { font-size: 17px; }
+  .gl-title { font-size: clamp(34px, min(3.1vw, 6.2vh), 62px); }
+  .gl-figure { font-size: clamp(34px, min(3vw, 5.6vh), 50px); }
+  .gl-sub { font-size: 16.5px; }
 }
-/* Em telas baixas a sala abre mão do que é enfeite para tudo caber sem rolar. */
-@media (min-width: 1024px) and (max-height: 1000px) { .gl-phrase { display: none; } .gl-action { margin-top: 18px; padding: 16px 20px 18px; } }
-@media (min-width: 1024px) and (max-height: 770px) { .gl-about { display: none; } .gl-title { margin-top: 8px; } .gl-sub { margin-top: 8px; } }
-@media (min-width: 1024px) and (max-height: 860px) { .gl-about p { display: none; } .gl-about { margin-top: 14px; } .gl-about ul { margin-top: 0; } .gl-figure { font-size: 34px; } }
+/* Em telas baixas a sala abre mão do que é detalhe para tudo caber sem rolar. */
+@media (min-width: 1200px) and (max-height: 900px) { .gl-phrase { display: none; } }
+@media (min-width: 1200px) and (max-height: 820px) { .gl-about > p:first-child { display: none; } .gl-about > p:first-child + .gl-label { margin-top: 0; } .gl-pace .gl-fine { display: none; } }
+@media (min-width: 1200px) and (max-height: 740px) { .gl-sheet { display: none; } .gl-pace, .gl-plan, .gl-ahead { margin-top: 12px; } .gl-plan, .gl-ahead { padding-top: 10px; } .gl-main { gap: 14px var(--gap); } }
 
-/* ── A prateleira ── */
-.gl-shelf { padding: 0 6px 14px; }
-.gl-shelf-scroll { overflow-x: auto; padding: 38px 14px 0; }
+/* ── A prateleira: as peças em cima de um fio só, que também é a linha do faturamento ── */
+.gl-shelf { --th: clamp(46px, 7.4vh, 78px); padding: 0 6px 14px; }
+.gl-shelf-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 18px 14px 0; border-top: 1px solid var(--gl-line); margin: 0 14px; padding-inline: 0; font-size: 13.5px; color: hsl(var(--vw-dim)); }
+.gl-shelf-head b { font-size: 16px; font-weight: 800; letter-spacing: -.02em; color: hsl(var(--vw-metal)); }
+.gl-shelf-scroll { overflow-x: auto; padding: 22px 14px 0; }
 .gl-shelf-inner { position: relative; }
 .gl-shelf ol { position: relative; display: grid; margin: 0; padding: 0; list-style: none; }
-.gl-rail { position: absolute; left: 0; top: 9px; height: 2px; border-radius: 2px; background: hsl(150 30% 92% / .14); }
-.gl-rail-fill { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: linear-gradient(90deg, hsl(158 70% 42% / .5), hsl(156 84% 60%)); box-shadow: 0 0 14px hsl(156 84% 55% / .7); transition: width .9s cubic-bezier(.16, 1, .3, 1); }
-.gl-rail-start { position: absolute; left: 0; top: 50%; display: grid; place-items: center; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: hsl(156 84% 60%); color: hsl(160 60% 6%); }
-.gl-rail-start svg { width: 11px; height: 11px; }
-.gl-rail-you { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #fff; z-index: 2; box-shadow: 0 0 0 4px hsl(156 84% 55% / .3), 0 0 18px hsl(156 84% 60%); }
-.gl-rail-you b { position: absolute; left: 50%; bottom: 20px; translate: -50% 0; padding: 3px 10px; border-radius: 999px; background: hsl(156 84% 60%); color: hsl(160 60% 6%); font-size: 12px; font-weight: 800; white-space: nowrap; }
-.gl-cell { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; padding: 0 4px 10px; border: 0; background: transparent; color: inherit; cursor: pointer; border-radius: 18px !important; text-align: center; }
+.gl-rail { position: absolute; left: 0; top: calc(var(--th) + 14px); height: 1px; background: hsl(150 30% 92% / .2); }
+.gl-rail-fill { position: absolute; inset: 0 auto 0 0; background: hsl(150 30% 96%); transition: width .9s cubic-bezier(.16, 1, .3, 1); }
+.gl-rail-start { display: none; }
+/* "Você está aqui" tem sempre a cor da marca, qualquer que seja a peça aberta. */
+.gl-rail-you { --here: 156 84% 60%; position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: hsl(var(--here)); z-index: 2; box-shadow: 0 0 0 3px hsl(160 40% 6%); }
+.gl-rail-you b { position: absolute; left: 50%; top: 16px; translate: -50% 0; color: hsl(var(--here)); font-size: 12px; font-weight: 700; white-space: nowrap; }
+/* O ponto de "você está aqui" pulsa devagar: é o único movimento da prateleira. */
+.gl-popup .gl-rail-you::after { content: ""; position: absolute; inset: -5px; border-radius: 50% !important; box-shadow: inset 0 0 0 1.5px hsl(var(--here)); animation: gl-here 2.8s ease-out infinite; }
+@keyframes gl-here { 0% { transform: scale(.6); opacity: .9; } 70%, 100% { transform: scale(1.9); opacity: 0; } }
+/* Com colunas estreitas o valor não cabe entre dois rótulos: ele vai para o título da prateleira. */
+@media (max-width: 999px) { .gl-rail-you b { display: none; } }
+.gl-cell { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; padding: 0 4px 6px; border: 0; background: transparent; color: inherit; cursor: pointer; border-radius: 18px !important; text-align: center; }
 .gl-cell:focus-visible { outline: 2px solid hsl(var(--glow)); outline-offset: 2px; }
-.gl-dot { position: relative; z-index: 1; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: hsl(160 40% 6%); color: hsl(160 60% 6%); box-shadow: inset 0 0 0 2px hsl(150 30% 92% / .28); transition: transform .2s ease; }
-.gl-dot svg { width: 11px; height: 11px; }
-.gl-cell[data-on] .gl-dot { background: hsl(156 84% 60%); box-shadow: 0 0 0 4px hsl(156 84% 55% / .16); }
-.gl-thumb { position: relative; display: grid; place-items: center; width: 100%; height: clamp(46px, 7.6vh, 78px); margin-top: 10px; color: hsl(var(--vw-dim)); transition: transform .35s cubic-bezier(.16, 1, .3, 1); }
-.gl-thumb::before { content: ""; position: absolute; left: 50%; top: 56%; width: 120px; height: 120%; translate: -50% -50%; background: radial-gradient(closest-side, hsl(var(--glow) / .5), transparent); opacity: 0; transition: opacity .35s ease; }
-.gl-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transition: filter .35s ease, opacity .35s ease; }
+.gl-thumb { order: 0; position: relative; display: grid; place-items: center; width: 100%; height: var(--th); color: hsl(var(--vw-dim)); transition: transform .35s cubic-bezier(.16, 1, .3, 1); }
+.gl-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .gl-thumb svg { position: relative; width: 26px; height: 26px; }
-
-.gl-cell-label { margin-top: 8px; font-size: 15px; font-weight: 800; letter-spacing: -.02em; color: hsl(var(--vw-metal)); }
-.gl-cell-note { margin-top: 1px; font-size: 12.5px; color: hsl(var(--vw-dim)); }
-.gl-cell-note[data-strong] { color: hsl(156 84% 66%); font-weight: 700; }
+.gl-dot { order: 1; position: relative; z-index: 1; display: grid; place-items: center; width: 9px; height: 9px; margin-top: 10px; border-radius: 50%; background: hsl(160 40% 6%); box-shadow: inset 0 0 0 1.5px hsl(150 30% 92% / .4); }
+.gl-dot svg { display: none; }
+.gl-cell[data-on] .gl-dot { background: hsl(150 30% 96%); box-shadow: none; }
+.gl-cell-label { order: 2; margin-top: 12px; font-size: 14px; font-weight: 700; letter-spacing: -.02em; color: hsl(var(--vw-dim)); }
+.gl-cell-note { order: 3; margin-top: 1px; font-size: 12.5px; color: hsl(var(--vw-dim)); }
+.gl-cell-note[data-strong] { color: hsl(150 30% 96%); font-weight: 600; }
 .gl-cell:hover .gl-thumb { transform: translateY(-3px) scale(1.06); }
-.gl-cell:hover .gl-thumb img { filter: none; opacity: 1; }
-.gl-cell[aria-current="true"] .gl-thumb { transform: scale(1.16); }
-.gl-cell[aria-current="true"] .gl-thumb::before { opacity: 1; }
-.gl-cell[aria-current="true"] .gl-thumb img { filter: none; opacity: 1; }
-.gl-cell[aria-current="true"] .gl-dot { transform: scale(1.25); box-shadow: inset 0 0 0 2px hsl(var(--glow)), 0 0 0 5px hsl(var(--glow) / .22), 0 0 20px hsl(var(--glow) / .8); }
+.gl-cell[aria-current="true"] .gl-thumb { transform: translateY(-4px) scale(1.12); }
+.gl-cell[aria-current="true"] .gl-dot { box-shadow: 0 0 0 4px hsl(160 40% 6%), 0 0 0 5px hsl(150 30% 96%); background: hsl(150 30% 96%); }
 .gl-cell[aria-current="true"] .gl-cell-label { color: #fff; }
-.gl-cell[aria-current="true"]::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 34px; height: 3px; translate: -50% 0; border-radius: 3px; background: hsl(var(--glow)); box-shadow: 0 0 12px hsl(var(--glow)); }
-@media (min-width: 900px) { .gl-shelf { padding: 0 16px 20px; } }
+@media (min-width: 1000px) { .gl-shelf { padding: 0 16px 18px; } .gl-shelf-head { display: none; } }
 
 /* ── Entrada da sala (ao abrir, ou quando a abertura termina) ── */
-.gl-hall .gl-lights, .gl-hall .vw-dust { transition: opacity 1.4s ease .1s; }
-.gl-hall :is(.gl-top, .gl-copy, .gl-shelf) { transition: opacity .8s ease, transform .9s cubic-bezier(.16, 1, .3, 1); }
-.gl-hall .gl-set { transition: opacity .9s ease .1s, transform 1.4s cubic-bezier(.16, 1, .3, 1) .1s; }
-.gl-hall .gl-copy { transition-delay: .35s; }
-.gl-hall .gl-shelf { transition-delay: .55s; }
-.gl-hall[data-show="false"] :is(.gl-lights, .vw-dust) { opacity: 0 !important; }
-.gl-hall[data-show="false"] :is(.gl-top, .gl-copy, .gl-shelf) { opacity: 0; transform: translateY(18px); }
-.gl-hall[data-show="false"] .gl-set { opacity: 0; transform: translateY(30px) scale(.9); }
+.gl-hall :is(.gl-lights, .gl-dial) { transition: opacity 1.2s ease .1s; }
+.gl-hall :is(.gl-top, .gl-id, .gl-goal, .gl-about, .gl-shelf) { transition: opacity .8s ease, transform .9s cubic-bezier(.16, 1, .3, 1); }
+.gl-hall .gl-piece { transition: opacity .9s ease .1s; }
+.gl-hall :is(.gl-id, .gl-goal, .gl-about) { transition-delay: .3s; }
+.gl-hall .gl-shelf { transition-delay: .5s; }
+.gl-hall[data-show="false"] :is(.gl-lights, .gl-dial, .gl-piece) { opacity: 0 !important; }
+.gl-hall[data-show="false"] :is(.gl-top, .gl-id, .gl-goal, .gl-about, .gl-shelf) { opacity: 0; transform: translateY(18px); }
 
 /* ── Carregando e vazio ── */
 .gl-wait-art { flex: 1; margin: 24px; border-radius: 28px; background: hsl(160 30% 100% / .04); animation: gl-pulse 1.6s ease-in-out infinite; }
@@ -223,66 +285,10 @@ html.vp-seller .gl-popup .vp-cta { border-radius: 9999px !important; }
 .gl-backstage-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 28px; scrollbar-width: thin; scrollbar-color: hsl(150 30% 92% / .18) transparent; }
 .gl-backstage-body > * { max-width: 1080px; margin-inline: auto; }
 .gl-backstage-body > * + * { margin-top: 20px; }
-@media (min-width: 900px) { .gl-backstage-head { padding: 20px 30px 14px; } .gl-backstage-body { padding: 4px 30px 34px; } }
+@media (min-width: 1000px) { .gl-backstage-head { padding: 20px 30px 14px; } .gl-backstage-body { padding: 4px 30px 34px; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .gl-veil, .gl-popup, .gl-backstage, .gl-cone, .gl-shaft, .gl-floor, .gl-wait-art { animation: none; }
-  .gl-hall :is(.gl-top, .gl-copy, .gl-shelf, .gl-set, .gl-lights), .gl-thumb, .gl-thumb img, .gl-rail-fill, .gl-dot { transition: none; }
+  .gl-veil, .gl-popup, .gl-backstage, .gl-cone, .gl-wait-art, .gl-piece > *, .gl-dial-head, .gl-dial-tag, .gl-swap { animation: none; }
+  .gl-popup .gl-rail-you::after { animation: none; opacity: 0; }
+  .gl-hall :is(.gl-top, .gl-id, .gl-goal, .gl-about, .gl-shelf, .gl-piece, .gl-lights, .gl-dial), .gl-thumb, .gl-rail-fill, .gl-dial-tick, .gl-dial-arc { transition: none; }
 }
-
-/* ── Revisão de 2026-12-04: vitrine ──
-   O dono pediu menos "cara de gerado": saem o brilho em tudo, as partículas, o vidro e os cartões.
-   Fica uma vitrine: fundo fosco, uma luz só em cima da peça, fios finos, números alinhados e uma régua. */
-.gl-hall .vw-dust, .gl-hall .vw-grain { display: none; }
-.gl-wash { opacity: .5 !important; }
-.gl-halo { opacity: .55; }
-.gl-shaft { display: none; }
-.gl-piece > * { animation: gl-float 7s ease-in-out infinite; }
-@keyframes gl-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -1.2%; } }
-
-.gl-steps { display: flex; gap: 3px; margin-top: 9px; }
-.gl-steps i { width: 18px; height: 3px; border-radius: 0; background: hsl(150 30% 92% / .18); }
-.gl-steps i[data-on] { background: hsl(150 30% 92% / .92); }
-.gl-steps i[data-here] { height: 3px; outline: 1px solid hsl(var(--glow)); outline-offset: 2px; }
-
-/* Ficha: sem caixa de vidro. Linhas com fio, rótulo à esquerda, número à direita. */
-.gl-action { padding: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; border-top: 1px solid hsl(150 30% 92% / .16); padding-top: 18px; }
-.gl-sheet { margin: 0; }
-.gl-sheet > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 7px 0; }
-.gl-sheet dt { font-size: 14px; color: hsl(var(--vw-dim)); }
-.gl-sheet dd { margin: 0; font-size: 15px; font-weight: 600; color: hsl(var(--vw-metal)); }
-.gl-sheet > div[data-main] { margin-top: 6px; padding-top: 14px; border-top: 1px solid hsl(150 30% 92% / .1); }
-.gl-sheet > div[data-main] dt { font-size: 15px; font-weight: 600; color: hsl(var(--vw-metal)); }
-.gl-sheet dd.gl-figure { font-size: 34px; font-weight: 800; letter-spacing: -.04em; line-height: 1; color: #fff; }
-.gl-ruler { position: relative; height: 3px; margin-top: 18px; background: hsl(150 30% 92% / .16); }
-.gl-ruler-fill { position: absolute; inset: 0 auto 0 0; background: hsl(var(--glow)); filter: brightness(1.25); transition: width .8s cubic-bezier(.16, 1, .3, 1); }
-.gl-ruler i { position: absolute; top: -4px; width: 1px; height: 11px; background: hsl(150 30% 92% / .3); }
-.gl-ruler-note { display: flex; justify-content: space-between; margin-top: 10px; font-size: 12.5px; color: hsl(var(--vw-dim)); }
-
-.gl-about ul.gl-perks { display: grid; gap: 0; margin-top: 14px; border-top: 1px solid hsl(150 30% 92% / .1); }
-.gl-about ul.gl-perks li { padding: 10px 0; border-bottom: 1px solid hsl(150 30% 92% / .1); font-size: 14.5px; font-weight: 500; }
-.gl-phrase { font-size: 15px; font-weight: 400; font-style: italic; opacity: .7; max-width: 38ch; }
-
-/* Prateleira: as peças em cima de um fio só, que também é a linha do faturamento. Sem cartões. */
-.gl-shelf-scroll { padding-top: 26px; }
-.gl-cell { padding: 0 4px 6px; }
-.gl-thumb { order: 0; height: clamp(46px, 7.4vh, 74px); margin-top: 0; }
-.gl-thumb::before { display: none; }
-.gl-dot { order: 1; margin-top: 10px; width: 9px; height: 9px; background: hsl(160 40% 6%); box-shadow: inset 0 0 0 1.5px hsl(150 30% 92% / .4); }
-.gl-dot svg { display: none; }
-.gl-cell[data-on] .gl-dot { background: hsl(150 30% 96%); box-shadow: none; }
-.gl-cell-label { order: 2; margin-top: 12px; font-size: 14px; font-weight: 700; color: hsl(var(--vw-dim)); }
-.gl-cell-note { order: 3; }
-.gl-rail { top: calc(clamp(46px, 7.4vh, 74px) + 14px); height: 1px; background: hsl(150 30% 92% / .2); }
-.gl-rail-fill { background: hsl(150 30% 96%); box-shadow: none; }
-.gl-rail-start { display: none; }
-.gl-rail-you { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: hsl(var(--glow)); box-shadow: 0 0 0 3px hsl(160 40% 6%); filter: brightness(1.3); }
-.gl-rail-you b { bottom: auto; top: 16px; padding: 0; background: transparent; color: hsl(var(--glow)); font-size: 12px; font-weight: 700; }
-
-.gl-cell[aria-current="true"] .gl-thumb { transform: translateY(-4px) scale(1.12); }
-.gl-cell[aria-current="true"] .gl-dot { transform: none; box-shadow: 0 0 0 4px hsl(160 40% 6%), 0 0 0 5px hsl(150 30% 96%); background: hsl(150 30% 96%); }
-.gl-cell[aria-current="true"] .gl-cell-label { color: #fff; }
-.gl-cell[aria-current="true"]::after { display: none; }
-.gl-cell-note[data-strong] { color: hsl(150 30% 96%); font-weight: 600; }
-@media (prefers-reduced-motion: reduce) { .gl-piece > * { animation: none; } .gl-ruler-fill { transition: none; } }
-.gl-title { padding-top: .1em; }
