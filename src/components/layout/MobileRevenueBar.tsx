@@ -31,8 +31,8 @@ export function MobileRevenueBar() {
 
   return (
     <>
-      <div className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur xl:hidden">
-        <div className="flex items-center gap-2 px-3.5 py-2.5">
+      <div className="relative z-20 xl:hidden">
+        <div className="flex items-center gap-2 px-3.5 pb-1 pt-2">
           <Link to="/dashboard" className="flex shrink-0 items-center gap-2" aria-label="Início">
             <VenxpayLogo size={30} />
             <span className="hidden font-heading text-[18px] font-extrabold tracking-[-0.04em] text-foreground min-[460px]:inline">vempra<span className="text-primary">pay</span></span>

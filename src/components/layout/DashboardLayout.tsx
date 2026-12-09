@@ -121,7 +121,7 @@ function DashboardLayoutInner() {
  type="button"
  onClick={() => navigate(kycBannerInfo.to)}
  className={cn(
- "seller-clickable relative z-20 flex w-full cursor-pointer items-center gap-2.5 border-b px-4 py-2.5 lg:px-8",
+ "seller-clickable relative z-20 mx-3 mt-2 flex cursor-pointer items-center gap-2.5 rounded-2xl border px-4 py-2.5 sm:mx-5 md:mx-8",
  kycBannerInfo.tone === "alert" ? "border-destructive/20 bg-destructive/[0.08] text-destructive hover:bg-destructive/[0.12]" : "border-warning/20 bg-warning/[0.08] text-warning hover:bg-warning/[0.12]",
  )}
  >
