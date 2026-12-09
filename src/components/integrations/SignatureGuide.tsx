@@ -24,10 +24,10 @@ const HEADERS: Array<[string, string]> = [
   ["X-Venxpay-Timestamp", "Hora do envio em segundos"],
 ];
 
-export function SignatureGuide() {
+export function SignatureGuide({ flat = false }: { flat?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   return (
-    <section className="vp-sheet overflow-hidden">
+    <section className={cn("overflow-hidden", flat ? "rounded-[20px] bg-muted/50" : "vp-sheet")}>
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="sig-guide" className="flex w-full items-center gap-4 px-5 py-4 text-left sm:px-7">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-accent text-accent-foreground"><ShieldCheck className="h-5 w-5" /></span>
         <span className="min-w-0 flex-1">

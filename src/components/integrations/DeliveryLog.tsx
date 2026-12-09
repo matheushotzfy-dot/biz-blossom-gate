@@ -36,8 +36,6 @@ export interface DeliveryLogProps {
   onLoadMore: () => void;
   onResend: (d: DeliveryRow) => void;
   resendingId: string | null;
-  onResendFailed: () => void;
-  bulkBusy: boolean;
   onTest: () => void;
 }
 
@@ -84,7 +82,7 @@ export function DeliveryLog(p: DeliveryLogProps) {
 
   return (
     <div>
-      <div className="flex flex-col gap-3 px-5 pb-3 pt-5 sm:px-7 min-[1500px]:flex-row min-[1500px]:items-center min-[1500px]:justify-between">
+      <div className="px-5 pb-3 pt-5 sm:px-7">
         <FilterPills<StatusFilter>
           label="Filtrar entregas" value={status} onChange={(v) => { setStatus(v); setShown(PAGE); }}
           options={[
@@ -94,12 +92,6 @@ export function DeliveryLog(p: DeliveryLogProps) {
             { value: "success", label: "Entregues", count: counts.success },
           ]}
         />
-        {counts.failed > 0 && p.endpoint.is_active && (
-          <button type="button" className="vp-ghost !h-10 shrink-0 self-start sm:self-auto" disabled={p.bulkBusy} onClick={p.onResendFailed}>
-            {p.bulkBusy ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <RefreshCw className="h-4 w-4" />}
-            Reenviar {counts.failed === 1 ? "a que falhou" : `as ${counts.failed} que falharam`}
-          </button>
-        )}
       </div>
 
       {filtered.length === 0 ? (

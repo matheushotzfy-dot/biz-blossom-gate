@@ -229,3 +229,29 @@ export function webhookErrorMessage(err: unknown, fallback: string): string {
   if (/row-level|permission/i.test(raw)) return "Você não tem permissão para esta ação.";
   return fallback;
 }
+
+/* ── Situação de um endpoint, numa etiqueta só ── */
+export type HealthKind = "ok" | "failing" | "retrying" | "paused" | "idle";
+export interface EndpointHealth { kind: HealthKind; label: string; detail: string; failed: number }
+
+/**
+ * O que a lista mostra para cada endpoint. A etiqueta vem da entrega mais recente (pausado vence tudo);
+ * o detalhe conta as últimas entregas concluídas, sem misturar com as que ainda estão andando.
+ */
+export function endpointHealth(newestFirst: Array<Pick<DeliveryRow, "status" | "attempt">> | undefined, active: boolean): EndpointHealth {
+  const sample = (newestFirst ?? []).slice(0, PULSE_SIZE);
+  let ok = 0, bad = 0, wait = 0;
+  for (const r of sample) { const k = deliveryKind(r); if (k === "success") ok++; else if (k === "exhausted") bad++; else wait++; }
+  const done = ok + bad;
+  const detail = sample.length === 0 ? "Nenhuma entrega ainda"
+    : done === 0 ? `${wait} em andamento`
+    : bad > 0 ? `${bad} de ${done} ${bad === 1 ? "falhou" : "falharam"}`
+    : `${ok} de ${done} ${done === 1 ? "entregue" : "entregues"}`;
+  if (!active) return { kind: "paused", label: "Pausado", detail: "Não recebe eventos", failed: bad };
+  const last = sample[0];
+  if (!last) return { kind: "idle", label: "Sem entregas", detail, failed: 0 };
+  const k = deliveryKind(last);
+  if (k === "exhausted") return { kind: "failing", label: "Com falha", detail, failed: bad };
+  if (k !== "success") return { kind: "retrying", label: k === "retrying" ? "Tentando de novo" : "Enviando", detail, failed: bad };
+  return { kind: "ok", label: "Funcionando", detail, failed: bad };
+}

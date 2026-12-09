@@ -4,13 +4,14 @@
  * preenche com 5 tentativas e esperas crescentes. Teste e reenvio passam por RPCs (enqueue_test_webhook,
  * resend_webhook_delivery, resend_failed_webhook_deliveries): o vendedor não escreve na fila direto.
  *
- * A tela é um painel por endpoint: cartões com o "pulso" de cada um no topo, e embaixo o endpoint aberto com
- * chave, eventos, teste ao vivo e histórico em que cada entrega abre no lugar (payload, resposta, o que fazer, reenviar).
+ * A tela (revisão de 2026-12-09): cabeçalho com o que é e "Novo endpoint"; à esquerda os endpoints, cada um com a
+ * situação numa etiqueta; à direita o endpoint aberto em três abas (Entregas, Testar, Configurações). No celular a
+ * lista e o endpoint se alternam.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, KeyRound } from "lucide-react";
+import { AlertCircle, KeyRound, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -18,17 +19,16 @@ import { useInvalidateAll, useWebhooks } from "@/hooks/useQueryData";
 import { Seo } from "@/components/Seo";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
 import { EndpointDialog, WebhookSecretDialog, type EndpointTarget, type EndpointValues, type RevealedSecret } from "@/components/integrations/EndpointDialog";
-import { EndpointDeck } from "@/components/integrations/EndpointDeck";
-import { EndpointPanel } from "@/components/integrations/EndpointPanel";
+import { EndpointList } from "@/components/integrations/EndpointList";
+import { EndpointDetail, type EndpointTab } from "@/components/integrations/EndpointDetail";
 import { DeliveryLog } from "@/components/integrations/DeliveryLog";
 import { TestTracker } from "@/components/integrations/TestTracker";
 import { WebhookWelcome } from "@/components/integrations/WebhookWelcome";
-import { SignatureGuide } from "@/components/integrations/SignatureGuide";
 import type { SaveResult } from "@/components/integrations/KeyDialogs";
 import { LOG_PAGE, useDeliveryLog, usePulses } from "@/components/integrations/useWebhookFeed";
 import { ConfirmDialog } from "@/components/seller-ui/confirm";
 import {
-  DEFAULT_TEST_EVENT, MAX_ENDPOINTS, generateWebhookSecret, hostOf, webhookErrorMessage,
+  DEFAULT_TEST_EVENT, MAX_ENDPOINTS, endpointHealth, generateWebhookSecret, hostOf, webhookErrorMessage,
   type DeliveryRow, type WebhookRow,
 } from "@/components/integrations/webhookMeta";
 
@@ -47,7 +47,10 @@ export default function Webhooks() {
   const [params] = useSearchParams();
   const [selectedId, setSelectedId] = useState<string | null>(() => params.get("e"));
   const selected = hooks.find((h) => h.id === selectedId) ?? hooks[0] ?? null;
-  const select = setSelectedId;
+  // No celular a lista e o endpoint se alternam: `opened` diz se a pessoa abriu um (no computador os dois aparecem).
+  const [opened, setOpened] = useState<boolean>(() => !!params.get("e"));
+  const [tab, setTab] = useState<EndpointTab>("deliveries");
+  const select = useCallback((id: string) => { setSelectedId(id); setOpened(true); }, []);
 
   const ids = useMemo(() => hooks.map((h) => h.id), [hooks]);
   const pulses = usePulses(user?.id, ids);
@@ -64,7 +67,7 @@ export default function Webhooks() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [tracked, setTracked] = useState<Tracked | null>(null);
 
-  useEffect(() => { setLimit(LOG_PAGE); setExpandedId(null); }, [selected?.id]);
+  useEffect(() => { setLimit(LOG_PAGE); setExpandedId(null); setTab("deliveries"); }, [selected?.id]);
 
   const refreshFeed = useCallback(() => {
     void qc.invalidateQueries({ queryKey: ["webhook-pulses"] });
@@ -107,7 +110,8 @@ export default function Webhooks() {
     const { data, error } = await supabase.rpc("enqueue_test_webhook", args);
     setBusyId(null);
     if (error || !data) { toast.error(webhookErrorMessage(error, "Não foi possível enviar o teste.")); return; }
-    select(endpointId); setExpandedId(null);
+    if (selected?.id !== endpointId) select(endpointId);
+    setExpandedId(null);
     setTracked({ id: String(data), endpointId, event, verb: "Teste" });
     refreshFeed();
   };
@@ -149,7 +153,7 @@ export default function Webhooks() {
       setConfirmBusy(false);
       if (error) { toast.error("Não foi possível excluir o endpoint."); return; }
       setConfirm(null); toast.success("Endpoint excluído.");
-      setSelectedId(null);
+      setSelectedId(null); setOpened(false);
       refreshFeed();
     }
     await refreshConfigs();
@@ -157,6 +161,7 @@ export default function Webhooks() {
 
   const openTracked = () => {
     if (!tracked) return;
+    setTab("deliveries");
     setExpandedId(tracked.id);
     window.setTimeout(() => document.getElementById(`dl-${tracked.id}`)?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 60);
   };
@@ -165,41 +170,56 @@ export default function Webhooks() {
   const activeTracked = tracked && selected && tracked.endpointId === selected.id ? tracked : null;
   const trackedRow = activeTracked ? (log.data ?? []).find((r) => r.id === activeTracked.id) ?? null : null;
 
+  const pulseFor = (id: string) => pulses.data?.[id];
+  const canCreate = hooks.length < MAX_ENDPOINTS;
+
   return (
     <div className="vp-fade space-y-5 pb-6 md:space-y-6">
       <Seo title="Webhooks | Vemprapay" description="Receba pagamentos, reembolsos e saques no seu sistema, em tempo real." path="/integracoes?tab=webhooks" noindex />
 
-      {/* Sem cabeçalho grande: a aba "Webhooks" já está marcada logo acima. A lista de endpoints fica à esquerda e o endpoint aberto à direita. */}
-      <h1 className="sr-only">Webhooks</h1>
+      {!noEndpoints && (
+        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0">
+            <h1 className="font-heading text-[26px] font-extrabold leading-tight tracking-[-0.035em] text-foreground md:text-[30px]">Webhooks</h1>
+            <p className="mt-1 max-w-[60ch] text-[14.5px] leading-relaxed text-muted-foreground">A cada venda, reembolso ou saque, avisamos o endereço que você cadastrar. Se ele não responder, tentamos de novo.</p>
+          </div>
+          {canCreate
+            ? <button type="button" className="vp-cta" onClick={() => setTarget({ mode: "create" })}><Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />Novo endpoint</button>
+            : <p className="text-[13px] text-muted-foreground">Limite de {MAX_ENDPOINTS} endpoints atingido.</p>}
+        </header>
+      )}
+      {noEndpoints && <h1 className="sr-only">Webhooks</h1>}
 
       {configsError ? (
         <section className="vp-sheet">
           <EmptyPanel icon={<AlertCircle className="h-7 w-7" strokeWidth={1.8} />} title="Não foi possível carregar os endpoints" text="Confira sua conexão e tente de novo. Seus endpoints continuam salvos." action={<button type="button" className="vp-ghost" onClick={() => { void refetchConfigs(); }}>Tentar de novo</button>} />
         </section>
       ) : loadingConfigs ? (
-        <div className="space-y-4" aria-busy="true">
-          <div className="vp-skel h-[150px] !rounded-[22px]" />
-          <div className="vp-skel h-[360px] !rounded-[22px]" />
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[340px_minmax(0,1fr)]" aria-busy="true">
+          <div className="vp-skel h-[220px] !rounded-[22px]" />
+          <div className="vp-skel h-[420px] !rounded-[22px]" />
         </div>
       ) : noEndpoints ? (
         <WebhookWelcome onCreate={() => setTarget({ mode: "create" })} />
       ) : (
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
-          <div className="xl:sticky xl:top-4">
-            <EndpointDeck rows={hooks} pulses={pulses.data} selectedId={selected?.id ?? null} onSelect={select}
-              onCreate={hooks.length < MAX_ENDPOINTS ? () => setTarget({ mode: "create" }) : undefined} />
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
+          <div className={opened ? "hidden xl:block xl:sticky xl:top-4" : "xl:sticky xl:top-4"}>
+            <EndpointList rows={hooks} pulses={pulses.data} selectedId={selected?.id ?? null} onSelect={select} />
           </div>
 
-          <div className="min-w-0 space-y-5">
+          <div className={opened ? "min-w-0" : "hidden min-w-0 xl:block"}>
           {selected && (
-            <EndpointPanel
+            <EndpointDetail
               key={selected.id}
-              w={selected} busy={busyId === selected.id}
+              w={selected} health={endpointHealth(pulseFor(selected.id), selected.is_active)}
+              tab={tab} onTab={setTab} busy={busyId === selected.id}
+              onBack={() => setOpened(false)}
               onToggle={() => void toggle(selected)}
               onTest={(event) => void sendTest(selected.id, event)}
               onEdit={() => setTarget({ mode: "edit", id: selected.id, url: selected.url, events: selected.events ?? [] })}
               onRotate={() => setConfirm({ kind: "rotate", w: selected })}
               onDelete={() => setConfirm({ kind: "delete", w: selected })}
+              onResendFailed={() => void resendFailed(selected)} bulkBusy={bulkBusy}
               tracker={activeTracked ? <TestTracker row={trackedRow} event={activeTracked.event} verb={activeTracked.verb} onOpen={openTracked} onDismiss={() => setTracked(null)} /> : undefined}
             >
               <DeliveryLog
@@ -207,13 +227,10 @@ export default function Webhooks() {
                 endpoint={selected} expandedId={expandedId} onExpand={setExpandedId} trackedId={activeTracked?.id ?? null}
                 limit={limit} onLoadMore={() => setLimit((n) => n + LOG_PAGE)}
                 onResend={(d) => void resend(d)} resendingId={resendingId}
-                onResendFailed={() => void resendFailed(selected)} bulkBusy={bulkBusy}
-                onTest={() => void sendTest(selected.id)}
+                onTest={() => setTab("test")}
               />
-            </EndpointPanel>
+            </EndpointDetail>
           )}
-
-          <SignatureGuide />
           </div>
         </div>
       )}
@@ -227,7 +244,7 @@ export default function Webhooks() {
       <WebhookSecretDialog
         value={revealed}
         onClose={() => setRevealed(null)}
-        onTest={revealed?.endpointId ? () => { const id = revealed.endpointId!; setRevealed(null); void sendTest(id); } : undefined}
+        onTest={revealed?.endpointId ? () => { const id = revealed.endpointId!; setRevealed(null); setTab("test"); void sendTest(id); } : undefined}
       />
 
       <ConfirmDialog
