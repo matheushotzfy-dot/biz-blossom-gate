@@ -5624,3 +5624,55 @@ html.vp-admin :is([role="dialog"], [role="alertdialog"]) button[class*="group/bt
 /* Cabeçalho dos diálogos antigos (sem o ícone redondo): mesmo respiro e fio dos novos. */
 html.vp-admin [role="dialog"][class*="left-[50%]"] > .flex.flex-col.space-y-1\.5:first-child { padding-bottom: 14px; border-bottom: 1px solid hsl(var(--border)); }
 html.vp-admin [role="dialog"] button[class*="absolute"][class*="right-4"][class*="top-4"] { border-radius: 999px !important; width: 34px; height: 34px; }
+
+/* ── Verificação da conta em popup grande (2026-12-09) ──
+   Esquerda (kv-rail): o andamento, documento por documento. Direita (kv-main): o documento da vez, com o desenho de
+   como a foto deve ficar, o que ela precisa ter e a área de envio. No celular ocupa a tela e as etapas viram uma faixa. */
+[role="dialog"].kv-dialog { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 0; width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; padding: 0; overflow: hidden; border: 0; border-radius: 0 !important; background: hsl(var(--card)); }
+[role="dialog"].kv-dialog > button[class*="absolute"] { right: 16px; top: 16px; z-index: 3; width: 40px; height: 40px; border-radius: 999px !important; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); opacity: 1; color: hsl(var(--muted-foreground)); }
+.kv-rail { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 20px 18px 14px; background: hsl(var(--muted) / .55); border-bottom: 1px solid hsl(var(--border)); }
+.kv-steps { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.kv-steps li { flex: 1 0 auto; min-width: 0; }
+.kv-step { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border-radius: 16px !important; border: 1.5px solid transparent; background: hsl(var(--card)); text-align: left; transition: border-color .18s ease, background-color .18s ease, transform .12s ease; }
+.kv-step:active:not(:disabled) { transform: scale(.98); }
+.kv-step[aria-current="step"] { border-color: hsl(var(--primary)); }
+.kv-step-mark { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: hsl(var(--muted)); font-size: 13px; font-weight: 800; color: hsl(var(--muted-foreground)); transition: background-color .25s ease, color .25s ease; }
+.kv-step[data-done="true"] .kv-step-mark { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.kv-step-name { display: block; font-size: 14.5px; font-weight: 700; line-height: 1.2; color: hsl(var(--foreground)); }
+.kv-step-state { display: block; margin-top: 1px; font-size: 12.5px; color: hsl(var(--muted-foreground)); }
+.kv-step[data-done="true"] .kv-step-state { color: hsl(var(--primary)); font-weight: 600; }
+.kv-private { display: none; gap: 10px; align-items: flex-start; margin: auto 0 0; font-size: 12.5px; line-height: 1.45; color: hsl(var(--muted-foreground)); }
+.kv-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.kv-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 18px 22px; }
+.kv-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; animation: kvIn .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes kvIn { from { opacity: 0; transform: translateX(10px); } }
+.kv-guide { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 14px; align-items: center; padding: 14px; border-radius: 20px; background: hsl(var(--muted) / .55); }
+.kv-sketch { display: block; width: 100%; height: auto; }
+.kv-rules { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.4; color: hsl(var(--foreground)); }
+.kv-rules li { display: flex; gap: 9px; align-items: flex-start; }
+.kv-rules svg { flex: none; margin-top: 3px; color: hsl(var(--primary)); }
+.kv-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: none; padding: 14px 18px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
+@media (min-width: 900px) {
+  [role="dialog"].kv-dialog { grid-template-columns: 320px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); width: min(980px, calc(100vw - 48px)); max-width: none; height: min(680px, 92dvh); border: 1px solid hsl(var(--border)); border-radius: 32px !important; }
+  [role="dialog"].kv-dialog > button[class*="absolute"] { right: 22px; top: 22px; }
+  .kv-rail { gap: 22px; padding: 30px 24px 26px; border-bottom: 0; border-right: 1px solid hsl(var(--border)); overflow-y: auto; }
+  .kv-rail .pr-9 { padding-right: 0; }
+  .kv-steps { flex-direction: column; overflow: visible; }
+  .kv-step { padding: 12px 14px; }
+  .kv-private { display: flex; }
+  .kv-body { padding: 34px 36px 26px; }
+  .kv-stage { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+  .kv-guide { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 22px; }
+  .kv-sketch { max-width: 260px; margin: 0 auto; }
+  .kv-foot { padding: 18px 36px 22px; }
+}
+@media (max-width: 899px) {
+  .kv-steps li { flex: 1 1 0; }
+  .kv-step { padding: 8px 10px; gap: 8px; }
+  .kv-step-mark { width: 26px; height: 26px; }
+  .kv-step-state { display: none; }
+  .kv-foot button { white-space: nowrap; }
+  .kv-foot .vp-cta { flex: 1; justify-content: center; padding-left: 12px; padding-right: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .kv-stage { animation: none; } }
+

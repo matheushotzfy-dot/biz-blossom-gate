@@ -6,13 +6,14 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Send, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock, Lock, Send, ShieldCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfile } from "@/hooks/useProfile";
 import { useKycStatus } from "@/hooks/useKycStatus";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { DialogBody, DialogError, DialogFoot, DialogHead, dialogBox } from "@/components/seller-ui/form";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DialogError } from "@/components/seller-ui/form";
+import { KycGuide } from "./kyc/KycGuide";
 import { cn } from "@/lib/utils";
 import { BASE_STEPS, CNPJ_STEP, type KycDocType } from "./kyc/kycSteps";
 import { DocSlot } from "./account/DocSlot";
@@ -100,92 +101,112 @@ export function KycOnboardingPopup() {
 
   if (!step) return null;
 
+  const subtitle = finished ? "Agora é com a nossa equipe." : "A verificação libera os saques. Leva uns 2 minutos.";
+
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v && !busy && !sending) void later(); }}>
-      <DialogContent className={dialogBox("lg")} onInteractOutside={(e) => { if (busy || sending) e.preventDefault(); }}>
-        <DialogHead
-          icon={finished ? <CheckCircle2 className="h-6 w-6" /> : <ShieldCheck className="h-6 w-6" />}
-          title={finished ? "Documentos enviados" : kyc.state === "rejected" ? "Envie os documentos de novo" : "Verifique sua conta"}
-          subtitle={finished ? "Agora é com a nossa equipe." : "A verificação libera os saques. Leva poucos minutos."}
-        />
-
-        {finished ? (
-          <DialogBody>
-            <p className="text-[15px] leading-relaxed text-foreground">
-              A equipe vai conferir os {steps.length} documentos. Quando a análise terminar, você recebe um aviso no painel e a situação aparece em Minha conta, na aba Identidade.
-            </p>
-            <ul className="flex flex-wrap gap-2" aria-label="Documentos enviados">
-              {steps.map((s) => (
-                <li key={s.type} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-3 text-[13px] font-semibold text-accent-foreground"><CheckCircle2 className="h-4 w-4" aria-hidden />{s.short}</li>
-              ))}
-            </ul>
-          </DialogBody>
-        ) : (
-          <DialogBody>
-            {kyc.state === "rejected" && profile?.kyc_rejection_reason && (
-              <p className="rounded-[16px] bg-destructive/10 px-4 py-3 text-[14px] leading-relaxed text-destructive"><span className="font-bold">Motivo da reprovação: </span>{profile.kyc_rejection_reason}</p>
-            )}
-            <div>
-              <div className="flex items-center justify-between text-[13px] text-muted-foreground">
-                <span>{doneCount} de {steps.length} enviados</span>
-                <span className="tabular-nums">Etapa {current + 1} de {steps.length}</span>
-              </div>
-              <div className="mt-2 flex gap-1.5" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={doneCount} aria-label="Documentos enviados">
-                {steps.map((s) => <span key={s.type} className={cn("h-1.5 flex-1 rounded-full", sent(s.type) ? "bg-primary" : "bg-muted")} />)}
-              </div>
-              <ol className="mt-4 flex flex-wrap gap-2 p-0" style={{ listStyle: "none" }}>
-                {steps.map((s, i) => (
-                  <li key={s.type}>
-                    <button
-                      type="button"
-                      onClick={() => { setProblem(null); setCurrent(i); }}
-                      aria-current={i === current ? "step" : undefined}
-                      className={cn("vp-pill !h-9 gap-1.5 px-3.5 text-[13px]", i === current ? "bg-accent text-accent-foreground" : "")}
-                    >
-                      {sent(s.type) ? <CheckCircle2 className="h-4 w-4 text-primary" aria-hidden /> : <span className="tabular-nums text-muted-foreground">{i + 1}</span>}
-                      {s.short}
-                    </button>
-                  </li>
-                ))}
-              </ol>
+      <DialogContent className="kv-dialog" aria-describedby={undefined} onInteractOutside={(e) => { if (busy || sending) e.preventDefault(); }}>
+        {/* ── Lado do andamento: o que falta, o que já foi ── */}
+        <aside className="kv-rail">
+          <div className="flex items-start gap-3.5">
+            <span aria-hidden className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">{finished ? <CheckCircle2 className="h-6 w-6" /> : <ShieldCheck className="h-6 w-6" />}</span>
+            <div className="min-w-0 pr-9">
+              <DialogTitle className="font-heading text-[21px] font-extrabold leading-tight tracking-[-0.03em] text-foreground">{finished ? "Documentos enviados" : kyc.state === "rejected" ? "Envie os documentos de novo" : "Verifique sua conta"}</DialogTitle>
+              <p className="mt-1 text-[13.5px] leading-snug text-muted-foreground">{subtitle}</p>
             </div>
-            {docs.isError ? (
-              <p role="alert" className="text-[14px] text-destructive">Não conseguimos conferir o que já foi enviado. <button type="button" className="font-semibold underline" onClick={() => void docs.refetch()}>Tentar de novo</button></p>
-            ) : (
-              <div className="mx-auto w-full max-w-[360px]">
-                <DocSlot step={step} doc={docs.data?.docs[step.type]} editable={!docs.isLoading} busy={busy === step.type} problem={problem} onFile={(f) => void upload(f)} />
-              </div>
-            )}
-          </DialogBody>
-        )}
+          </div>
 
-        {sendError && <DialogError>{sendError}</DialogError>}
+          <div className="kv-progress">
+            <div className="flex items-center justify-between text-[13px] text-muted-foreground">
+              <span>{doneCount} de {steps.length} enviados</span>
+              {!finished && <span className="tabular-nums">Etapa {current + 1} de {steps.length}</span>}
+            </div>
+            <div className="mt-2 flex gap-1.5" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={doneCount} aria-label="Documentos enviados">
+              {steps.map((s) => <span key={s.type} className={cn("h-1.5 flex-1 rounded-full transition-colors duration-300", sent(s.type) ? "bg-primary" : "bg-border")} />)}
+            </div>
+          </div>
 
-        <DialogFoot
-          lead={finished ? undefined : (
-            <button type="button" onClick={() => void later()} disabled={!!busy || sending} className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-muted-foreground hover:text-foreground">
-              <Clock className="h-4 w-4" aria-hidden />Fazer depois
-            </button>
-          )}
-        >
+          <ol className="kv-steps">
+            {steps.map((s, i) => (
+              <li key={s.type}>
+                <button
+                  type="button"
+                  disabled={finished}
+                  onClick={() => { setProblem(null); setCurrent(i); }}
+                  aria-current={!finished && i === current ? "step" : undefined}
+                  data-done={sent(s.type)}
+                  className="kv-step"
+                >
+                  <span className="kv-step-mark" aria-hidden>{sent(s.type) ? <CheckCircle2 className="h-[18px] w-[18px]" /> : i + 1}</span>
+                  <span className="min-w-0">
+                    <span className="kv-step-name">{s.short}</span>
+                    <span className="kv-step-state">{sent(s.type) ? "Enviado" : "Falta enviar"}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+
+          <p className="kv-private"><Lock className="h-4 w-4 shrink-0" aria-hidden />Seus documentos ficam em área privada. Só a equipe que faz a análise consegue abrir.</p>
+        </aside>
+
+        {/* ── Lado do documento da vez ── */}
+        <div className="kv-main">
           {finished ? (
-            <>
-              <button type="button" className="vp-ghost h-11 px-5" onClick={() => { setOpen(false); navigate("/perfil?tab=identidade"); }}>Ver a verificação</button>
-              <button type="button" className="vp-cta h-11 px-6" onClick={() => setOpen(false)}>Fechar</button>
-            </>
-          ) : allDone ? (
-            <button type="button" className="vp-cta h-11 px-6" onClick={() => void submit()} disabled={sending || !!busy}>
-              <Send className="h-4 w-4" aria-hidden />{sending ? "Enviando…" : "Enviar para análise"}
-            </button>
+            <div className="kv-body grid content-center justify-items-center gap-5 text-center">
+              <span aria-hidden className="pc-done"><CheckCircle2 className="h-9 w-9" /></span>
+              <p className="max-w-[420px] text-[16px] leading-relaxed text-foreground">
+                A equipe vai conferir os {steps.length} documentos. Quando a análise terminar, você recebe um aviso no painel e a situação aparece em Minha conta, na aba Identidade.
+              </p>
+              <ul className="flex flex-wrap justify-center gap-2" aria-label="Documentos enviados">
+                {steps.map((s) => (
+                  <li key={s.type} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-3 text-[13px] font-semibold text-accent-foreground"><CheckCircle2 className="h-4 w-4" aria-hidden />{s.short}</li>
+                ))}
+              </ul>
+            </div>
           ) : (
-            <>
-              <button type="button" className="vp-ghost h-11 px-4" onClick={() => { setProblem(null); setCurrent((c) => Math.max(0, c - 1)); }} disabled={current === 0 || !!busy} aria-label="Documento anterior"><ArrowLeft className="h-4 w-4" aria-hidden /></button>
-              <button type="button" className="vp-cta h-11 px-6" onClick={() => { setProblem(null); setCurrent((c) => Math.min(steps.length - 1, c + 1)); }} disabled={current >= steps.length - 1 || !!busy}>
-                Próximo documento<ArrowRight className="h-4 w-4" aria-hidden />
-              </button>
-            </>
+            <div className="kv-body">
+              {kyc.state === "rejected" && profile?.kyc_rejection_reason && (
+                <p className="mb-5 rounded-[16px] bg-destructive/10 px-4 py-3 text-[14px] leading-relaxed text-destructive"><span className="font-bold">Motivo da reprovação: </span>{profile.kyc_rejection_reason}</p>
+              )}
+              {docs.isError ? (
+                <p role="alert" className="text-[14px] text-destructive">Não conseguimos conferir o que já foi enviado. <button type="button" className="font-semibold underline" onClick={() => void docs.refetch()}>Tentar de novo</button></p>
+              ) : (
+                <div className="kv-stage" key={step.type}>
+                  <KycGuide step={step} />
+                  <DocSlot step={step} doc={docs.data?.docs[step.type]} editable={!docs.isLoading} busy={busy === step.type} problem={problem} onFile={(f) => void upload(f)} />
+                </div>
+              )}
+            </div>
           )}
-        </DialogFoot>
+
+          {sendError && <DialogError>{sendError}</DialogError>}
+
+          <div className="kv-foot">
+            {!finished && (
+              <button type="button" onClick={() => void later()} disabled={!!busy || sending} className="mr-auto inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-muted-foreground hover:text-foreground">
+                <Clock className="h-4 w-4" aria-hidden />Fazer depois
+              </button>
+            )}
+            {finished ? (
+              <>
+                <button type="button" className="vp-ghost !h-12 px-5" onClick={() => { setOpen(false); navigate("/perfil?tab=identidade"); }}>Ver a verificação</button>
+                <button type="button" className="vp-cta !h-12 px-7" onClick={() => setOpen(false)}>Fechar</button>
+              </>
+            ) : allDone ? (
+              <button type="button" className="vp-cta !h-12 px-7" onClick={() => void submit()} disabled={sending || !!busy}>
+                <Send className="h-4 w-4" aria-hidden />{sending ? "Enviando…" : "Enviar para análise"}
+              </button>
+            ) : (
+              <>
+                <button type="button" className="vp-ghost !h-12 px-4" onClick={() => { setProblem(null); setCurrent((c) => Math.max(0, c - 1)); }} disabled={current === 0 || !!busy} aria-label="Documento anterior"><ArrowLeft className="h-4 w-4" aria-hidden /></button>
+                <button type="button" className="vp-cta !h-12 px-7" onClick={() => { setProblem(null); setCurrent((c) => Math.min(steps.length - 1, c + 1)); }} disabled={current >= steps.length - 1 || !!busy}>
+                  Próximo documento
+                </button>
+              </>
+            )}
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   );
