@@ -5400,6 +5400,66 @@ html.vp-seller [role="dialog"] input.pc-amount-input.pc-amount-input {
 @keyframes pcDone { from { transform: scale(.5); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .pc-wait, .pc-done { animation: none; } }
 
+/* Cobrar via Pix em tamanho de aplicativo (2026-12-09): à esquerda quem cobra (valor grande, teclado de maquininha,
+   atalhos), à direita o que o cliente vê (o "bilhete" com valor, QR Code e situação) sobre o verde da marca.
+   No celular ocupa a tela: primeiro o teclado; depois de gerar, o bilhete em cima e as ações embaixo. */
+[role="dialog"].pc-dialog { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; padding: 0; overflow: hidden; border: 0; border-radius: 0 !important; background: hsl(var(--card)); }
+[role="dialog"].pc-dialog > button[class*="absolute"] { right: 18px; top: 18px; z-index: 3; width: 40px; height: 40px; border-radius: 999px !important; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); opacity: 1; color: hsl(var(--muted-foreground)); }
+.pc-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: hsl(var(--card)); }
+.pc-head { display: flex; align-items: center; gap: 14px; flex: none; padding: 20px 20px 6px; }
+.pc-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 20px 20px; }
+.pc-foot { flex: none; padding: 14px 20px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
+html.vp-seller [role="dialog"] input.pc-amount-input.pc-amount-input { height: 68px; font-size: 58px !important; }
+.pc-amount { border-bottom: 0; padding-bottom: 0; }
+.pc-chip { height: 38px; padding: 0 16px; border-radius: 999px !important; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); font-size: 13.5px; font-weight: 600; color: hsl(var(--foreground)); transition: background-color .16s ease, border-color .16s ease, transform .12s ease; }
+.pc-chip:hover:not(:disabled) { background: hsl(var(--accent)); border-color: transparent; }
+.pc-chip:active:not(:disabled) { transform: scale(.96); }
+.pc-chip[data-quiet="true"] { border-color: transparent; color: hsl(var(--muted-foreground)); }
+.pc-keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 380px; margin: 18px auto 0; }
+.pc-key { display: grid; place-items: center; height: 58px; border-radius: 18px !important; background: hsl(var(--muted)); font-size: 24px; font-weight: 700; letter-spacing: -.02em; color: hsl(var(--foreground)); font-variant-numeric: tabular-nums; transition: background-color .14s ease, transform .1s ease; -webkit-tap-highlight-color: transparent; user-select: none; }
+.pc-key:hover:not(:disabled) { background: hsl(var(--accent)); }
+.pc-key:active:not(:disabled) { transform: scale(.94); background: hsl(var(--primary) / .18); }
+.pc-track { display: grid; gap: 0; margin: 6px 0 0; padding: 0; list-style: none; }
+.pc-track[data-after="true"] { margin-top: 18px; padding-top: 12px; border-top: 1px solid hsl(var(--border)); }
+.pc-track li { position: relative; display: flex; align-items: center; gap: 12px; padding: 9px 0; font-size: 14.5px; font-weight: 600; color: hsl(var(--muted-foreground)); }
+.pc-track li span { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: hsl(var(--muted)); font-size: 12.5px; font-weight: 800; }
+.pc-track li + li::before { content: ""; position: absolute; left: 12.5px; top: -9px; width: 1.5px; height: 18px; background: hsl(var(--border)); }
+.pc-track li[data-state="done"] { color: hsl(var(--foreground)); }
+.pc-track li[data-state="done"] span { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.pc-track li[data-state="now"] { color: hsl(var(--foreground)); }
+.pc-track li[data-state="now"] span { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); animation: pcWait 1.6s ease-in-out infinite; }
+.pc-stage { display: grid; place-items: center; min-width: 0; min-height: 0; padding: 20px; background: hsl(157 100% 21%); overflow-y: auto; }
+.pc-ticket { width: 100%; max-width: 360px; padding: 26px 22px 22px; border-radius: 28px; background: hsl(var(--card)); animation: pcTicket .36s cubic-bezier(.2,.8,.2,1); }
+@keyframes pcTicket { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+.pc-ticket-label { font-size: 13px; font-weight: 600; color: hsl(var(--muted-foreground)); }
+.pc-ticket-amount { margin-top: 2px; font-family: var(--font-heading, inherit); font-size: 38px; font-weight: 800; line-height: 1.1; letter-spacing: -.04em; color: hsl(var(--foreground)); font-variant-numeric: tabular-nums; }
+.pc-ticket-amount[data-empty="true"] { color: hsl(var(--muted-foreground) / .5); }
+.pc-qr { width: 236px; height: 236px; border: 1px solid hsl(var(--border)); }
+.pc-qr-ghost { border-style: dashed; border-width: 2px; background: transparent; color: hsl(var(--muted-foreground) / .55); }
+.pc-code { max-width: 100%; margin-top: 14px; padding: 9px 14px; border-radius: 12px; background: hsl(var(--muted)); font-size: 12.5px; color: hsl(var(--muted-foreground)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 859px) {
+  [role="dialog"].pc-dialog { grid-template-rows: auto minmax(0, 1fr); }
+  .pc-stage { order: -1; padding: 62px 16px 18px; }
+  .pc-stage[data-step="amount"] { display: none; }
+  .pc-dialog:has(.pc-stage:not([data-step="amount"])) .pc-head { display: none; }
+  .pc-dialog:has(.pc-stage[data-step="amount"]) { grid-template-rows: minmax(0, 1fr); }
+  .pc-ticket { padding: 20px 18px 18px; }
+  .pc-qr { width: 208px; height: 208px; }
+  .pc-qr svg { width: 180px; height: 180px; }
+}
+@media (min-width: 860px) {
+  [role="dialog"].pc-dialog { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: min(980px, calc(100vw - 48px)); max-width: none; height: min(760px, 94dvh); border: 1px solid hsl(var(--border)); border-radius: 32px !important; }
+  .pc-head { padding: 28px 32px 8px; }
+  .pc-scroll { padding: 16px 32px 24px; }
+  .pc-foot { padding: 18px 32px 22px; }
+  .pc-stage { padding: 32px; }
+  [role="dialog"].pc-dialog > button[class*="absolute"] { right: 22px; top: 22px; }
+}
+@media (min-width: 860px) and (max-height: 900px) { .pc-key { height: 50px; } .pc-keys { margin-top: 14px; } html.vp-seller [role="dialog"] input.pc-amount-input.pc-amount-input { height: 60px; font-size: 52px !important; } }
+@media (max-width: 420px) { .pc-chip { padding: 0 12px; } }
+@media (prefers-reduced-motion: reduce) { .pc-ticket, .pc-track li[data-state="now"] span { animation: none; } }
+
+
 /* ── Listas de cartões com tamanho ajustável (produtos, checkouts, áreas de membros) ── */
 .vp-zoom-grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min, 320px)), 1fr)); }
 
