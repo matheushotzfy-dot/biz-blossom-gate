@@ -7098,6 +7098,9 @@ export type Database = {
       }
       get_staff_seller_detail: { Args: { _seller: string }; Returns: Json }
       get_post_purchase_offer: { Args: { _transaction_id: string }; Returns: Json }
+      get_refund_fee_policy: { Args: never; Returns: Json }
+      get_refund_fee_rule: { Args: never; Returns: boolean }
+      admin_set_refund_fee_policy: { Args: { _return_fee: boolean; _reason: string }; Returns: Json }
       get_thank_you_summary: {
         Args: { _tx_id: string }
         Returns: {

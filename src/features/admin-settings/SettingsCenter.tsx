@@ -12,6 +12,7 @@ import { ReleasePanel } from "./ReleasePanel";
 import { SignupPanel } from "./SignupPanel";
 import { TicketPanel } from "./TicketPanel";
 import { ReservePanel } from "@/features/admin-reserve/ReservePanel";
+import { RefundFeePanel } from "./RefundFeePanel";
 import { SETTINGS_KEY, callRpc } from "./settingsApi";
 import { parseSettings } from "./settingsModel";
 
@@ -69,6 +70,7 @@ function Center({ onNavigate }: { onNavigate?: (tab: string) => void }) {
             <div className="space-y-5">
               <TicketPanel data={d} />
               <SignupPanel data={d} />
+              <RefundFeePanel />
             </div>
           </div>
           <ReservePanel />

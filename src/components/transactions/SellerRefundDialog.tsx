@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2, Undo2 } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -29,6 +29,12 @@ const refundableAmount = (tx: Pick<Tables<"transactions">, "amount" | "refunded_
  */
 export function SellerRefundDialog({ tx, onClose, onDone }: SellerRefundDialogProps) {
   const qc = useQueryClient();
+  // Se a plataforma fica com a taxa no reembolso, o seller devolve o valor inteiro: o popup avisa antes.
+  const feeRule = useQuery({
+    queryKey: ["refund-fee-rule"], staleTime: 5 * 60_000, enabled: !!tx,
+    queryFn: async () => { const { data, error } = await supabase.rpc("get_refund_fee_rule"); if (error) throw error; return data as boolean | null; },
+  });
+  const keepsFee = feeRule.data === false;
   // guarda a última venda para o texto não virar R$ 0,00 durante a animação de fechar
   const lastTx = useRef(tx);
   if (tx) lastTx.current = tx;
@@ -94,7 +100,7 @@ export function SellerRefundDialog({ tx, onClose, onDone }: SellerRefundDialogPr
   return (
     <Dialog open={!!tx} onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
       <DialogContent className={dialogBox("md")}>
-        <DialogHead icon={<Undo2 className="h-5 w-5" />} title="Reembolsar cliente" subtitle="O valor sai do seu saldo na hora." />
+        <DialogHead icon={<Undo2 className="h-5 w-5" />} title="Reembolsar cliente" subtitle={keepsFee ? "O valor inteiro sai do seu saldo na hora. A taxa da venda não é devolvida." : "O valor sai do seu saldo na hora."} />
         <form noValidate onSubmit={(e) => { void submit(e); }} className="flex min-h-0 flex-1 flex-col">
           <DialogBody>
             <div className="flex items-center justify-between gap-4 rounded-[16px] bg-muted/60 px-5 py-4">
