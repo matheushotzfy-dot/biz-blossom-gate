@@ -1,11 +1,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion, type PanInfo } from "framer-motion";
-import { Check, ChevronLeft, ChevronRight, CircleHelp, Flag, Gift, Lock, Package, Play, Share2, Truck, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleHelp, Flag, Gift, Package, Play, Share2, Target, Truck, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Dust } from "./Dust";
 import { PieceArt } from "./PieceArt";
 import type { AwardItem } from "./awards-data";
-import { claimHeadline, goalFraction, goalPercent, maskedBRL, railFraction, spokenBRL, type PieceState } from "./awardMeta";
+import { claimHeadline, goalPercent, maskedBRL, railFraction, spokenBRL, type PieceState } from "./awardMeta";
 
 /**
  * A sala das premiações, dentro do popup de tela cheia: um palco de cinema, sempre escuro.
@@ -48,7 +48,7 @@ export function stateLabel(state: PieceState): string {
     case "active": return "Resgate em andamento";
     case "delivered": return "Entregue";
     case "cancelled": return "Resgate cancelado";
-    default: return "Selada";
+    default: return "A conquistar";
   }
 }
 
@@ -59,7 +59,7 @@ function stateChip(state: PieceState) {
     case "active": return <Chip tone="glow"><Truck aria-hidden />{label}</Chip>;
     case "delivered": return <Chip tone="glow"><Check aria-hidden />{label}</Chip>;
     case "cancelled": return <Chip tone="dim">{label}</Chip>;
-    default: return <Chip tone="dim"><Lock aria-hidden />{label}</Chip>;
+    default: return <Chip tone="dim"><Target aria-hidden />{label}</Chip>;
   }
 }
 
@@ -127,8 +127,15 @@ function Action({ award, state, revenue, revenueKnown, claimsKnown, hidden, onCl
   );
 }
 
-function shelfCaption(state: PieceState, isNext: boolean, pct: number): string {
-  if (state.kind === "sealed") return isNext && pct > 0 ? `${pct}% da meta` : "Selada";
+/** "R$ 442 mil", "R$ 9,9 mi": quanto falta, curto o bastante para caber embaixo da miniatura. */
+export function shortMissing(value: number): string {
+  if (value >= 1_000_000) return `R$ ${(Math.floor(value / 100_000) / 10).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mi`;
+  if (value >= 1_000) return `R$ ${Math.ceil(value / 1_000).toLocaleString("pt-BR")} mil`;
+  return `R$ ${Math.ceil(value).toLocaleString("pt-BR")}`;
+}
+
+function shelfCaption(state: PieceState, isNext: boolean, pct: number, missing: number | null): string {
+  if (state.kind === "sealed") return isNext && pct > 0 ? `${pct}% da meta` : missing == null ? "A conquistar" : `Faltam ${shortMissing(missing)}`;
   return state.kind === "ready" ? "Pronta" : state.kind === "active" ? "A caminho" : state.kind === "delivered" ? "Entregue" : "Cancelado";
 }
 
@@ -176,7 +183,7 @@ function Shelf({ awards, states, index, revenue, revenueKnown, hidden, onSelect 
           <ol style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
             {awards.map((a, i) => {
               const s = states[i];
-              const cap = shelfCaption(s, nextId === a.id, revenueKnown ? goalPercent(a.value, revenue) : 0);
+              const cap = shelfCaption(s, nextId === a.id, revenueKnown ? goalPercent(a.value, revenue) : 0, revenueKnown && !hidden ? Math.max(a.value - revenue, 0) : null);
               return (
                 <li key={a.id}>
                   <button
@@ -258,7 +265,7 @@ export function Hall(p: HallProps) {
           className="gl-wash"
           style={{ ["--glow" as string]: award.glow }}
           initial={{ opacity: 0 }}
-          animate={{ opacity: sealed ? 0.55 : 1 }}
+          animate={{ opacity: sealed ? 0.9 : 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: reduce ? 0 : 0.9 }}
         />
@@ -319,7 +326,7 @@ export function Hall(p: HallProps) {
                 exit="exit"
                 transition={{ duration: reduce ? 0 : 0.7, ease: [0.16, 1, 0.3, 1], opacity: { duration: reduce ? 0 : 0.32 } }}
               >
-                <PieceArt award={award} sealed={sealed} progress={sealed && p.revenueKnown ? goalFraction(award.value, p.revenue) : 0} />
+                <PieceArt award={award} sealed={sealed} />
               </motion.div>
             </AnimatePresence>
           </div>

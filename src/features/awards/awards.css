@@ -80,8 +80,7 @@
   filter: drop-shadow(0 22px 26px hsl(0 0% 0% / .5));
   transition: filter .5s ease;
 }
-/* Peça ainda não conquistada: aparece inteira, só mais fria e um pouco apagada. Antes ficava quase preta e a vitrine parecia vazia. */
-.vw-img[data-sealed="true"] { filter: brightness(.66) saturate(.5) contrast(1.06) drop-shadow(0 22px 26px hsl(0 0% 0% / .5)); }
+/* Peça ainda não conquistada aparece igual à conquistada: inteira, acesa e em cor (2026-12-09, sem cadeado e sem apagar). */
 
 /* Peça selada que já tem faturamento: a luz sobe de baixo para cima até a porcentagem da meta.
    A camada acesa é a mesma arte sem o filtro, recortada; a linha de luz só pinta sobre o metal (máscara = silhueta). */
@@ -119,7 +118,6 @@
   -webkit-mask-image: linear-gradient(to top, #000 0%, transparent 40%); mask-image: linear-gradient(to top, #000 0%, transparent 40%);
 }
 .vw-reflect img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.vw-reflect[data-sealed="true"] { opacity: .3; }
 
 .vw-lock {
   position: absolute; left: 50%; top: 31%; width: 64px; height: 64px; transform: translate(-50%, -50%);
@@ -163,7 +161,6 @@ html.vp-seller .vw-ghost, html.vp-seller .vw-orb { border-radius: 9999px !import
   transition: box-shadow .18s ease, transform .18s ease;
 }
 .vw-thumb img { position: absolute; inset: 4% 0 0 0; width: 100%; height: 96%; object-fit: contain; transition: filter .3s ease; }
-.vw-thumb[data-sealed="true"] img:not(.vw-lit) { filter: brightness(.66) saturate(.5) contrast(1.06); }
 .vw-thumb .vw-lit { transition: clip-path 1.2s cubic-bezier(.16, 1, .3, 1); }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
-import { Lock } from "lucide-react";
+import { useCallback, useEffect, useRef, type PointerEvent } from "react";
 import { ART_H, ART_W, type AwardItem } from "./awards-data";
 
 /** Placa desenhada quando o admin cria uma peça sem imagem (nunca empresta a arte de outro valor). */
@@ -33,16 +32,13 @@ const prefersReducedMotion = () => {
 
 /**
  * A peça no palco: inclina com o mouse, brilha só sobre o metal (a máscara é a própria silhueta),
- * reflete no piso e fica escura enquanto não foi conquistada. Selada com faturamento (`progress` > 0),
- * ela acende de baixo para cima até a fração da meta já batida, com uma linha de luz na fronteira.
+ * reflete no piso. Desde 2026-12-09 toda peça aparece inteira, acesa e em cor, conquistada ou não: o dono
+ * pediu para tirar o cadeado e a peça apagada, porque a pessoa precisa ver o que vai ganhar. O que falta
+ * para chegar nela fica no texto e na régua ao lado, nunca escurecendo a peça.
  */
-export function PieceArt({ award, sealed, progress = 0, active = true }: { award: AwardItem; sealed: boolean; progress?: number; /** Só a peça em destaque inclina com o mouse e tem o brilho passando. */ active?: boolean }) {
+export function PieceArt({ award, sealed, active = true }: { award: AwardItem; sealed: boolean; /** Só a peça em destaque inclina com o mouse e tem o brilho passando. */ active?: boolean }) {
   const tilt = useRef<HTMLDivElement>(null);
-  const lit = sealed && !!award.image && progress > 0;
-  // A luz sobe uma vez, quando a peça entra no palco.
-  const [shown, setShown] = useState(0);
-  useEffect(() => { const id = requestAnimationFrame(() => setShown(progress)); return () => cancelAnimationFrame(id); }, [progress, award.id]);
-  const showGlare = active && !!award.image && !award.custom && !sealed;
+  const showGlare = active && !!award.image && !award.custom;
 
   const move = useCallback((e: PointerEvent<HTMLDivElement>) => {
     const el = tilt.current;
@@ -79,7 +75,7 @@ export function PieceArt({ award, sealed, progress = 0, active = true }: { award
         {award.image ? (
           <img
             src={award.image}
-            alt={sealed ? `${award.title}, ainda selada` : award.title}
+            alt={sealed ? `${award.title}, a conquistar` : award.title}
             width={ART_W}
             height={ART_H}
             decoding="async"
@@ -89,17 +85,6 @@ export function PieceArt({ award, sealed, progress = 0, active = true }: { award
           />
         ) : (
           <PlaqueFallback award={award} />
-        )}
-        {lit && (
-          <>
-            <img
-              src={award.image ?? undefined} alt="" aria-hidden width={ART_W} height={ART_H} decoding="async" draggable={false}
-              className="vw-img vw-lit" style={{ clipPath: `inset(${(1 - shown) * 100}% 0 0 0)` }}
-            />
-            <div aria-hidden className="vw-scan" style={{ WebkitMaskImage: `url("${award.image}")`, maskImage: `url("${award.image}")` }}>
-              <span style={{ bottom: `${shown * 100}%` }} />
-            </div>
-          </>
         )}
         {showGlare && (
           <div
@@ -113,9 +98,6 @@ export function PieceArt({ award, sealed, progress = 0, active = true }: { award
         <div aria-hidden className="vw-reflect" data-sealed={sealed}>
           <img src={award.image} alt="" draggable={false} />
         </div>
-      )}
-      {sealed && !lit && (
-        <span aria-hidden className="vw-lock"><Lock className="h-6 w-6" /></span>
       )}
     </div>
   );
