@@ -72,7 +72,11 @@ export function CoLedger(p: CoLedgerProps) {
                       <button type="button" className="vp-ghost !h-10 !px-4" disabled={busy} onClick={() => p.onReject(r)}>Recusar</button>
                     </span>
                   ) : hasMenu ? (
-                    <RowMenu r={r} {...p} />
+                    <span className="flex items-center gap-2">
+                      {r.dir === "sent" && r.cp.status === "pending" && <button type="button" className="vp-ghost hidden !h-10 !px-4 sm:inline-flex" disabled={busy} onClick={() => p.onEdit(r)}>Alterar divisão</button>}
+                      {r.dir === "sent" && r.cp.status === "rejected" && <button type="button" className="vp-ghost hidden !h-10 !px-4 sm:inline-flex" disabled={busy} onClick={() => p.onReinvite(r)}>Convidar de novo</button>}
+                      <RowMenu r={r} {...p} />
+                    </span>
                   ) : null}
                 </span>
 

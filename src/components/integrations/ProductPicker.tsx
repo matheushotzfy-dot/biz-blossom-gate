@@ -21,7 +21,7 @@ export function ProductThumb({ product, className }: { product: Pick<ProductOpti
  * Substitui a caixa de seleção comum, em que só aparecia o nome e era fácil errar entre produtos parecidos.
  * `value` é o id do produto ou "all".
  */
-export function ProductPicker({ value, onChange, products, taken, label = "Produto", allHint = "Vale também para os que você criar depois." }: {
+export function ProductPicker({ value, onChange, products, taken, label = "Produto", allHint = "Vale também para os que você criar depois.", allowAll = true, takenLabel = "Já tem conexão" }: {
   value: string;
   onChange: (value: string) => void;
   products: ProductOption[];
@@ -29,6 +29,9 @@ export function ProductPicker({ value, onChange, products, taken, label = "Produ
   taken?: Set<string>;
   label?: string;
   allHint?: string;
+  /** Sem a opção "Todos os produtos" (quando a escolha precisa ser de um produto só). */
+  allowAll?: boolean;
+  takenLabel?: string;
 }) {
   const [q, setQ] = useState("");
   const list = useMemo(() => {
@@ -46,7 +49,7 @@ export function ProductPicker({ value, onChange, products, taken, label = "Produ
         </label>
       )}
       <div role="radiogroup" aria-label={label} className="cx-list">
-        {!q.trim() && (
+        {!q.trim() && allowAll && (
           <button type="button" role="radio" aria-checked={value === "all"} onClick={() => onChange("all")} className="cx-row">
             <span aria-hidden className="cx-thumb cx-thumb-all"><Layers className="h-[18px] w-[18px]" /></span>
             <span className="min-w-0 flex-1">
@@ -64,7 +67,7 @@ export function ProductPicker({ value, onChange, products, taken, label = "Produ
               <span className="cx-row-sub">
                 {p.price != null ? brl(p.price) : "Produto"}
                 {p.paused && <span className="cx-tag">Pausado</span>}
-                {taken?.has(p.id) && <span className="cx-tag cx-tag-warn">Já tem conexão</span>}
+                {taken?.has(p.id) && <span className="cx-tag cx-tag-warn">{takenLabel}</span>}
               </span>
             </span>
             <span aria-hidden className="cx-radio"><Check className="h-3.5 w-3.5" strokeWidth={3} /></span>
@@ -72,7 +75,7 @@ export function ProductPicker({ value, onChange, products, taken, label = "Produ
         ))}
         {list.length === 0 && (
           <p className="px-4 py-6 text-center text-[14px] text-muted-foreground">
-            {products.length === 0 ? "Você ainda não tem produto. A conexão vale para todos os que criar." : "Nenhum produto com esse nome."}
+            {products.length === 0 ? (allowAll ? "Você ainda não tem produto. A conexão vale para todos os que criar." : "Nenhum produto disponível.") : "Nenhum produto com esse nome."}
           </p>
         )}
       </div>

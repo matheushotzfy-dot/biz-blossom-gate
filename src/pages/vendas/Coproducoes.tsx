@@ -6,31 +6,31 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Handshake, Plus } from "lucide-react";
+import { AlertCircle, Check, Handshake, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { formatCurrency } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { useProducts } from "@/hooks/useQueryData";
 import { Seo } from "@/components/Seo";
 import { Money } from "@/components/home/Money";
 import { PageHead } from "@/components/seller-ui/PageHead";
+import { ProductThumb } from "@/components/integrations/ProductPicker";
 import { SectionTabs } from "@/components/seller-ui/SectionTabs";
 import { StatBand } from "@/components/seller-ui/StatBand";
 import { FilterPills } from "@/components/seller-ui/FilterPills";
 import { SearchField } from "@/components/seller-ui/SearchField";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CoLedger, type CoRow } from "@/components/marketing/CoLedger";
 import { InviteDialog, type InviteSaveResult, type InviteTarget, type InviteValues } from "@/components/marketing/InviteDialog";
 import { copyText } from "@/components/seller-ui/copy";
 import { ConfirmDialog } from "@/components/seller-ui/confirm";
 import {
-  STATE_META, coErrorMessage, coState, directionOf, holdsProduct, partnerCode, yourPct, type CoDirection, type CoProduction, type CoState,
+  coErrorMessage, coState, directionOf, holdsProduct, partnerCode, yourPct, type CoDirection, type CoProduction, type CoState,
 } from "@/components/marketing/coproMeta";
 
 type DirFilter = "all" | CoDirection;
-type StateFilter = "all" | CoState;
 type Confirm = { kind: "cancel" | "end" | "reject" | "leave"; row: CoRow } | null;
 
 interface PartnerProduct { id: string; name: string; price: number; image_url: string | null; display_name: string | null }
@@ -51,7 +51,6 @@ export default function Coproducoes() {
   const [passed, setPassed] = useState<number | null>(null);
 
   const [dir, setDir] = useState<DirFilter>("all");
-  const [state, setState] = useState<StateFilter>("all");
   const [q, setQ] = useState("");
   const [invite, setInvite] = useState<InviteTarget | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
@@ -127,17 +126,23 @@ export default function Coproducoes() {
     received: rows.filter((r) => r.dir === "received").length,
     active: rows.filter((r) => coState(r.cp) === "active").length,
     pending: rows.filter((r) => r.cp.status === "pending").length,
+    pendingSent: rows.filter((r) => r.dir === "sent" && r.cp.status === "pending").length,
     unlinked: rows.filter((r) => coState(r.cp) === "unlinked").length,
   }), [rows]);
 
+  // Convites que esperam a SUA resposta: ficam no topo, com Aceitar e Recusar à vista, e saem da lista de baixo.
+  const isInbox = (r: CoRow) => r.dir === "received" && r.cp.status === "pending";
+  const inbox = useMemo(() => rows.filter(isInbox), [rows]);
+  const listed = useMemo(() => rows.filter((r) => !isInbox(r)), [rows]);
+
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return rows.filter((r) => (dir === "all" || r.dir === dir) && (state === "all" || coState(r.cp) === state) && (!term || r.partner.toLowerCase().includes(term) || r.productName.toLowerCase().includes(term)));
-  }, [rows, dir, state, q]);
+    return listed.filter((r) => (dir === "all" || r.dir === dir) && (!term || r.partner.toLowerCase().includes(term) || r.productName.toLowerCase().includes(term)));
+  }, [listed, dir, q]);
 
   const eligible = useMemo(() => {
     const busyProducts = new Set(list.filter((c) => c.owner_user_id === user?.id && holdsProduct(c)).map((c) => c.product_id));
-    return products.filter((p) => p.status !== "draft" && !busyProducts.has(p.id)).map((p) => ({ id: p.id, name: p.name, price: Number(p.price) }));
+    return products.filter((p) => p.status !== "draft" && !busyProducts.has(p.id)).map((p) => ({ id: p.id, name: p.name, price: Number(p.price), image_url: p.image_url }));
   }, [products, list, user]);
 
   /* ── Efeitos colaterais comuns ── */
@@ -239,6 +244,7 @@ export default function Coproducoes() {
   }[confirm.kind];
 
   const nothing = rows.length === 0;
+  const onlyInbox = !nothing && listed.length === 0;
   const money = (v: number | null) => (v === null ? "—" : <Money value={v} hidden={hidden} centsClassName="opacity-70" />);
 
   return (
@@ -252,19 +258,41 @@ export default function Coproducoes() {
         actions={<button type="button" className="vp-cta" onClick={() => setInvite({ mode: "create" })}><Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />Nova coprodução</button>}
       />
 
+      {inbox.length > 0 && (
+        <section aria-labelledby="co-inbox-title" className="co-inbox">
+          <h2 id="co-inbox-title" className="text-[16px] font-extrabold tracking-[-0.02em] text-foreground">{inbox.length === 1 ? "Você recebeu um convite" : `Você recebeu ${inbox.length} convites`}</h2>
+          <ul className="mt-3 space-y-2.5">
+            {inbox.map((r) => (
+              <li key={r.cp.id} className="co-invite">
+                <ProductThumb product={{ name: r.productName, image: r.productImage }} />
+                <p className="min-w-0 flex-1 text-[14px] leading-snug text-foreground">
+                  <b>{r.partner}</b> convidou você para <b>{r.productName}</b>: você recebe <b className="text-primary">{r.mine}%</b> de cada venda{r.productPrice > 0 && <span className="text-muted-foreground">, até {formatCurrency(Math.round(r.productPrice * r.mine) / 100)} por venda de {formatCurrency(r.productPrice)}</span>}.
+                </p>
+                <div className="flex shrink-0 gap-2">
+                  <button type="button" className="vp-ghost !h-10" disabled={busyId === r.cp.id} onClick={() => setConfirm({ kind: "reject", row: r })}>Recusar</button>
+                  <button type="button" className="vp-cta !h-10" disabled={busyId === r.cp.id} onClick={() => void accept(r)}>
+                    {busyId === r.cp.id ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Check className="h-4 w-4" strokeWidth={2.4} />}Aceitar
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <StatBand
         label="Resumo das coproduções"
         cells={[
           { label: "Recebido como coprodutor", featured: true, loading: loading, value: money(received), sub: "Sua parte em produtos de outros" },
           { label: "Repassado a parceiros", loading, value: money(passed), sub: "Descontado do seu saldo" },
           { label: "Parcerias ativas", loading, value: String(counts.active), sub: counts.unlinked > 0 ? `${counts.unlinked} aceita${counts.unlinked > 1 ? "s" : ""} sem vínculo` : "Dividindo as vendas" },
-          { label: "Aguardando resposta", loading, value: String(counts.pending), sub: `${counts.sent} enviado${counts.sent === 1 ? "" : "s"} e ${counts.received} recebido${counts.received === 1 ? "" : "s"}` },
+          { label: "Aguardando resposta", loading, value: String(counts.pending), sub: counts.pending === 0 ? "Nenhum convite em aberto" : `${counts.pendingSent} seu${counts.pendingSent === 1 ? "" : "s"}, ${counts.pending - counts.pendingSent} para você responder` },
         ]}
       />
 
       {counts.unlinked > 0 && (
         <p role="status" className="rounded-[16px] bg-warning/15 px-4 py-3 text-[13.5px] font-medium leading-snug text-warning">
-          {counts.unlinked === 1 ? "Há uma parceria aceita" : `Há ${counts.unlinked} parcerias aceitas`} sem a conta do parceiro vinculada. Enquanto isso, a divisão não roda nas vendas.
+          {counts.unlinked === 1 ? "Uma parceria foi aceita" : `${counts.unlinked} parcerias foram aceitas`}, mas ainda não divide as vendas: falta ligar a conta do parceiro. Peça para ele sair e entrar de novo; se continuar assim, fale com o suporte.
         </p>
       )}
 
@@ -274,25 +302,16 @@ export default function Coproducoes() {
         </section>
       ) : (
         <>
-          {!nothing && (
+          {!nothing && !onlyInbox && (
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <FilterPills<DirFilter> label="Filtrar por quem convidou" value={dir} onChange={setDir} options={[{ value: "all", label: "Todas", count: rows.length }, { value: "sent", label: "Que enviei", count: counts.sent }, { value: "received", label: "Que recebi", count: counts.received }]} />
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <SearchField label="Buscar coprodução" value={q} onChange={setQ} placeholder="Parceiro ou produto" className="sm:w-[280px]" />
-                <Select value={state} onValueChange={(v) => setState(v as StateFilter)}>
-                  <SelectTrigger aria-label="Filtrar por situação" className="vp-r16 h-11 sm:w-[210px]"><SelectValue /></SelectTrigger>
-                  <SelectContent collisionPadding={16}>
-                    <SelectItem value="all">Todas as situações</SelectItem>
-                    {(["active", "pending", "unlinked", "rejected"] as CoState[]).map((s) => <SelectItem key={s} value={s}>{STATE_META[s].label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
+              <FilterPills<DirFilter> label="Filtrar por quem convidou" value={dir} onChange={setDir} options={[{ value: "all", label: "Todas", count: listed.length }, { value: "sent", label: "Convidei", count: counts.sent }, { value: "received", label: "Fui convidado", count: listed.length - counts.sent }]} />
+              {listed.length > 6 && <SearchField label="Buscar coprodução" value={q} onChange={setQ} placeholder="Parceiro ou produto" className="lg:w-[300px]" />}
             </div>
           )}
 
           {(loading || loadingProducts) && rows.length === 0 ? (
             <div className="space-y-3" aria-busy="true">{Array.from({ length: 3 }, (_, i) => <div key={i} className="vp-skel h-[84px] !rounded-[22px]" />)}</div>
-          ) : nothing ? (
+          ) : onlyInbox ? null : nothing ? (
             <section className="vp-sheet">
               <EmptyPanel
                 icon={<Handshake className="h-7 w-7" strokeWidth={1.8} />}
@@ -303,7 +322,7 @@ export default function Coproducoes() {
             </section>
           ) : shown.length === 0 ? (
             <section className="vp-sheet">
-              <EmptyPanel title="Nenhuma coprodução encontrada" text="Tente outro nome ou limpe os filtros." action={<button type="button" className="vp-ghost" onClick={() => { setQ(""); setDir("all"); setState("all"); }}>Limpar filtros</button>} />
+              <EmptyPanel title="Nenhuma coprodução encontrada" text="Tente outro nome ou limpe os filtros." action={<button type="button" className="vp-ghost" onClick={() => { setQ(""); setDir("all"); }}>Limpar filtros</button>} />
             </section>
           ) : (
             <CoLedger
@@ -322,7 +341,7 @@ export default function Coproducoes() {
 
       <InviteDialog
         target={invite}
-        products={invite?.mode === "edit" ? products.filter((p) => p.id === invite.productId).map((p) => ({ id: p.id, name: p.name, price: Number(p.price) })) : eligible}
+        products={invite?.mode === "edit" ? products.filter((p) => p.id === invite.productId).map((p) => ({ id: p.id, name: p.name, price: Number(p.price), image_url: p.image_url })) : eligible}
         ownEmail={email}
         onOpenChange={(o) => { if (!o) setInvite(null); }}
         onSave={saveInvite}
