@@ -14,7 +14,7 @@ const CEP_MESSAGE: Record<CepStatus, string | undefined> = {
   error: "Não deu para buscar o CEP agora. Preencha o endereço abaixo.",
 };
 
-export function AddressSection({ api, step, fillAddress }: { api: FieldApi; step: number; fillAddress: (address: CepAddress) => void }) {
+export function AddressSection({ api, fillAddress }: { api: FieldApi; step: number; fillAddress: (address: CepAddress) => void }) {
   const { values, errors, setValue, touch, register } = api;
   const [status, setStatus] = useState<CepStatus>("idle");
   const cepEl = useRef<HTMLInputElement | null>(null);
@@ -46,7 +46,6 @@ export function AddressSection({ api, step, fillAddress }: { api: FieldApi; step
   return (
     <section className="ck-card" aria-labelledby="ck-h-address">
       <div className="ck-card-head">
-        <span className="ck-step" aria-hidden="true">{step}</span>
         <div>
           <h2 id="ck-h-address">Endereço</h2>
           <p className="ck-card-sub">O vendedor pede o endereço para esta compra.</p>

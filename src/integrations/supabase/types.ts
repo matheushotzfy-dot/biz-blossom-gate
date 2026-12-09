@@ -7097,6 +7097,7 @@ export type Database = {
         Returns: Json
       }
       get_staff_seller_detail: { Args: { _seller: string }; Returns: Json }
+      get_post_purchase_offer: { Args: { _transaction_id: string }; Returns: Json }
       get_thank_you_summary: {
         Args: { _tx_id: string }
         Returns: {

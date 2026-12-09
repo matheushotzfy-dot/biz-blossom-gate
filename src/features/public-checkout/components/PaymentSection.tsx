@@ -5,9 +5,9 @@ import { formatBRL, type InstallmentOption } from "../pricing";
 import type { CheckoutMethod } from "../types";
 
 const METHODS: Record<CheckoutMethod, { title: string; text: string; icon: LucideIcon }> = {
-  pix: { title: "Pix", text: "QR Code e código copia e cola", icon: QrCode },
-  credit_card: { title: "Cartão de crédito", text: "Em até 12 parcelas", icon: CreditCard },
-  boleto: { title: "Boleto", text: "Compensa em até 3 dias úteis", icon: FileText },
+  pix: { title: "Pix", text: "Aprova na hora", icon: QrCode },
+  credit_card: { title: "Cartão de crédito", text: "Até 12x", icon: CreditCard },
+  boleto: { title: "Boleto", text: "Até 3 dias úteis", icon: FileText },
 };
 
 interface PaymentSectionProps {
@@ -25,12 +25,12 @@ interface PaymentSectionProps {
 }
 
 export function PaymentSection(props: PaymentSectionProps) {
-  const { step, methods, method, onMethod, installments, installmentOptions, onInstallments, CardFields, onCardToken, processorAvailable, disabled } = props;
+  const { methods, method, onMethod, installments, installmentOptions, onInstallments, CardFields, onCardToken, processorAvailable, disabled } = props;
 
   if (methods.length === 0) {
     return (
       <section className="ck-card" aria-labelledby="ck-h-pay">
-        <div className="ck-card-head"><span className="ck-step" aria-hidden="true">{step}</span><h2 id="ck-h-pay">Pagamento</h2></div>
+        <div className="ck-card-head"><h2 id="ck-h-pay">Pagamento</h2></div>
         <div className="ck-note" data-tone="warn" role="status">
           <TriangleAlert size={20} aria-hidden="true" />
           <div><strong>Nenhuma forma de pagamento ativa</strong><p>O vendedor ainda não liberou Pix, cartão nem boleto para este produto.</p></div>
@@ -42,7 +42,6 @@ export function PaymentSection(props: PaymentSectionProps) {
   return (
     <section className="ck-card" aria-labelledby="ck-h-pay">
       <div className="ck-card-head">
-        <span className="ck-step" aria-hidden="true">{step}</span>
         <div>
           <h2 id="ck-h-pay">Pagamento</h2>
           <p className="ck-card-sub">Escolha como prefere pagar.</p>
@@ -51,20 +50,17 @@ export function PaymentSection(props: PaymentSectionProps) {
 
       <fieldset style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <legend className="ck-sr">Forma de pagamento</legend>
-        <div className="ck-choices" data-cols={methods.length >= 3 ? "3" : methods.length === 2 ? "2" : undefined}>
+        <div className="ck-seg" data-count={methods.length}>
           {methods.map((id) => {
             const item = METHODS[id];
             const Icon = item.icon;
             const checked = id === method;
             return (
-              <label key={id} className="ck-choice" data-checked={checked}>
+              <label key={id} className="ck-seg-item" data-checked={checked}>
                 <input type="radio" name="ck-method" value={id} checked={checked} onChange={() => onMethod(id)} disabled={disabled} />
-                <span className="ck-choice-icon" aria-hidden="true"><Icon size={20} /></span>
-                <span className="ck-choice-body">
-                  <span className="ck-choice-title">{item.title}</span>
-                  <span className="ck-choice-text">{item.text}</span>
-                </span>
-                <span className="ck-mark" data-shape="round" aria-hidden="true" />
+                <Icon size={22} aria-hidden="true" />
+                <span className="ck-seg-title">{id === "credit_card" ? <>Cartão<span className="ck-sr"> de crédito</span></> : item.title}</span>
+                <span className="ck-seg-text">{item.text}</span>
               </label>
             );
           })}
@@ -72,8 +68,18 @@ export function PaymentSection(props: PaymentSectionProps) {
       </fieldset>
 
       <div className="ck-method-body">
-        {method === "pix" && <p className="ck-msg">Ao finalizar, mostramos o QR Code e o código Pix para você pagar no app do seu banco.</p>}
-        {method === "boleto" && <p className="ck-msg">O boleto é gerado ao finalizar. O acesso é liberado depois que o banco confirmar o pagamento.</p>}
+        {method === "pix" && (
+          <ul className="ck-ticks">
+            <li>O código Pix aparece na próxima tela, pronto para copiar.</li>
+            <li>Você paga no app do seu banco e a confirmação chega em segundos.</li>
+          </ul>
+        )}
+        {method === "boleto" && (
+          <ul className="ck-ticks">
+            <li>O boleto é gerado na próxima tela.</li>
+            <li>O acesso é liberado depois que o banco confirmar o pagamento, em até 3 dias úteis.</li>
+          </ul>
+        )}
         {method === "credit_card" && (
           <div className="ck-fields">
             {CardFields ? <CardFields onToken={onCardToken} disabled={disabled} /> : processorAvailable && (

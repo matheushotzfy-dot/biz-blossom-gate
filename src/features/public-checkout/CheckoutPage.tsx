@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ImageIcon, TriangleAlert } from "lucide-react";
+import { ImageIcon, Lock, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Seo } from "@/components/Seo";
 import type { PixelConfig } from "@/lib/pixelTracking";
@@ -195,6 +195,7 @@ export function CheckoutExperience({ slug, product, bumps, pixels, processor, pr
             <strong>{formatBRL(product.price)}</strong>
             {teaser && teaser.count > 1 && <span>ou {teaser.count}x de {formatBRL(teaser.perInstallment)}</span>}
           </div>
+          <p className="ck-head-safe"><Lock size={14} aria-hidden="true" /> Compra segura</p>
         </header>
 
         {!processor.available && (
@@ -214,12 +215,12 @@ export function CheckoutExperience({ slug, product, bumps, pixels, processor, pr
           <div className="ck-main">
             <CustomerSection api={fieldApi} confirmEmail={product.emailConfirm} />
             {product.addressRequired && <AddressSection api={fieldApi} step={2} fillAddress={form.fillAddress} />}
-            <BumpsSection bumps={bumps} selected={selectedBumps} onToggle={toggleBump} />
             <PaymentSection
               step={paymentStep} methods={product.methods} method={method} onMethod={changeMethod}
               installments={installment.count} installmentOptions={options} onInstallments={setInstallments}
               CardFields={CardFields} onCardToken={setCardToken} processorAvailable={processor.available} disabled={flow.submitting}
             />
+            <BumpsSection bumps={bumps} selected={selectedBumps} onToggle={toggleBump} />
           </div>
           <aside className="ck-aside" aria-label="Resumo do pedido">
             <Receipt product={product} bumps={chosenBumps} totals={totals} coupon={couponApi} method={method} installment={installment} submitting={flow.submitting} blockedReason={blockedReason} />

@@ -1,6 +1,6 @@
 import { AlertCircle, Check, Copy, ExternalLink, FileText, PackageX, RefreshCw, WifiOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { copyText } from "../copyText";
 import type { PaymentRecord } from "../useCheckoutFlow";
@@ -8,6 +8,7 @@ import { formatBRL } from "../pricing";
 import { parsePaymentPayload } from "../status";
 import type { CheckoutProduct } from "../types";
 import { CheckoutShell } from "./CheckoutShell";
+import { PostPurchaseOffer } from "./PostPurchaseOffer";
 
 /* ── Carregando ── */
 export function CheckoutSkeleton() {
@@ -65,41 +66,67 @@ export function LoadErrorScreen({ onRetry, title = "Não foi possível abrir o c
 }
 
 /* ── Pagamento aberto (Pix ou boleto) ── */
+function useSecondsLeft(expiresAt: number | null): number | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!expiresAt) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [expiresAt]);
+  return expiresAt ? Math.max(0, Math.round((expiresAt - now) / 1000)) : null;
+}
+const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+/** No celular a pessoa copia o código (não dá para ler o QR da própria tela), então o QR começa recolhido. */
+const startsWithQr = () => typeof window === "undefined" || typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 640px)").matches;
+
 export function PendingScreen({ product, record, onChangeMethod }: { product: CheckoutProduct; record: PaymentRecord; onChangeMethod: () => void }) {
   const display = parsePaymentPayload(record.method, record.payload);
   const [copied, setCopied] = useState<"pix" | "boleto" | "failed" | null>(null);
+  const [showQr, setShowQr] = useState(startsWithQr);
   const copy = async (text: string, kind: "pix" | "boleto") => {
     const ok = await copyText(text);
     setCopied(ok ? kind : "failed");
     if (ok) window.setTimeout(() => setCopied((current) => (current === kind ? null : current)), 3000);
   };
   const until = display.expiresAt ? new Date(display.expiresAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : null;
+  const left = useSecondsLeft(record.method === "pix" ? display.expiresAt : null);
+  const span = display.expiresAt ? Math.max(1, Math.round((display.expiresAt - record.savedAt) / 1000)) : null;
 
   return (
     <main className="ck-center">
-      <div className="ck-panel" style={{ textAlign: "center" }}>
+      <div className="ck-pay-hero">
         <p className="ck-seller">{product.name}</p>
         <p className="ck-pending-total ck-num">{formatBRL(record.total)}</p>
-        <p className="ck-wait" style={{ marginTop: 14 }} role="status"><span className="ck-pulse" aria-hidden="true" /> Aguardando o pagamento</p>
+        <p className="ck-wait" role="status"><span className="ck-pulse" aria-hidden="true" /> Aguardando o pagamento</p>
+        {left !== null && left > 0 && span !== null && (
+          <div className="ck-expire">
+            <p>O código vence em <strong className="ck-num" role="timer" aria-label="Tempo para pagar">{left >= 3600 ? `${Math.floor(left / 3600)} h ${Math.floor((left % 3600) / 60)} min` : clock(left)}</strong></p>
+            <span className="ck-expire-track" aria-hidden="true"><span style={{ width: `${Math.min(100, (left / span) * 100)}%` }} /></span>
+          </div>
+        )}
       </div>
 
       {record.method === "pix" && (
         <div className="ck-panel">
-          <h1 style={{ fontSize: 18, fontWeight: 800, textAlign: "center" }}>Pague com Pix</h1>
+          <h1 className="ck-panel-title">Pague com Pix</h1>
           {display.pixCode ? (
             <>
-              <div className="ck-qr"><div className="ck-qr-tile"><QRCodeSVG value={display.pixCode} size={208} title="QR Code do Pix" /></div></div>
               <div className="ck-code-row">
-                <input className="ck-input ck-input-mono" readOnly value={display.pixCode} aria-label="Código Pix copia e cola" onFocus={(event) => event.currentTarget.select()} />
-                <button type="button" className="ck-btn" data-primary="true" data-wide="true" onClick={() => void copy(display.pixCode!, "pix")}>
-                  {copied === "pix" ? <><Check size={16} aria-hidden="true" /> Código copiado</> : <><Copy size={16} aria-hidden="true" /> Copiar código Pix</>}
+                <button type="button" className="ck-cta" data-done={copied === "pix"} onClick={() => void copy(display.pixCode!, "pix")}>
+                  {copied === "pix" ? <><Check size={20} aria-hidden="true" /> Código copiado</> : <><Copy size={18} aria-hidden="true" /> Copiar código Pix</>}
                 </button>
+                <input className="ck-input ck-input-mono" readOnly value={display.pixCode} aria-label="Código Pix copia e cola" onFocus={(event) => event.currentTarget.select()} />
               </div>
               {copied === "failed" && <p className="ck-msg" data-tone="error" role="alert">Não deu para copiar sozinho. Toque no código acima e copie.</p>}
+              {showQr ? (
+                <div className="ck-qr"><div className="ck-qr-tile"><QRCodeSVG value={display.pixCode} size={196} title="QR Code do Pix" /></div><p className="ck-msg">Ou leia o QR Code com o app do banco.</p></div>
+              ) : (
+                <p className="ck-qr-toggle"><button type="button" className="ck-link-btn" onClick={() => setShowQr(true)}>Mostrar o QR Code</button></p>
+              )}
               <ol className="ck-steps">
-                <li>Abra o app do seu banco e escolha pagar com Pix.</li>
-                <li>Leia o QR Code ou cole o código copiado.</li>
-                <li>Confirme o pagamento. Esta página atualiza sozinha.</li>
+                <li><span>1</span>Abra o app do seu banco e escolha pagar com Pix.</li>
+                <li><span>2</span>Escolha Pix Copia e Cola e cole o código (ou leia o QR Code).</li>
+                <li><span>3</span>Confirme o pagamento. Esta página atualiza sozinha.</li>
               </ol>
               {until && <p className="ck-msg" style={{ textAlign: "center" }}>O código vale até {until}.</p>}
             </>
@@ -111,9 +138,9 @@ export function PendingScreen({ product, record, onChangeMethod }: { product: Ch
 
       {record.method === "boleto" && (
         <div className="ck-panel">
-          <h1 style={{ fontSize: 18, fontWeight: 800, textAlign: "center" }}>Seu boleto foi gerado</h1>
-          <div className="ck-code-row" style={{ marginTop: 16 }}>
-            {display.boletoUrl && <a className="ck-btn" data-primary="true" data-wide="true" href={display.boletoUrl} target="_blank" rel="noopener noreferrer"><FileText size={16} aria-hidden="true" /> Abrir boleto <ExternalLink size={14} aria-hidden="true" /></a>}
+          <h1 className="ck-panel-title">Seu boleto foi gerado</h1>
+          <div className="ck-code-row">
+            {display.boletoUrl && <a className="ck-cta" href={display.boletoUrl} target="_blank" rel="noopener noreferrer"><FileText size={18} aria-hidden="true" /> Abrir boleto <ExternalLink size={14} aria-hidden="true" /></a>}
             {display.boletoCode && (
               <>
                 <input className="ck-input ck-input-mono" readOnly value={display.boletoCode} aria-label="Código de barras do boleto" onFocus={(event) => event.currentTarget.select()} />
@@ -124,7 +151,7 @@ export function PendingScreen({ product, record, onChangeMethod }: { product: Ch
             )}
           </div>
           {copied === "failed" && <p className="ck-msg" data-tone="error" role="alert">Não deu para copiar sozinho. Toque no código acima e copie.</p>}
-          <p className="ck-msg" style={{ textAlign: "center", marginTop: 14 }}>O banco leva até 3 dias úteis para confirmar. Seu acesso é liberado assim que a confirmação chegar, e esta página atualiza sozinha enquanto estiver aberta.</p>
+          <p className="ck-msg" style={{ textAlign: "center", marginTop: 14 }}>O banco leva até 3 dias úteis para confirmar. Seu acesso é liberado assim que a confirmação chegar, e esta página atualiza sozinha enquanto estiver aberta.{until ? ` Vencimento: ${until}.` : ""}</p>
         </div>
       )}
 
@@ -144,12 +171,13 @@ export function ApprovedScreen({ product, record }: { product: CheckoutProduct; 
         <svg className="ck-draw" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
       </span>
       <h1>Pagamento confirmado</h1>
-      <p>Seu pedido foi aprovado.</p>
+      <p>Seu pedido foi aprovado. O acesso vai para o e-mail da compra.</p>
       <dl className="ck-summary">
         <div><dt>Produto</dt><dd>{product.name}</dd></div>
         <div><dt>Valor pago</dt><dd className="ck-num">{formatBRL(record.total)}</dd></div>
         <div><dt>E-mail da compra</dt><dd>{record.email}</dd></div>
       </dl>
+      <PostPurchaseOffer transactionId={record.transactionId} />
       <div className="ck-actions"><Link className="ck-btn" data-primary="true" data-wide="true" to={`/obrigado?tx=${encodeURIComponent(record.transactionId)}`}>Ver detalhes da compra</Link></div>
     </div></main>
   );

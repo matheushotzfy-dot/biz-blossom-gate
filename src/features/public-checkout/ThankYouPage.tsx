@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, ArrowRight, Clock, FileQuestion, RefreshCw, Undo2 } from "lucide-react";
+import { AlertCircle, Clock, FileQuestion, RefreshCw, Undo2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Seo } from "@/components/Seo";
 import { CheckoutShell } from "./components/CheckoutShell";
+import { PostPurchaseOffer } from "./components/PostPurchaseOffer";
 import { LoadErrorScreen } from "./components/Screens";
 import { loadThankYou, methodLabel, parseTransactionId, type PurchaseSummary } from "./loadThankYou";
 import { formatBRL } from "./pricing";
@@ -73,8 +74,9 @@ export function ThankYouPage({ transactionParam }: { transactionParam: string | 
       return (
         <State icon={<svg className="ck-draw" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>} tone="ok" title="Compra confirmada" text={`${greeting}seu pagamento foi aprovado.`.replace(/^./, (letter) => letter.toUpperCase())}>
           <Summary summary={summary} />
+          <PostPurchaseOffer transactionId={transactionId} />
           <div className="ck-actions">
-            <Link className="ck-btn" data-primary="true" data-wide="true" to="/membros-area/login">Acessar a área de membros <ArrowRight size={16} aria-hidden="true" /></Link>
+            <Link className="ck-btn" data-primary="true" data-wide="true" to="/membros-area/login">Acessar a área de membros</Link>
             {HOME_LINK}
           </div>
         </State>

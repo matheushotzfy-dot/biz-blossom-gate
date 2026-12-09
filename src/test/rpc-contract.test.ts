@@ -83,7 +83,8 @@ function functionsFromTypes(): Map<string, Sig[]> {
   heads.forEach((h, i) => {
     const chunk = block.slice(h.index, heads[i + 1]?.index ?? block.length);
     const rest = chunk.slice(chunk.indexOf("Args:") + 5).trimStart();
-    if (rest.startsWith("never")) { out.set(h.name, [[]]); return; }
+    // "never" (formato antigo) e "Record<PropertyKey, never>" (formato novo do gerador) = função sem parâmetros.
+    if (rest.startsWith("never") || rest.startsWith("Record<PropertyKey, never>")) { out.set(h.name, [[]]); return; }
     let depth = 0; let j = 0;
     for (; j < rest.length; j += 1) {
       if (rest[j] === "{") depth += 1;

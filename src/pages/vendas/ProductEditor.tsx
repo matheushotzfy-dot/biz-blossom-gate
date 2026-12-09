@@ -366,8 +366,11 @@ export default function ProductEditor() {
      if (!supportEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail.trim())) { toast.error("Insira um e-mail de suporte válido (ex: suporte@seusite.com)"); setActiveTab("geral"); return; }
      if (!supportPhone.trim() || supportPhone.replace(/\D/g, "").length < 10) { toast.error("Insira um telefone de suporte válido (com DDD)"); setActiveTab("geral"); return; }
      if (!displayName.trim()) { toast.error("Nome de exibição é obrigatório"); setActiveTab("geral"); return; }
-     const isWebAddress = (value: string) => !value.trim() || /^https?:\/\/[^\s<>"']+$/i.test(value.trim());
+     // A oferta só aparece para o comprador com link https (o servidor confere de novo em get_post_purchase_offer).
+     const isWebAddress = (value: string) => !value.trim() || /^https:\/\/[^\s<>"']+$/i.test(value.trim());
     if (!isWebAddress(upsellUrl) || !isWebAddress(downsellUrl)) { toast.error("Os links de upsell e downsell precisam começar com https:// e não podem ter espaços"); setActiveTab(isNew ? "geral" : "upsell"); return; }
+    if (!isNew && upsellEnabled && upsellType !== "none" && !upsellUrl.trim()) { toast.error("Informe o link da oferta de upsell, ou escolha Nenhum"); setActiveTab("upsell"); return; }
+    if (!isNew && upsellEnabled && downsellEnabled && !downsellUrl.trim()) { toast.error("Informe o link do downsell, ou desligue o downsell"); setActiveTab("upsell"); return; }
     if (!HEX_COLOR.test(buttonColor.trim())) { toast.error("Use uma cor no formato #10b981 para o botão do checkout"); setActiveTab(isNew ? "geral" : "checkout"); return; }
      // sincroniza o input para refletir a URL normalizada (caso o usuário salve sem ter prefixo)
      if (normalizedPageUrl !== pageUrl) setPageUrl(normalizedPageUrl);
@@ -1254,11 +1257,7 @@ function TabUpsell({ name, price, imagePreview, emailTiming, setEmailTiming,
 
   return (
     <div className="space-y-5">
-      <StudioHeading title="Upsell e downsell" subtitle="Ofertas mostradas depois que o comprador paga." />
-
-      <Notice tone="warn" icon={<Rocket className="h-4 w-4" />} title="Ainda não aparece para o comprador">
-        As ofertas pós-pagamento estão em desenvolvimento. O que você configurar aqui fica salvo e entra no ar quando o recurso for liberado.
-      </Notice>
+      <StudioHeading title="Upsell e downsell" subtitle="Ofertas mostradas na tela de pagamento aprovado. O botão da oferta abre o link que você informar (o checkout do outro produto, por exemplo)." />
 
       <GroupBox>
         <FormToggleRow icon={<ArrowUpRight className="h-[18px] w-[18px]" />} title="Ativar upsell pós-pagamento" description="Desligado, o comprador vai direto para a página de obrigado.">
@@ -1281,25 +1280,32 @@ function TabUpsell({ name, price, imagePreview, emailTiming, setEmailTiming,
             <div role="radiogroup" aria-label="Tipo de upsell" className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
               {[
                 { value: "none", label: "Nenhum", desc: "Vai direto para a confirmação.", icon: Check },
-                { value: "page", label: "Página externa", desc: "Leva para uma página sua.", icon: ExternalLink },
-                { value: "popup", label: "Popup", desc: "Oferta sobre a página de obrigado.", icon: Sparkles },
+                { value: "page", label: "Levar para a página", desc: "Depois de pagar, o comprador vai para o seu link.", icon: ExternalLink },
+                { value: "popup", label: "Cartão de oferta", desc: "A oferta aparece na tela de pagamento aprovado.", icon: Sparkles },
               ].map((opt) => (
                 <OptionCard key={opt.value} selected={upsellType === opt.value} onClick={() => setUpsellType(opt.value)} icon={<opt.icon className="h-[18px] w-[18px]" />} title={opt.label} description={opt.desc} />
               ))}
             </div>
 
             {upsellType === "popup" && (
-              <div className="mt-6 grid gap-5 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]">
+              <div className="mt-6">
+                <FieldLabel htmlFor="upsell-url-card">Link para comprar a oferta</FieldLabel>
+                <Input id="upsell-url-card" value={upsellUrl} onChange={(e) => setUpsellUrl(e.target.value)} placeholder="https://… (o link de checkout do outro produto)" type="url" className={inputClass} />
+                <FieldHint>É para onde o botão "Quero aproveitar" leva. Sem link, a oferta não aparece.</FieldHint>
+              </div>
+            )}
+            {upsellType === "popup" && (
+              <div className="mt-5 grid gap-5 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]">
                 <div>
                   <FieldLabel htmlFor="upsell-name">Nome da oferta</FieldLabel>
                   <Input id="upsell-name" value={upsellName} onChange={(e) => setUpsellName(e.target.value)} placeholder="Ex.: Mentoria 1:1 com desconto" className={inputClass} />
                 </div>
                 <div>
-                  <FieldLabel htmlFor="upsell-price">Preço (R$)</FieldLabel>
+                  <FieldLabel htmlFor="upsell-price">Preço da oferta (R$)</FieldLabel>
                   <Input id="upsell-price" type="number" min="0" step="0.01" inputMode="decimal" value={upsellPrice} onChange={(e) => setUpsellPrice(e.target.value)} placeholder="0,00" className={cn(inputClass, "tabular-nums")} />
                 </div>
                 <div>
-                  <FieldLabel htmlFor="upsell-discount">Desconto (%)</FieldLabel>
+                  <FieldLabel htmlFor="upsell-discount">Desconto anunciado (%)</FieldLabel>
                   <Input id="upsell-discount" type="number" min="0" max="90" value={upsellDiscount} onChange={(e) => setUpsellDiscount(e.target.value)} className={cn(inputClass, "tabular-nums")} />
                 </div>
               </div>
@@ -1308,7 +1314,7 @@ function TabUpsell({ name, price, imagePreview, emailTiming, setEmailTiming,
               <div className="mt-6">
                 <FieldLabel htmlFor="upsell-url">Endereço da página de upsell</FieldLabel>
                 <Input id="upsell-url" value={upsellUrl} onChange={(e) => setUpsellUrl(e.target.value)} placeholder="https://seusite.com/oferta-especial" type="url" className={inputClass} />
-                <FieldHint>O comprador é levado para esse endereço depois que o pagamento é aprovado.</FieldHint>
+                <FieldHint>O comprador vê um aviso de alguns segundos e é levado para esse endereço. Ele pode escolher ficar.</FieldHint>
               </div>
             )}
           </StudioPanel>
@@ -1319,18 +1325,14 @@ function TabUpsell({ name, price, imagePreview, emailTiming, setEmailTiming,
             aside={<Switch checked={downsellEnabled} onCheckedChange={setDownsellEnabled} aria-label="Ativar downsell" />}
           >
             {downsellEnabled ? (
-              <div className="grid grid-cols-[minmax(0,1fr)] gap-5 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-5 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                 <div>
-                  <FieldLabel htmlFor="downsell-url">Endereço da oferta</FieldLabel>
+                  <FieldLabel htmlFor="downsell-url">Link da oferta com preço menor</FieldLabel>
                   <Input id="downsell-url" value={downsellUrl} onChange={(e) => setDownsellUrl(e.target.value)} placeholder="https://..." type="url" className={inputClass} />
                 </div>
                 <div>
                   <FieldLabel htmlFor="downsell-price">Preço reduzido (R$)</FieldLabel>
                   <Input id="downsell-price" type="number" min="0" step="0.01" inputMode="decimal" value={downsellPrice} onChange={(e) => setDownsellPrice(e.target.value)} placeholder="0,00" className={cn(inputClass, "tabular-nums")} />
-                </div>
-                <div>
-                  <FieldLabel htmlFor="downsell-delay">Atraso (segundos)</FieldLabel>
-                  <Input id="downsell-delay" type="number" min="0" max="30" value={downsellDelay} onChange={(e) => setDownsellDelay(e.target.value)} className={cn(inputClass, "tabular-nums")} />
                 </div>
               </div>
             ) : (

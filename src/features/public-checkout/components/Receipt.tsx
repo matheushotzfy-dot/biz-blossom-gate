@@ -87,9 +87,10 @@ function CouponBox({ coupon, discount }: { coupon: CouponApi; discount: number }
 export function Receipt({ product, bumps, totals, coupon, method, installment, submitting, blockedReason }: ReceiptProps) {
   const showInstallments = method === "credit_card" && installment.count > 1;
   const label = submitting ? "Processando…" : blockedReason ? "Pagamento indisponível" : CTA_LABEL[method];
+  const payNow = showInstallments ? installment.total : totals.total;
   return (
     <div className="ck-slip">
-      <div className="ck-receipt">
+      <div className="ck-receipt" id="ck-summary">
         <h2>Resumo do pedido</h2>
         <ul className="ck-lines">
           <Line name={product.name} price={formatBRL(totals.price)} />
@@ -99,19 +100,25 @@ export function Receipt({ product, bumps, totals, coupon, method, installment, s
         <div className="ck-cut" aria-hidden="true" />
         <div className="ck-total" aria-live="polite">
           <span className="ck-total-label">Total</span>
-          <span className="ck-total-value ck-num">{formatBRL(showInstallments ? installment.total : totals.total)}</span>
+          <span className="ck-total-value ck-num">{formatBRL(payNow)}</span>
         </div>
         {showInstallments && <p className="ck-total-sub ck-num">{installment.count}x de {formatBRL(installment.perInstallment)}</p>}
 
         <CouponBox coupon={coupon} discount={totals.discount} />
 
-        <div style={{ marginTop: 18 }}>
+        {/* No celular esta faixa fica presa no rodapé da tela (valor + botão sempre à mão); no computador é só o botão. */}
+        <div className="ck-paybar">
+          <button type="button" className="ck-paybar-total" aria-label="Ver resumo do pedido" onClick={() => document.getElementById("ck-summary")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+            <span>Você paga</span>
+            <strong className="ck-num" key={payNow}>{formatBRL(payNow)}</strong>
+            {showInstallments && <em className="ck-num">{installment.count}x de {formatBRL(installment.perInstallment)}</em>}
+          </button>
           <button type="submit" className="ck-cta" disabled={submitting || blockedReason !== null} data-busy={submitting} aria-describedby={blockedReason ? "ck-cta-help" : undefined}>
             {submitting ? <Loader2 size={20} className="ck-spin-inline" aria-hidden="true" /> : <Lock size={18} aria-hidden="true" />}
             {label}
           </button>
-          {blockedReason && <p id="ck-cta-help" className="ck-cta-help">{blockedReason}</p>}
         </div>
+        {blockedReason && <p id="ck-cta-help" className="ck-cta-help">{blockedReason}</p>}
 
         <div className="ck-trust">
           {product.guaranteeEnabled && (

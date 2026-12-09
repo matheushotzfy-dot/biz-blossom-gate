@@ -15,4 +15,10 @@ export const unavailableProcessor: CheckoutProcessor = {
   },
 };
 
-export const defaultCheckoutProcessor: CheckoutProcessor = unavailableProcessor;
+// eslint-disable-next-line prefer-const -- trocado por setCheckoutProcessor
+export let defaultCheckoutProcessor: CheckoutProcessor = unavailableProcessor;
+
+/** Liga o processador de verdade (a integração com a adquirente chama isto uma vez, ao subir o app). */
+export function setCheckoutProcessor(processor: CheckoutProcessor) {
+  defaultCheckoutProcessor = processor;
+}
