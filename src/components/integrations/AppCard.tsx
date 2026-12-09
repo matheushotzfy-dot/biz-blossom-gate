@@ -36,7 +36,7 @@ export function AppCard({ app, connected, active, onConnect, onManage }: { app: 
           <Link to="/integracoes?tab=webhooks" className="vp-ghost !h-10 !px-4">Abrir webhooks</Link>
         ) : (
           <button type="button" className={connected > 0 ? "vp-ghost !h-10 !px-4" : "vp-cta !h-10 !px-5"} onClick={() => onConnect(app)}>
-            {connected > 0 ? <><Plus className="h-4 w-4" />Adicionar</> : "Conectar"}
+            {connected > 0 ? <><Plus className="h-4 w-4" />Nova conexão</> : "Conectar"}
           </button>
         )}
       </div>

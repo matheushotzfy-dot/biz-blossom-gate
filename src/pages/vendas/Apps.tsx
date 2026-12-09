@@ -308,7 +308,7 @@ export default function Apps() {
       )}
 
       <ConnectDialog
-        target={connectTarget} products={products.map((p) => ({ id: p.id, name: p.name }))} siblings={siblings}
+        target={connectTarget} products={products.map((p) => ({ id: p.id, name: p.name, image: p.image_url, price: p.price, paused: p.status !== "active" }))} siblings={siblings}
         onOpenChange={(o) => { if (!o) setConnectTarget(null); }} onSave={saveConnection}
       />
       <TestAppDialog target={testTarget} onClose={() => setTestTarget(null)} onRun={runTest} />

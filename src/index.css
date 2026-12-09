@@ -5723,3 +5723,44 @@ html.vp-admin [role="dialog"] button[class*="absolute"][class*="right-4"][class*
   .vp-late, [role="tabpanel"][data-state="active"] { animation: none; }
   [data-radix-popper-content-wrapper] > [data-state] { animation-duration: 1ms !important; }
 }
+
+
+/* ── Conectar um app em passos (2026-12-09) ──
+   Usa a casca do popup de verificação (kv-dialog, kv-rail, kv-main). Aqui ficam só as peças próprias:
+   a lista de produtos (cx-row), os acontecimentos com chave liga/desliga (cx-event) e a dica "Onde encontro". */
+@media (min-width: 900px) { [role="dialog"].kv-dialog.cx-dialog { grid-template-columns: 300px minmax(0, 1fr); width: min(900px, calc(100vw - 48px)); height: min(640px, 92dvh); } }
+.cx-stage { animation: kvIn .26s cubic-bezier(.2,.8,.2,1); }
+.cx-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.cx-search { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 16px; border-radius: 999px; background: hsl(var(--muted) / .6); }
+html.vp-seller .cx-search input[type="search"] { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; font-size: 15px; color: hsl(var(--foreground)); outline: none; }
+.cx-search:focus-within { background: hsl(var(--card)); outline: 2px solid hsl(var(--primary) / .5); }
+.cx-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-height: min(258px, 34dvh); overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 2px 4px; }
+html.vp-seller button.cx-row, html.vp-seller button.cx-event { display: flex; align-items: center; gap: 13px; width: 100%; min-width: 0; padding: 10px 14px 10px 10px; border-radius: 18px !important; border: 1.5px solid transparent; background: hsl(var(--muted) / .45); text-align: left; }
+html.vp-seller button.cx-event { padding: 13px 14px 13px 16px; }
+html.vp-seller button.cx-row:hover, html.vp-seller button.cx-event:hover { background: hsl(var(--muted) / .85); }
+html.vp-seller button.cx-row[aria-checked="true"], html.vp-seller button.cx-event[aria-checked="true"] { border-color: hsl(var(--primary) / .6); background: hsl(var(--accent)); }
+html.vp-seller button.cx-row:focus-visible, html.vp-seller button.cx-event:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+.cx-thumb { display: grid; place-items: center; flex: none; width: 46px; height: 46px; overflow: hidden; border-radius: 13px; background: hsl(var(--card)); font-size: 17px; font-weight: 800; color: hsl(var(--muted-foreground)); }
+.cx-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.cx-thumb-all { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.cx-row-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; line-height: 1.25; color: hsl(var(--foreground)); }
+.cx-row-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 1px; font-size: 13px; line-height: 1.35; color: hsl(var(--muted-foreground)); }
+.cx-tag { padding: 1px 8px; border-radius: 999px; background: hsl(var(--muted)); font-size: 11.5px; font-weight: 600; color: hsl(var(--muted-foreground)); }
+.cx-tag-warn { background: hsl(var(--warning) / .18); color: hsl(var(--foreground)); }
+.cx-radio { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid hsl(var(--muted-foreground) / .35); color: transparent; transition: background-color .15s ease, border-color .15s ease; }
+[aria-checked="true"] > .cx-radio { border-color: hsl(var(--primary)); background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.cx-events { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+@media (min-width: 640px) { .cx-events { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cx-switch { position: relative; flex: none; width: 42px; height: 26px; border-radius: 999px; background: hsl(var(--muted-foreground) / .3); transition: background-color .18s ease; }
+.cx-switch > span { position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+[aria-checked="true"] > .cx-switch { background: hsl(var(--primary)); }
+[aria-checked="true"] > .cx-switch > span { transform: translateX(16px); }
+.cx-where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; margin-top: 7px; font-size: 12.5px; line-height: 1.4; color: hsl(var(--muted-foreground)); }
+.cx-where > span { padding: 1px 8px; border-radius: 999px; background: hsl(var(--muted)); font-weight: 600; color: hsl(var(--foreground)); }
+@media (max-width: 899px) {
+  .cx-dialog .kv-steps li { flex: 0 0 auto; }
+  .cx-dialog .kv-steps li:has([aria-current="step"]) { flex: 1 1 0; }
+  .cx-dialog .kv-step:not([aria-current="step"]) > span:last-child { display: none; }
+  .cx-dialog .kv-step:not([aria-current="step"]) { padding: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .cx-stage { animation: none; } .cx-switch, .cx-switch > span, .cx-radio { transition: none; } }
