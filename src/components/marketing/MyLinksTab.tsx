@@ -59,7 +59,7 @@ export function MyLinksTab(p: MyLinksTabProps) {
             icon={<Link2 className="h-7 w-7" strokeWidth={1.8} />}
             title="Escolha um produto para divulgar"
             text="Você ganha uma comissão a cada venda feita pelo seu link. Veja os produtos que aceitam afiliados e gere o seu em um clique."
-            action={<button type="button" className="vp-cta" onClick={p.onExplore}><Search className="h-[18px] w-[18px]" strokeWidth={2.4} />Explorar produtos</button>}
+            action={<button type="button" className="vp-cta" onClick={p.onExplore}><Search className="h-[18px] w-[18px]" strokeWidth={2.4} />Encontrar produtos</button>}
           />
         </section>
       ) : (

@@ -6,7 +6,13 @@ import { DialogHead, FieldHint, FieldLabel, FormSection, GroupBox, ToggleRow, Ch
 import { cn, formatCurrency } from "@/lib/utils";
 import { COMMISSION_DEFAULT, COMMISSION_MAX, COMMISSION_MIN, commissionOf } from "./affiliateMeta";
 
-export interface ProgramProduct { id: string; name: string; price: number; status: string; enabled: boolean; commission: number; affiliates: number }
+export interface ProgramProduct {
+  id: string; name: string; price: number; status: string; enabled: boolean; commission: number; affiliates: number;
+  /** O que a pessoa pediu na linha do produto: abrir (true), encerrar (false) ou só ajustar (null). */
+  intent?: boolean | null;
+}
+
+const QUICK_PCT = [10, 20, 30, 40, 50];
 
 export interface ProgramValues { enabled: boolean; commission: number; applyToCurrent: boolean }
 export interface ProgramSaveResult { ok: boolean; message?: string }
@@ -25,7 +31,7 @@ export function ProgramDialog({ product, onOpenChange, onSave }: {
 
   useEffect(() => {
     if (product) {
-      setEnabled(product.enabled);
+      setEnabled(product.intent ?? product.enabled);
       setPct(String(product.commission > 0 ? product.commission : COMMISSION_DEFAULT));
       setApplyAll(false); setBusy(false); setTouched(false); setError(null);
     }
@@ -59,7 +65,7 @@ export function ProgramDialog({ product, onOpenChange, onSave }: {
         <form onSubmit={(e) => { void submit(e); }} className="flex min-h-0 flex-1 flex-col" noValidate>
           <div className="min-h-0 flex-1 space-y-7 overflow-y-auto px-6 py-6 sm:px-8">
             <GroupBox>
-              <ToggleRow title="Aceitar afiliados neste produto" description="Ele aparece em Explorar produtos para outros vendedores divulgarem.">
+              <ToggleRow title="Aceitar afiliados neste produto" description="Ele aparece em Encontrar produtos para outros vendedores divulgarem.">
                 <Switch checked={enabled} onCheckedChange={(v) => { setEnabled(v); setError(null); }} aria-label="Aceitar afiliados neste produto" />
               </ToggleRow>
             </GroupBox>
@@ -77,6 +83,9 @@ export function ProgramDialog({ product, onOpenChange, onSave }: {
                   <div className="relative max-w-[220px]">
                     <input id="aff-pct" inputMode="numeric" className="vp-field !pr-10 font-bold tabular-nums" value={pct} onChange={(e) => setPct(e.target.value.replace(/\D/g, "").slice(0, 2))} aria-invalid={touched && !pctValid} aria-describedby="aff-pct-hint" />
                     <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[15px] font-bold text-muted-foreground">%</span>
+                  </div>
+                  <div role="group" aria-label="Porcentagens comuns" className="mt-2.5 flex flex-wrap gap-1.5">
+                    {QUICK_PCT.map((v) => <ChoiceChip key={v} active={pctNum === v} onClick={() => setPct(String(v))}>{v}%</ChoiceChip>)}
                   </div>
                   <p id="aff-pct-hint" className={cn("mt-1.5 text-[12.5px] leading-snug", touched && !pctValid ? "font-medium text-destructive" : "text-muted-foreground")} role={touched && !pctValid ? "alert" : undefined}>
                     {touched && !pctValid ? `Use um número inteiro entre ${COMMISSION_MIN}% e ${COMMISSION_MAX}%.` : `De ${COMMISSION_MIN}% a ${COMMISSION_MAX}%.`}
@@ -111,8 +120,8 @@ export function ProgramDialog({ product, onOpenChange, onSave }: {
             {turningOff && (
               <p className="rounded-[16px] bg-warning/15 px-4 py-3 text-[13.5px] font-medium leading-snug text-warning">
                 {product && product.affiliates > 0
-                  ? `Os ${product.affiliates} ${product.affiliates === 1 ? "link de afiliado será pausado" : "links de afiliados serão pausados"}: vendas feitas por eles deixam de pagar comissão. O produto sai de Explorar produtos.`
-                  : "O produto sai de Explorar produtos."}
+                  ? `Os ${product.affiliates} ${product.affiliates === 1 ? "link de afiliado será pausado" : "links de afiliados serão pausados"}: vendas feitas por eles deixam de pagar comissão. O produto sai de Encontrar produtos.`
+                  : "O produto sai de Encontrar produtos."}
               </p>
             )}
           </div>
@@ -120,8 +129,8 @@ export function ProgramDialog({ product, onOpenChange, onSave }: {
           {error && <p role="alert" className="border-t border-border bg-destructive/10 px-6 py-3 text-[13.5px] font-medium text-destructive sm:px-8">{error}</p>}
           <div className="flex flex-col-reverse gap-2 border-t border-border bg-card px-6 py-4 sm:flex-row sm:justify-end sm:px-8">
             <button type="button" className="vp-ghost !h-12 justify-center" onClick={() => onOpenChange(false)} disabled={busy}>Cancelar</button>
-            <button type="submit" className="vp-cta !h-12 justify-center" disabled={busy || unchanged}>
-              {busy ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />Salvando…</> : "Salvar programa"}
+            <button type="submit" className={cn("!h-12 justify-center", turningOff ? "vp-cta vp-cta-danger" : "vp-cta")} disabled={busy || unchanged}>
+              {busy ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />Salvando…</> : turningOff ? "Encerrar programa" : product && !product.enabled && enabled ? "Abrir programa" : "Salvar programa"}
             </button>
           </div>
         </form>

@@ -6,16 +6,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, Compass, Megaphone, Store } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { useProducts } from "@/hooks/useQueryData";
 import { Seo } from "@/components/Seo";
-import { PageHead } from "@/components/seller-ui/PageHead";
 import { SectionTabs } from "@/components/seller-ui/SectionTabs";
-import { FilterPills } from "@/components/seller-ui/FilterPills";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
 import { ProgramDialog, type ProgramSaveResult, type ProgramValues } from "@/components/marketing/ProgramDialog";
 import { ProgramTab, type ProgramProductRow } from "@/components/marketing/ProgramTab";
@@ -46,7 +44,8 @@ export default function Afiliados() {
   const [programSales, setProgramSales] = useState<AffiliateSale[]>([]);
   const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
   const [extra, setExtra] = useState<Map<string, CatalogProduct>>(new Map());
-  const [configuringId, setConfiguringId] = useState<string | null>(null);
+  const [configuring_, setConfiguring] = useState<{ id: string; intent: boolean | null } | null>(null);
+  const configuringId = configuring_?.id ?? null;
   const [busyLinkId, setBusyLinkId] = useState<string | null>(null);
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
 
@@ -115,7 +114,7 @@ export default function Afiliados() {
 
   /* ── Programa ── */
   const configuring = programRows.find((r) => r.id === configuringId) ?? null;
-  const configuringProduct = configuring ? { ...configuring, affiliates: programLinks.filter((l) => l.product_id === configuring.id).length } : null;
+  const configuringProduct = configuring ? { ...configuring, intent: configuring_?.intent ?? null, affiliates: programLinks.filter((l) => l.product_id === configuring.id).length } : null;
 
   const saveProgram = async (v: ProgramValues): Promise<ProgramSaveResult> => {
     if (!user || !configuring) return { ok: false, message: "Sua sessão expirou. Entre de novo para continuar." };
@@ -133,10 +132,10 @@ export default function Afiliados() {
     }
     void qc.invalidateQueries({ queryKey: ["products"], exact: false });
     await load();
-    setConfiguringId(null);
+    setConfiguring(null);
     if (partial) toast.warning("O produto foi salvo, mas não deu para atualizar os links dos afiliados. Ajuste pela lista de afiliados.");
-    else if (v.enabled && !configuring.enabled && programLinks.some((l) => l.product_id === configuring.id && !l.is_active)) toast.success("Programa aberto. Os links que estavam pausados continuam assim: reative na lista de afiliados.");
-    else toast.success(v.enabled ? (configuring.enabled ? "Programa atualizado." : "Programa aberto. O produto já aparece em Explorar produtos.") : "Programa encerrado neste produto.");
+    else if (v.enabled && !configuring.enabled && programLinks.some((l) => l.product_id === configuring.id && !l.is_active)) toast.success("Programa aberto. Os links que estavam pausados continuam assim: reative em Afiliados dos meus produtos.");
+    else toast.success(v.enabled ? (configuring.enabled ? "Programa atualizado." : "Programa aberto. O produto já aparece em Encontrar produtos.") : "Programa encerrado neste produto.");
     return { ok: true };
   };
 
@@ -190,29 +189,40 @@ export default function Afiliados() {
     else setTab("mine");
   };
 
-  const subtitle: Record<Tab, string> = {
-    program: "Deixe outras pessoas venderem seus produtos em troca de uma comissão. Você escolhe quanto paga e acompanha cada venda.",
-    mine: "Os links que você divulga, as vendas que eles geraram e as comissões que já caíram no seu saldo.",
-    explore: "Produtos de outros vendedores que pagam comissão. Gere seu link em um clique e comece a divulgar.",
-  };
+  const roles: Array<{ id: Tab; Icon: typeof Store; title: string; short: string; text: string; count: string | null }> = [
+    { id: "program", Icon: Store, title: "Afiliados dos meus produtos", short: "Meus produtos", text: "Outras pessoas vendem o que é seu e ganham comissão.",
+      count: programRows.some((r) => r.enabled) ? `${programRows.filter((r) => r.enabled).length} no programa` : null },
+    { id: "mine", Icon: Megaphone, title: "Produtos que eu divulgo", short: "Eu divulgo", text: "Você vende o produto de alguém e ganha comissão.",
+      count: myLinks.length > 0 ? `${myLinks.length} ${myLinks.length === 1 ? "link" : "links"}` : null },
+    { id: "explore", Icon: Compass, title: "Encontrar produtos", short: "Encontrar", text: "Escolha um produto que paga comissão e pegue seu link.",
+      count: exploreList.length > 0 ? `${exploreList.length} disponíveis` : null },
+  ];
 
   return (
     <div className="vp-fade space-y-5 pb-6 md:space-y-6">
       <Seo title="Afiliados | Vemprapay" description="Programa de afiliados, seus links e produtos para divulgar." path="/vendas/afiliados" noindex />
 
       <SectionTabs section="growth" />
-      <PageHead title="Afiliados" subtitle={subtitle[tab]} />
+      <header>
+        <h1 className="font-heading text-[28px] font-extrabold leading-[1.1] tracking-[-0.04em] text-foreground md:text-[36px]">Afiliados</h1>
+        <p className="mt-1.5 max-w-[64ch] text-[15px] leading-relaxed text-muted-foreground">Comissão por venda, nos dois sentidos: deixe outras pessoas venderem seus produtos ou venda os produtos de outras pessoas.</p>
+      </header>
 
-      <FilterPills<Tab>
-        label="Áreas dos afiliados"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: "program", label: "Meu programa" },
-          { value: "mine", label: "Afiliações" },
-          { value: "explore", label: "Explorar" },
-        ]}
-      />
+      <div role="tablist" aria-label="O que você quer fazer" className="af-roles">
+        {roles.map((r) => (
+          <button key={r.id} type="button" role="tab" aria-selected={tab === r.id} aria-label={r.title} className="af-role" onClick={() => setTab(r.id)}>
+            <span className="af-role-icon" aria-hidden><r.Icon className="h-5 w-5" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span className="af-role-title text-[15px] font-bold leading-tight text-foreground">{r.title}</span>
+                <span className="af-role-short text-[13.5px] font-bold leading-tight text-foreground">{r.short}</span>
+                {r.count && <span className="af-role-count text-[12.5px] font-semibold text-muted-foreground">{r.count}</span>}
+              </span>
+              <span className="af-role-text mt-0.5 block text-[13px] leading-snug text-muted-foreground">{r.text}</span>
+            </span>
+          </button>
+        ))}
+      </div>
 
       {loadError ? (
         <section className="vp-sheet">
@@ -228,7 +238,7 @@ export default function Afiliados() {
       ) : tab === "program" ? (
         <ProgramTab
           loading={loading || loadingProducts} hidden={hidden} products={programRows} links={programLinks} sales={programSales}
-          productName={productName} busyLinkId={busyLinkId} onConfigure={setConfiguringId} onToggleLink={(l) => void toggleLink(l)}
+          productName={productName} busyLinkId={busyLinkId} onConfigure={(id, intent) => setConfiguring({ id, intent: intent ?? null })} onToggleLink={(l) => void toggleLink(l)}
         />
       ) : tab === "mine" ? (
         <MyLinksTab
@@ -242,7 +252,7 @@ export default function Afiliados() {
         />
       )}
 
-      <ProgramDialog product={configuringProduct} onOpenChange={(o) => { if (!o) setConfiguringId(null); }} onSave={saveProgram} />
+      <ProgramDialog product={configuringProduct} onOpenChange={(o) => { if (!o) setConfiguring(null); }} onSave={saveProgram} />
     </div>
   );
 }

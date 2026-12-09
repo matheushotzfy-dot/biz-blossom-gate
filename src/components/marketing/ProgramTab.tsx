@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, Settings2 } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Money } from "@/components/home/Money";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
@@ -17,7 +17,6 @@ export interface ProgramProductRow {
   enabled: boolean; commission: number;
 }
 
-const PRODUCT_COLS = "lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_90px_90px_130px_130px_44px]";
 const LINK_COLS = "lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_90px_90px_130px_96px]";
 const SALE_COLS = "lg:grid-cols-[130px_minmax(0,1.3fr)_minmax(0,1fr)_130px_130px_120px]";
 const PAGE = 8;
@@ -32,7 +31,8 @@ export interface ProgramTabProps {
   sales: AffiliateSale[];
   productName: (id: string) => string;
   busyLinkId: string | null;
-  onConfigure: (id: string) => void;
+  /** `intent`: true = abrir o programa, false = encerrar, ausente = ajustar a comissão. */
+  onConfigure: (id: string, intent?: boolean) => void;
   onToggleLink: (l: AffiliateLink) => void;
 }
 
@@ -63,6 +63,13 @@ export function ProgramTab(p: ProgramTabProps) {
 
   return (
     <div className="space-y-5 lg:space-y-6">
+      {stats.inProgram === 0 && p.links.length === 0 && paid.length === 0 && !p.loading ? (
+        <ol className="af-steps" aria-label="Como funciona">
+          <li><span aria-hidden>1</span><p><b>Abra o programa num produto</b> e escolha quanto o afiliado ganha por venda.</p></li>
+          <li><span aria-hidden>2</span><p><b>O produto aparece em Encontrar produtos</b> para outros vendedores pegarem o link.</p></li>
+          <li><span aria-hidden>3</span><p><b>Cada venda pelo link paga a comissão sozinha</b>, descontada do seu saldo quando o pagamento é aprovado.</p></li>
+        </ol>
+      ) : (
       <StatBand
         label="Resumo do seu programa de afiliados"
         cells={[
@@ -72,6 +79,7 @@ export function ProgramTab(p: ProgramTabProps) {
           { label: "Produtos no programa", loading: p.loading, value: String(stats.inProgram), sub: `${p.products.length} ${p.products.length === 1 ? "produto" : "produtos"} no total` },
         ]}
       />
+      )}
 
       {/* Produtos */}
       <section className="vp-sheet overflow-hidden" aria-label="Produtos e programa de afiliados">
@@ -84,43 +92,40 @@ export function ProgramTab(p: ProgramTabProps) {
         ) : p.products.length === 0 ? (
           <EmptyPanel title="Você ainda não tem produtos" text="Publique um produto para poder abrir o programa de afiliados nele." action={<Link to="/vendas/produtos" className="vp-cta"><Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />Ir para produtos</Link>} />
         ) : (
-          <div role="table" aria-label="Produtos">
-            <div role="row" className={cn("hidden border-b border-border bg-muted/50 px-7 py-2.5 text-[12.5px] font-semibold text-muted-foreground lg:grid lg:items-center lg:gap-4", PRODUCT_COLS)}>
-              <span role="columnheader">Produto</span><span role="columnheader">Programa</span><span role="columnheader" className="text-right">Afiliados</span><span role="columnheader" className="text-right">Vendas</span><span role="columnheader" className="text-right">Receita</span><span role="columnheader" className="text-right">Comissões</span><span role="columnheader" className="sr-only">Ações</span>
-            </div>
-            <ul>
-              {p.products.map((pr) => {
-                const d = byProduct(pr.id);
-                return (
-                  <li key={pr.id} role="row" className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 border-t border-border px-5 py-4 first:border-t-0 sm:px-7 lg:gap-4", PRODUCT_COLS)}>
-                    <span role="cell" className="col-start-1 flex min-w-0 items-center gap-3.5">
-                      <Thumb src={pr.image_url} />
-                      <span className="min-w-0">
-                        <span className="block truncate text-[14.5px] font-bold text-foreground">{pr.name}</span>
-                        <span className="block text-[12.5px] text-muted-foreground">{pr.status === "active" ? "Ativo" : pr.status === "pending_review" ? "Em revisão" : "Pausado"}</span>
+          <ul aria-label="Produtos" className="divide-y divide-border">
+            {p.products.map((pr) => {
+              const d = byProduct(pr.id);
+              return (
+                <li key={pr.id} className="af-product">
+                  <span className="flex min-w-0 flex-1 items-center gap-3.5">
+                    <Thumb src={pr.image_url} />
+                    <span className="min-w-0">
+                      <span className="block truncate text-[15px] font-bold text-foreground">{pr.name}</span>
+                      <span className="block text-[12.5px] text-muted-foreground">
+                        {pr.enabled
+                          ? <>{d.links} {d.links === 1 ? "afiliado" : "afiliados"}, {d.sales} {d.sales === 1 ? "venda" : "vendas"}{d.sales > 0 && <>, {money(d.commissions)} em comissões</>}</>
+                          : pr.status === "active" ? "Ninguém pode divulgar ainda" : pr.status === "pending_review" ? "Em revisão" : "Produto pausado"}
                       </span>
                     </span>
-                    <span role="cell" className="col-start-2 justify-self-end lg:col-start-6 lg:row-start-1 lg:hidden">
-                      <button type="button" className="vp-orb h-10 w-10" onClick={() => p.onConfigure(pr.id)} aria-label={`Configurar programa de ${pr.name}`}><Settings2 className="h-[18px] w-[18px]" /></button>
+                  </span>
+                  {pr.enabled ? (
+                    <span className="flex shrink-0 items-center gap-2">
+                      <button type="button" className="af-pct" onClick={() => p.onConfigure(pr.id)} aria-label={`Comissão de ${pr.commission}% em ${pr.name}. Alterar`}>
+                        <span className="text-[15px] font-extrabold tabular-nums text-foreground">{pr.commission}%</span>
+                        <span className="text-[12.5px] text-muted-foreground">por venda</span>
+                        <Pencil aria-hidden className="h-3.5 w-3.5 text-primary" />
+                      </button>
+                      <Switch checked onCheckedChange={() => p.onConfigure(pr.id, false)} aria-label={`Encerrar o programa em ${pr.name}`} />
                     </span>
-                    <span role="cell" className="col-span-2 lg:col-span-1 lg:col-start-2 lg:row-start-1">
-                      {pr.enabled ? <StatusPill label={`No programa, ${pr.commission}%`} tone="ok" /> : <StatusPill label="Fora do programa" tone="idle" />}
-                    </span>
-                    <span role="cell" className="col-span-2 grid grid-cols-[repeat(3,minmax(0,1fr))] gap-3 text-[13px] lg:col-span-1 lg:contents">
-                      <span className="lg:text-right lg:text-[14px]"><span className="block text-[12px] text-muted-foreground lg:hidden">Afiliados</span><span className="font-bold tabular-nums text-foreground">{d.links}</span></span>
-                      <span className="lg:text-right lg:text-[14px]"><span className="block text-[12px] text-muted-foreground lg:hidden">Vendas</span><span className="font-bold tabular-nums text-foreground">{d.sales}</span></span>
-                      <span className="lg:hidden"><span className="block text-[12px] text-muted-foreground">Comissões</span><span className="font-bold tabular-nums text-foreground">{p.hidden ? "R$ ••••" : money(d.commissions)}</span></span>
-                    </span>
-                    <span role="cell" className="hidden text-right text-[14px] font-semibold tabular-nums text-foreground lg:block">{money(d.revenue)}</span>
-                    <span role="cell" className="hidden text-right text-[14px] font-semibold tabular-nums text-foreground lg:block">{money(d.commissions)}</span>
-                    <span role="cell" className="hidden lg:block">
-                      <button type="button" className="vp-orb h-10 w-10" onClick={() => p.onConfigure(pr.id)} aria-label={`Configurar programa de ${pr.name}`} title="Configurar programa"><Settings2 className="h-[18px] w-[18px]" /></button>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+                  ) : (
+                    <button type="button" className="vp-ghost !h-10 shrink-0 !text-[13.5px]" onClick={() => p.onConfigure(pr.id, true)}>
+                      <Plus className="h-4 w-4" />Aceitar afiliados
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
 
@@ -136,7 +141,7 @@ export function ProgramTab(p: ProgramTabProps) {
 
         {view === "affiliates" ? (
           p.links.length === 0 ? (
-            <EmptyPanel title="Ninguém divulga seus produtos ainda" text={stats.inProgram === 0 ? "Abra o programa em um produto. Ele passa a aparecer em Explorar produtos para outros vendedores." : "Seu produto já está em Explorar produtos. Quando alguém criar um link, ele aparece aqui."} />
+            <EmptyPanel title="Ninguém divulga seus produtos ainda" text={stats.inProgram === 0 ? "Abra o programa em um produto. Ele passa a aparecer em Encontrar produtos para outros vendedores." : "Seu produto já está em Encontrar produtos. Quando alguém criar um link, ele aparece aqui."} />
           ) : (
             <div role="table" aria-label="Afiliados">
               <div role="row" className={cn("hidden border-b border-border bg-muted/50 px-7 py-2.5 text-[12.5px] font-semibold text-muted-foreground lg:grid lg:items-center lg:gap-4", LINK_COLS)}>
