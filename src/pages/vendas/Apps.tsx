@@ -285,7 +285,7 @@ export default function Apps() {
                   <FilterPills<StatusFilter> label="Filtrar envios por situação" value={status} onChange={setStatus} options={[{ value: "all", label: "Todos", count: counts.all }, { value: "success", label: "Entregues", count: counts.success }, { value: "open", label: "Em andamento", count: counts.open }, { value: "failed", label: "Falharam", count: counts.failed }]} />
                   {connections.length > 1 && (
                     <Select value={connFilter} onValueChange={setConnFilter}>
-                      <SelectTrigger aria-label="Filtrar por conexão" className="vp-r16 h-11 sm:w-[300px]"><SelectValue /></SelectTrigger>
+                      <SelectTrigger aria-label="Filtrar por conexão" className="vp-r16 h-11 lg:h-[38px] sm:w-[300px]"><SelectValue /></SelectTrigger>
                       <SelectContent collisionPadding={16}>
                         <SelectItem value="all">Todas as conexões</SelectItem>
                         {connections.map((c) => <SelectItem key={c.id} value={c.id}>{labelById.get(c.id)}</SelectItem>)}

@@ -55,7 +55,7 @@ export function SalesLedger(p: SalesLedgerProps) {
         <div className={cn("flex flex-col gap-3 sm:flex-row", hasProductFilter ? "min-[1536px]:w-[480px] min-[1536px]:shrink-0" : "lg:ml-auto lg:min-w-[260px] lg:max-w-[340px] lg:flex-1")}>
           {hasProductFilter && (
             <Select value={p.productId || ALL} onValueChange={(v) => p.onProduct(v === ALL ? "" : v)}>
-              <SelectTrigger aria-label="Filtrar por produto" className="h-11 rounded-full border-border !bg-card px-4 text-[14px] !font-medium sm:w-[220px] sm:shrink-0 min-[1536px]:w-[210px] [&>span]:truncate"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Filtrar por produto" className="h-11 lg:h-[38px] rounded-full border-border !bg-card px-4 text-[14px] !font-medium sm:w-[220px] sm:shrink-0 min-[1536px]:w-[210px] [&>span]:truncate"><SelectValue /></SelectTrigger>
               <SelectContent collisionPadding={16} className="max-h-[320px]">
                 <SelectItem value={ALL}>Todos os produtos</SelectItem>
                 {p.productOptions.map((o) => <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}

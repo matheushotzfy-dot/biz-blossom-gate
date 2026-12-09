@@ -15,7 +15,7 @@ export function PageHead({ title, subtitle, actions }: PageHeadProps) {
         <h1 className="font-heading text-[28px] font-extrabold leading-[1.1] tracking-[-0.04em] text-foreground md:text-[36px]">{title}</h1>
         {subtitle && <p className="mt-1.5 max-w-[64ch] text-[15px] leading-relaxed text-muted-foreground">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2.5 md:shrink-0 md:justify-end">{actions}</div>}
+      {actions && <div className="vp-head-actions flex flex-wrap items-center gap-2 md:shrink-0 md:justify-end">{actions}</div>}
     </header>
   );
 }

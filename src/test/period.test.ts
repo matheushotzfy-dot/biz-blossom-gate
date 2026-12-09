@@ -70,7 +70,7 @@ describe("texto do botão", () => {
   it("resumo do rodapé guia o próximo passo", () => {
     expect(periodSummary(null, null)).toMatch(/data inicial/);
     expect(periodSummary(d(2026, 11, 1), null)).toMatch(/data final/);
-    expect(periodSummary(d(2026, 11, 1), d(2026, 11, 7))).toBe("01 nov 2026 a 07 nov 2026 · 7 dias");
+    expect(periodSummary(d(2026, 11, 1), d(2026, 11, 7))).toBe("01 nov 2026 a 07 nov 2026, 7 dias");
     expect(periodSummary(d(2026, 11, 1), d(2026, 11, 1))).toMatch(/1 dia$/);
   });
 });

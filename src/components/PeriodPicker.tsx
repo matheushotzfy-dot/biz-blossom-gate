@@ -150,21 +150,22 @@ function PeriodPanel({ value, onApply, onClose, mobile }: { value: PeriodValue; 
   const railEnd = to ?? (from && hover && !isSameDay(hover, from) ? hover : null);
   const lo = from && railEnd ? (railEnd < from ? railEnd : from) : null;
   const hi = from && railEnd ? (railEnd < from ? from : railEnd) : null;
-  const cell = mobile ? "42px" : "40px";
+  const cell = mobile ? "42px" : "34px";
 
   return (
-    <div className={cn("flex flex-col", mobile ? "max-h-[88dvh]" : "w-[min(640px,92vw)]")}>
-      <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-4 sm:px-6">
+    <div className={cn("flex flex-col", mobile ? "max-h-[88dvh]" : "pd-compact w-[min(456px,92vw)]")}>
+      {/* No computador o painel abre colado no botão "período": título e explicação só ocupavam espaço. */}
+      <div className={cn("flex items-start justify-between gap-3 px-5 pb-3 pt-4 sm:px-6", !mobile && "sr-only")}>
         <div className="min-w-0">
           <h2 className="font-heading text-[19px] font-extrabold leading-tight tracking-[-0.03em] text-foreground">Escolher período</h2>
           <p className="mt-0.5 text-[13px] text-muted-foreground">Escolha um atalho ou marque os dias no calendário.</p>
         </div>
-        {mobile && <button type="button" onClick={onClose} aria-label="Fechar" className="vp-orb !h-10 !w-10"><X className="h-4 w-4" /></button>}
+        {mobile && <button type="button" onClick={onClose} aria-label="Fechar" className="vp-orb rounded-full !h-10 !w-10"><X className="h-4 w-4" /></button>}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-5 pb-4 sm:px-6">
-        <div className={cn(mobile ? "space-y-4" : "flex gap-6")}>
-          <div role="group" aria-label="Atalhos de período" className={cn(mobile ? "pd-presets-row" : "flex w-[150px] shrink-0 flex-col gap-1")}>
+      <div className={cn("flex-1 overflow-y-auto", mobile ? "px-5 pb-4" : "px-4 pb-1 pt-4")}>
+        <div className={cn(mobile ? "space-y-4" : "flex gap-4")}>
+          <div role="group" aria-label="Atalhos de período" className={cn(mobile ? "pd-presets-row" : "flex w-[116px] shrink-0 flex-col gap-0.5")}>
             {PERIOD_PRESETS.map((p) => (
               <button key={p.id} type="button" className="vp-pill pd-preset" aria-pressed={activePreset === p.id} onClick={() => choosePreset(p.id)} title={p.hint}>
                 {p.label}
@@ -173,16 +174,16 @@ function PeriodPanel({ value, onApply, onClose, mobile }: { value: PeriodValue; 
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
-              <label className="block text-[13px] font-semibold text-foreground">De
-                <input className="vp-field mt-1.5" style={{ height: 44 }} inputMode="numeric" autoComplete="off" placeholder="dd/mm/aaaa" value={fromText} onChange={(e) => typed("from", e.target.value)} onBlur={settleTexts} aria-invalid={!!note && note.startsWith("Data inválida") ? true : undefined} />
+            <div className={cn("grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]", mobile ? "gap-3" : "gap-2")}>
+              <label className="pd-field block text-[13px] font-semibold text-foreground">De
+                <input className="vp-field mt-1.5" style={{ height: mobile ? 44 : 36 }} inputMode="numeric" autoComplete="off" placeholder="dd/mm/aaaa" value={fromText} onChange={(e) => typed("from", e.target.value)} onBlur={settleTexts} aria-invalid={!!note && note.startsWith("Data inválida") ? true : undefined} />
               </label>
-              <label className="block text-[13px] font-semibold text-foreground">Até
-                <input className="vp-field mt-1.5" style={{ height: 44 }} inputMode="numeric" autoComplete="off" placeholder="dd/mm/aaaa" value={toText} onChange={(e) => typed("to", e.target.value)} onBlur={settleTexts} />
+              <label className="pd-field block text-[13px] font-semibold text-foreground">Até
+                <input className="vp-field mt-1.5" style={{ height: mobile ? 44 : 36 }} inputMode="numeric" autoComplete="off" placeholder="dd/mm/aaaa" value={toText} onChange={(e) => typed("to", e.target.value)} onBlur={settleTexts} />
               </label>
             </div>
 
-            <div className="mt-4" style={{ "--pd-cell": cell } as React.CSSProperties}>
+            <div className={mobile ? "mt-4" : "mt-3"} style={{ "--pd-cell": cell } as React.CSSProperties}>
               <div className="mb-1.5 flex items-center justify-between">
                 <button type="button" className="pd-nav" aria-label="Mês anterior" disabled={!canPrev} onClick={() => changeMonth(-1)}><ChevronLeft className="h-4 w-4" /></button>
                 <span className="text-[15px] font-bold capitalize tracking-[-0.01em] text-foreground" aria-live="polite">{format(month, "MMMM yyyy", { locale: ptBR })}</span>
@@ -230,18 +231,17 @@ function PeriodPanel({ value, onApply, onClose, mobile }: { value: PeriodValue; 
               </div>
             </div>
 
-            <p role="status" aria-live="polite" className={cn("mt-3 min-h-[20px] text-[13px]", note ? "font-semibold text-destructive" : "text-muted-foreground")}>
+            <p role="status" aria-live="polite" className={cn(mobile ? "mt-3 min-h-[20px] text-[13px]" : "mt-1.5 min-h-[16px] text-[12px]", note ? "font-semibold text-destructive" : "text-muted-foreground")}>
               {note ?? (from && to && spanDays(from, to) > 0 ? `Máximo de ${MAX_PERIOD_DAYS} dias por vez.` : "")}
             </p>
           </div>
         </div>
       </div>
 
-      <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 bg-card px-5 py-3.5 shadow-[0_-1px_0_hsl(var(--border))] sm:px-6", mobile && "pb-[max(1rem,env(safe-area-inset-bottom))]")}>
-        <span className={cn("min-w-0 flex-1 text-[13.5px] font-semibold text-foreground", mobile && "basis-full")}>{periodSummary(from, to)}</span>
-        {!mobile && <button type="button" onClick={onClose} className="vp-ghost h-11 px-5">Cancelar</button>}
-        <button type="button" onClick={apply} disabled={!from} className={cn("vp-cta h-11 px-6", mobile && "w-full !h-[52px]")}>
-          <CalendarDays className="h-4 w-4" aria-hidden />Aplicar período
+      <div className={cn("flex flex-wrap items-center bg-card shadow-[0_-1px_0_hsl(var(--border))]", mobile ? "gap-x-4 gap-y-3 px-5 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))]" : "gap-3 px-4 py-2.5")}>
+        <span className={cn("min-w-0 flex-1 font-semibold text-foreground", mobile ? "basis-full text-[13.5px]" : "text-[12.5px]")}>{periodSummary(from, to)}</span>
+        <button type="button" onClick={apply} disabled={!from} aria-label="Aplicar período" className={cn("vp-cta", mobile ? "!h-[52px] w-full px-6" : "!h-9 !px-5 !text-[13px]")}>
+          {mobile && <CalendarDays className="h-4 w-4" aria-hidden />}{mobile ? "Aplicar período" : "Aplicar"}
         </button>
       </div>
     </div>

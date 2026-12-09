@@ -110,7 +110,8 @@ export function periodSummary(from: Date | null, to: Date | null): string {
   if (!from) return "Escolha a data inicial.";
   if (!to) return "Escolha a data final, ou aplique só este dia.";
   const days = spanDays(from, to);
-  return `${short(from, true)} a ${short(to, true)} · ${days} ${days === 1 ? "dia" : "dias"}`;
+  if (days === 1) return `${short(from, true)}, 1 dia`;
+  return `${short(from, true)} a ${short(to, true)}, ${days} dias`;
 }
 
 /* ───────────── Datas digitadas ───────────── */

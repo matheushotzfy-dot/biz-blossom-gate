@@ -5764,3 +5764,13 @@ html.vp-seller button.cx-row:focus-visible, html.vp-seller button.cx-event:focus
   .cx-dialog .kv-step:not([aria-current="step"]) { padding: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .cx-stage { animation: none; } .cx-switch, .cx-switch > span, .cx-radio { transition: none; } }
+
+
+/* Filtros e botões do cabeçalho mais baixos no computador (2026-12-09): 34 a 40 px em vez de 38 a 44.
+   No celular ficam como estavam, porque ali o alvo do dedo precisa de 44 px. */
+@media (min-width: 1024px) {
+  .vp-seller-shell .vp-pill { height: 34px; padding: 0 13px; font-size: 13px; }
+  .vp-seller-shell .vp-head-actions :is(.vp-ghost, .vp-cta) { height: 40px; padding: 0 16px; font-size: 13.5px; }
+  .vp-seller-shell .vp-head-actions .vp-orb { width: 40px; height: 40px; }
+  .vp-seller-shell .vp-chip { height: 34px; padding: 0 12px; }
+}
