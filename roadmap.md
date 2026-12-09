@@ -1,3 +1,7 @@
+# Correções do monitoramento — 09/12/2026
+- [x] Revelação de chave Pix e conta bancária pelo admin: confirmada como já corrigida na migration `20261207070000_teste_diario_correcoes.sql` e nas funções atuais do banco.
+- [x] Cobrar via Pix no Início: sem adquirente, o popup mantém a falha fechada e oferece “Criar link de pagamento”; navegação verificada no navegador e 13 testes aprovados.
+
 # Admin total — controle manual, métricas, adquirentes e ficha do seller
 - [x] Staff: criação com 20 permissões permitidas, configuração atômica auditada de comissão/pisos individuais, vínculo de sellers, bloqueio separado de saques e liberação só pelo dono; exclusão removida e banimento de seller restrito ao dono. 42 testes passaram; formulário e rejeições autenticadas de permissão perigosa, piso inválido e exclusão verificados; build OK.
 - [ ] Staff: validar criação/persistência e isolamento ponta a ponta com funcionário/gerente (bloqueado: nenhuma conta staff/gerente existente; exige conta de teste autorizada). Permissões em rotinas antigas permanecem na tarefa específica abaixo; não afirmar que todas as 20 opções já habilitam fluxos completos.

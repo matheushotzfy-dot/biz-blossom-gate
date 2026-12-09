@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Check, Copy, LoaderCircle, QrCode, TimerOff } from "lucide-react";
+import { Check, Copy, Link2, LoaderCircle, QrCode, TimerOff } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { dialogBox } from "@/components/seller-ui/form";
 import { maskBRL, parseBRL, toMaskedBRL } from "@/components/seller-ui/money";
@@ -12,7 +12,7 @@ type Step = "amount" | "qr" | "paid" | "expired";
 const QUICK = [10, 50, 100];
 
 /** Cobrança avulsa por Pix: valor → QR Code e copia e cola → confirmação quando o pagamento cai. */
-export function PixChargeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function PixChargeDialog({ open, onOpenChange, onCreateLink }: { open: boolean; onOpenChange: (open: boolean) => void; onCreateLink: () => void }) {
   const processor = getPixChargeProcessor();
   const [step, setStep] = useState<Step>("amount");
   const [amount, setAmount] = useState("");
@@ -137,16 +137,25 @@ export function PixChargeDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <p className="mt-2 text-[12.5px] leading-snug text-muted-foreground">Só você vê. Ajuda a reconhecer a cobrança depois, nas vendas.</p>
 
               {blocked && !error && (
-                <p role="status" className="mt-5 rounded-[14px] bg-warning/15 px-4 py-3 text-[13.5px] font-medium leading-snug text-foreground">A cobrança por Pix ainda não está disponível na sua conta.</p>
+                <p role="status" className="mt-5 rounded-[14px] bg-warning/15 px-4 py-3 text-[13.5px] font-medium leading-snug text-foreground">
+                  A cobrança por Pix ainda não está disponível na sua conta. Enquanto isso, você pode criar um link de pagamento e enviar para o cliente.
+                </p>
               )}
               {error && <p id="pix-amount-error" role="alert" className="mt-5 rounded-[14px] bg-destructive/10 px-4 py-3 text-[13.5px] font-medium leading-snug text-destructive">{error}</p>}
             </div>
             <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-border px-6 py-4 sm:px-8">
-              <button type="button" onClick={() => onOpenChange(false)} className="vp-ghost">Cancelar</button>
-              <button type="submit" disabled={blocked || busy} className="vp-cta">
-                {busy ? <LoaderCircle className="h-[18px] w-[18px] animate-spin" /> : <QrCode className="h-[18px] w-[18px]" strokeWidth={2.2} />}
-                {busy ? "Gerando" : "Gerar QR Code"}
-              </button>
+              <button type="button" onClick={() => onOpenChange(false)} className="vp-ghost">{blocked ? "Fechar" : "Cancelar"}</button>
+              {blocked ? (
+                <button type="button" onClick={() => { onOpenChange(false); onCreateLink(); }} className="vp-cta">
+                  <Link2 className="h-[18px] w-[18px]" strokeWidth={2.2} />
+                  Criar link de pagamento
+                </button>
+              ) : (
+                <button type="submit" disabled={busy} className="vp-cta">
+                  {busy ? <LoaderCircle className="h-[18px] w-[18px] animate-spin" /> : <QrCode className="h-[18px] w-[18px]" strokeWidth={2.2} />}
+                  {busy ? "Gerando" : "Gerar QR Code"}
+                </button>
+              )}
             </div>
           </form>
         )}

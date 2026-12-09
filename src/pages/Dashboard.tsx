@@ -128,7 +128,11 @@ export default function Dashboard() {
       />
 
       <TransactionDetailPanel tx={detail} products={productNames} onClose={() => setDetail(null)} variant="seller" />
-      <PixChargeDialog open={pixOpen} onOpenChange={setPixOpen} />
+      <PixChargeDialog
+        open={pixOpen}
+        onOpenChange={setPixOpen}
+        onCreateLink={() => guard("/vendas/link-pagamento")}
+      />
     </>
   );
 }
