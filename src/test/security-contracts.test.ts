@@ -209,3 +209,44 @@ describe("área de membros sem produto não fica aberta", () => {
     }
   });
 });
+
+describe("dinheiro não aceita escrita direta, nem de admin", () => {
+  const sql = lastMigrationWith(/guard_withdrawal_direct_update/);
+
+  it("as políticas de escrita direta em venda, ajuste, comissão, chave e saque foram removidas", () => {
+    for (const policy of [
+      "Admins can update transactions", "Admin can manage adjustments", "Admins insert commissions",
+      "Admins manage all affiliate sales", "Admins can insert pix keys", "Admins can insert bank accounts",
+      "Admins can update bank accounts", "Admins manage auto withdraw", "Admins can insert withdrawals",
+    ]) expect(sql).toContain(`DROP POLICY IF EXISTS "${policy}"`);
+    // O que volta é só leitura.
+    const created = sql.match(/CREATE POLICY[^;]+;/g) ?? [];
+    expect(created.length).toBeGreaterThan(0);
+    for (const statement of created) expect(statement).toMatch(/FOR SELECT/);
+  });
+
+  it("na escrita direta o saque só pode ser recusado; valor, dono e destino não mudam", () => {
+    expect(sql).toMatch(/current_user NOT IN \('authenticated', 'anon'\)/);
+    expect(sql).toMatch(/NEW\.status <> 'rejected'/);
+    for (const column of ["user_id", "amount", "net_amount", "pix_key_id", "bank_account_id", "crypto_address"]) {
+      expect(sql).toContain(`NEW.${column} IS DISTINCT FROM OLD.${column}`);
+    }
+    // Precisa ser INVOKER: com SECURITY DEFINER o current_user vira o dono e o guarda nunca dispara.
+    const fn = sql.slice(sql.indexOf("FUNCTION public.guard_withdrawal_direct_update"), sql.indexOf("DROP TRIGGER IF EXISTS trg_01_guard_withdrawal_direct_update"));
+    expect(fn).not.toMatch(/SECURITY DEFINER/);
+  });
+
+  it("a tela do admin não escreve direto em venda, ajuste, comissão nem cria saque", () => {
+    const direct = /from\("(transactions|balance_adjustments|staff_commissions_ledger|affiliate_sales|seller_auto_withdraw)"\)\s*\.(update|insert|upsert|delete)\(/;
+    expect(source.filter((f) => direct.test(f.text)).map((f) => f.path)).toEqual([]);
+    expect(source.filter((f) => /from\("withdrawals"\)\s*\.(insert|upsert|delete)\(/.test(f.text)).map((f) => f.path)).toEqual([]);
+    const approves = source.filter((f) => /from\("withdrawals"\)\s*\.update\(\{[^}]*status:\s*"(?!rejected)/.test(f.text));
+    expect(approves.map((f) => f.path)).toEqual([]);
+  });
+
+  it("a chave Pix do perfil não muda pela mão do próprio dono e a visão de perguntas de prova fechou", () => {
+    expect(sql).toMatch(/trg_a_lock_profile_pix_self BEFORE UPDATE ON public\.profiles/);
+    expect(sql).toMatch(/REVOKE ALL ON public\.quiz_questions_safe FROM anon, authenticated/);
+    expect(source.filter((f) => /quiz_questions_safe/.test(f.text) && !/integrations\/supabase\/types/.test(f.path)).map((f) => f.path)).toEqual([]);
+  });
+});
