@@ -135,14 +135,42 @@ export function markSeen(seen: SeenMap, t: Pick<SupportTicket, 'id' | 'replied_a
 /* ───────── Assunto do chamado ───────── */
 
 export type CategoryId = 'payouts' | 'sales' | 'products' | 'account' | 'integrations' | 'other';
-export interface TicketCategory { id: CategoryId; label: string; short: string; subject: string; tip: string }
+export interface TicketCategory {
+  id: CategoryId; label: string; short: string; subject: string; tip: string;
+  /** Exemplos curtos do que cabe no assunto, mostrados no cartão de escolha. */
+  examples: string;
+  /** Assuntos prontos: um toque preenche o título do chamado. */
+  quick: string[];
+  /** O que pedir no campo de referência deste assunto (nulo = o campo não aparece). */
+  ref: { label: string; placeholder: string } | null;
+  /** Texto de exemplo da descrição. */
+  placeholder: string;
+}
 export const CATEGORIES: TicketCategory[] = [
-  { id: 'payouts', label: 'Saques e financeiro', short: 'Saques', subject: 'Dúvida sobre saque', tip: 'Informe o valor, a data e, se tiver, o ID do saque.' },
-  { id: 'sales', label: 'Vendas e checkout', short: 'Vendas', subject: 'Dúvida sobre uma venda', tip: 'Informe o ID da transação ou o e-mail do cliente e conte o que aconteceu.' },
-  { id: 'products', label: 'Produtos e área de membros', short: 'Produtos', subject: 'Dúvida sobre um produto', tip: 'Diga o nome do produto e em que etapa você travou.' },
-  { id: 'account', label: 'Conta e verificação', short: 'Conta', subject: 'Dúvida sobre minha conta', tip: 'Conte o que a tela mostra. Nunca envie senha ou código de verificação.' },
-  { id: 'integrations', label: 'Integrações e API', short: 'Integrações', subject: 'Dúvida sobre integração', tip: 'Diga qual app ou endpoint e inclua a mensagem de erro, sem chaves secretas.' },
-  { id: 'other', label: 'Outro assunto', short: 'Outro', subject: '', tip: 'Conte com detalhes para a equipe resolver mais rápido.' },
+  { id: 'payouts', label: 'Saques e financeiro', short: 'Saques', subject: 'Dúvida sobre saque', tip: 'Informe o valor, a data e, se tiver, o ID do saque.',
+    examples: 'Saque, taxas, chave Pix', quick: ['Meu saque não caiu', 'Dúvida sobre taxa', 'Trocar chave Pix'],
+    ref: { label: 'ID ou valor do saque', placeholder: 'Ex.: R$ 1.250,00 de ontem' },
+    placeholder: 'Ex.: Pedi um saque de R$ 1.250,00 ontem às 14h e ele ainda aparece como pendente.' },
+  { id: 'sales', label: 'Vendas e checkout', short: 'Vendas', subject: 'Dúvida sobre uma venda', tip: 'Informe o ID da transação ou o e-mail do cliente e conte o que aconteceu.',
+    examples: 'Pagamento, reembolso, checkout', quick: ['Cliente pagou e a venda não aparece', 'Pedido de reembolso', 'Problema no checkout'],
+    ref: { label: 'ID da venda ou e-mail do cliente', placeholder: 'Ex.: 9f3a1c2e ou cliente@email.com' },
+    placeholder: 'Ex.: O cliente mandou o comprovante do Pix, mas a venda continua como aguardando pagamento.' },
+  { id: 'products', label: 'Produtos e área de membros', short: 'Produtos', subject: 'Dúvida sobre um produto', tip: 'Diga o nome do produto e em que etapa você travou.',
+    examples: 'Análise, cursos, entrega', quick: ['Produto parado em análise', 'Aluno sem acesso ao curso', 'Erro ao salvar o produto'],
+    ref: { label: 'Nome do produto', placeholder: 'Ex.: Método Escala 10x' },
+    placeholder: 'Ex.: Enviei o produto para análise há três dias e ele continua parado.' },
+  { id: 'account', label: 'Conta e verificação', short: 'Conta', subject: 'Dúvida sobre minha conta', tip: 'Conte o que a tela mostra. Nunca envie senha ou código de verificação.',
+    examples: 'Documentos, acesso, dados', quick: ['Verificação recusada', 'Não consigo entrar', 'Alterar dados da conta'],
+    ref: null,
+    placeholder: 'Ex.: Minha verificação foi recusada e não entendi o motivo.' },
+  { id: 'integrations', label: 'Integrações e API', short: 'Integrações', subject: 'Dúvida sobre integração', tip: 'Diga qual app ou endpoint e inclua a mensagem de erro, sem chaves secretas.',
+    examples: 'Apps, webhooks, chaves', quick: ['Webhook não chega', 'App não recebe as vendas', 'Dúvida na API'],
+    ref: { label: 'App ou endereço', placeholder: 'Ex.: UTMify ou https://meusite.com/webhook' },
+    placeholder: 'Ex.: Conectei a UTMify ontem e as vendas de hoje não apareceram lá.' },
+  { id: 'other', label: 'Outro assunto', short: 'Outro', subject: '', tip: 'Conte com detalhes para a equipe resolver mais rápido.',
+    examples: 'Sugestões e o que não couber', quick: [],
+    ref: { label: 'Referência', placeholder: 'Opcional: um ID, link ou nome' },
+    placeholder: 'Conte o que aconteceu, o que você tentou e desde quando.' },
 ];
 export const categoryById = (id: string | null | undefined): TicketCategory | undefined => CATEGORIES.find((c) => c.id === id);
 
@@ -360,4 +388,50 @@ export function searchFaq(items: FaqItem[], query: string, category: CategoryId 
     const hay = plain(`${item.q} ${item.a}`);
     return words.every((w) => hay.includes(w));
   });
+}
+
+
+/* ───────── Ajuda que aparece antes de abrir o chamado ───────── */
+
+/** As perguntas mais procuradas, mostradas quando nenhum assunto foi escolhido. */
+export const POPULAR_FAQ = ['payout-late', 'sales-missing', 'products-review', 'account-verify', 'webhooks'];
+
+const STOP = new Set(['para', 'como', 'meu', 'minha', 'meus', 'minhas', 'que', 'nao', 'ainda', 'uma', 'com', 'sem', 'por', 'dos', 'das', 'mas', 'esta', 'esse', 'essa', 'isso', 'ele', 'ela', 'quero', 'preciso', 'duvida', 'sobre']);
+
+/**
+ * Respostas que podem resolver o que a pessoa está escrevendo. Mais solta que `searchFaq`: basta uma palavra
+ * importante em comum (4 letras ou mais, sem as genéricas), e ganha quem tem mais palavras e é do mesmo assunto.
+ */
+export function suggestFaq(items: FaqItem[], text: string, category: CategoryId | null, limit = 2): FaqItem[] {
+  const words = [...new Set(plain(text).split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w)))];
+  if (!words.length) return [];
+  return items
+    .map((item) => {
+      const hay = plain(`${item.q} ${item.a}`);
+      const hits = words.filter((w) => hay.includes(w.slice(0, Math.max(4, w.length - 2)))).length;
+      return { item, score: hits + (category && item.category === category ? 0.5 : 0) };
+    })
+    .filter((r) => r.score >= 1)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((r) => r.item);
+}
+
+/** O assunto do chamado, lido da primeira linha da mensagem (não há coluna própria). */
+export function ticketCategory(t: Pick<SupportTicket, 'message'>): TicketCategory {
+  const label = splitTicketBody(t.message || '').category;
+  return CATEGORIES.find((c) => c.label === label) ?? CATEGORIES[CATEGORIES.length - 1];
+}
+
+export interface TicketGroups { yourTurn: SupportTicket[]; withTeam: SupportTicket[]; done: SupportTicket[] }
+
+/** Separa pela vez: respondidos (a vez é sua), com a equipe e encerrados. Mais recentes primeiro em cada grupo. */
+export function groupTickets(tickets: SupportTicket[]): TicketGroups {
+  const when = (t: SupportTicket) => Date.parse(t.last_message_at || t.created_at) || 0;
+  const sorted = [...tickets].sort((a, b) => when(b) - when(a));
+  return {
+    yourTurn: sorted.filter((t) => ticketStage(t) === 'answered'),
+    withTeam: sorted.filter((t) => ticketStage(t) === 'waiting'),
+    done: sorted.filter((t) => ticketStage(t) === 'done'),
+  };
 }

@@ -20,7 +20,9 @@ const amountInput = () => screen.getByLabelText("Quanto devolver") as HTMLInputE
 const reasonInput = () => screen.getByLabelText("Motivo") as HTMLTextAreaElement;
 const submitBtn = () => screen.getByRole("button", { name: /^Reembolsar/ });
 
-beforeEach(() => { mock.rpc.mockReset(); mock.success.mockReset(); });
+// O popup também lê a regra da taxa no reembolso; aqui só contam as chamadas de reembolso.
+const refundCalls = () => mock.rpc.mock.calls.filter((c) => c[0] === "seller_refund_transaction");
+beforeEach(() => { mock.rpc.mockReset(); mock.rpc.mockResolvedValue({ data: true, error: null }); mock.success.mockReset(); });
 
 describe("reembolso do seller", () => {
   it("mostra quanto ainda dá para devolver, já descontando o que foi reembolsado", () => {
@@ -38,7 +40,7 @@ describe("reembolso do seller", () => {
     fireEvent.click(submitBtn());
     expect(screen.getByText("O máximo para esta venda é R$ 297,00.")).toBeTruthy();
     expect(screen.getByText("Escreva pelo menos 5 caracteres.")).toBeTruthy();
-    expect(mock.rpc).not.toHaveBeenCalled();
+    expect(refundCalls()).toHaveLength(0);
   });
 
   it("campo vazio é reembolso total e avisa que o acesso do comprador some", async () => {
@@ -62,8 +64,8 @@ describe("reembolso do seller", () => {
     expect(screen.getByText(/o acesso do comprador continua/)).toBeTruthy();
     fireEvent.change(reasonInput(), { target: { value: "Desconto combinado" } });
     fireEvent.click(submitBtn());
-    await waitFor(() => expect(mock.rpc).toHaveBeenCalled());
-    expect(mock.rpc.mock.calls[0][1]).toMatchObject({ _amount: 50 });
+    await waitFor(() => expect(refundCalls()).toHaveLength(1));
+    expect(refundCalls()[0][1]).toMatchObject({ _amount: 50 });
     fireEvent.click(screen.getByRole("button", { name: /Devolver tudo/ }));
     expect(amountInput().value).toBe("");
   });
