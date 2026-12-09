@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { motion } from "framer-motion";
 import { ArrowRight, Briefcase, Building2, Check, Mail, PenLine, Shield, User } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -249,7 +248,7 @@ export function SignupFlow({ onStepChange, onPreviewChange, onSuccess, onLogin, 
       )}
 
       <form ref={formRef} onSubmit={handleSubmit} noValidate className="mt-5" aria-label={`Cadastro, passo ${step} de ${TOTAL_STEPS}`}>
-        <motion.div key={step} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="space-y-4">
+        <div key={step} className="vp-fade space-y-4">
           {step === 1 && (
             <>
               <ChoiceGroup
@@ -520,7 +519,7 @@ export function SignupFlow({ onStepChange, onPreviewChange, onSuccess, onLogin, 
                 : "Criar conta"}
             </Button>
           </div>
-        </motion.div>
+        </div>
       </form>
 
       <p className="mt-5 text-center text-[13px] text-muted-foreground">

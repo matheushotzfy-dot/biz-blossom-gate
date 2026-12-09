@@ -14,6 +14,8 @@
 type Loader = () => Promise<unknown>;
 
 export const routeLoaders: Record<string, Loader> = {
+  "/dashboard": () => import("@/pages/Dashboard"),
+  "/vendas/disputas": () => import("@/pages/vendas/Disputas"),
   "/vendas": () => import("@/pages/vendas/Vendas"),
   "/vendas/produtos": () => import("@/pages/vendas/Produtos"),
   "/vendas/checkout": () => import("@/pages/vendas/Checkout"),
@@ -34,6 +36,7 @@ export const routeLoaders: Record<string, Loader> = {
 
 /** Rotas priorizadas no prefetch ocioso (as mais acessadas). */
 const IDLE_PRIORITY = [
+  "/dashboard",
   "/vendas",
   "/vendas/produtos",
   "/financeiro/saques",

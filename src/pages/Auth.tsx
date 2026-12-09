@@ -7,7 +7,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { MotionConfig, motion } from "framer-motion";
 import { Lock } from "lucide-react";
 import { AuthAside } from "@/components/auth/AuthAside";
 import { VenxpayLogo } from "@/components/VenxpayLogo";
@@ -65,7 +64,7 @@ export default function Auth() {
   const seo = SEO[mode];
 
   return (
-    <MotionConfig reducedMotion="user">
+    <>
       <div className="auth-shell relative min-h-[100dvh] bg-background text-foreground lg:h-[100dvh] lg:overflow-hidden">
         <div className="auth-mobile-ambient pointer-events-none fixed inset-0 lg:hidden" aria-hidden="true" />
         <Seo title={seo.title} description={seo.description} path="/auth" />
@@ -80,7 +79,7 @@ export default function Auth() {
 
             <div className="flex flex-1 flex-col">
               <div className="m-auto w-full max-w-[420px] py-8">
-                <motion.div key={mode} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>
+                <div key={mode} className="vp-fade">
                   {mode === "login" && (
                     <LoginForm
                       initialEmail={carry.email}
@@ -105,7 +104,7 @@ export default function Auth() {
                       onBack={(email, changed) => go("login", email ?? "", changed ? { tone: "success", message: "Senha alterada. Entre com a nova senha." } : null)}
                     />
                   )}
-                </motion.div>
+                </div>
               </div>
             </div>
 
@@ -122,6 +121,6 @@ export default function Auth() {
           <AuthAside className="hidden lg:flex" mode={mode} step={signupStep} preview={preview} />
         </div>
       </div>
-    </MotionConfig>
+    </>
   );
 }

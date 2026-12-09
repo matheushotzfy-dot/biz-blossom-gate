@@ -31,7 +31,7 @@ import { kycBanner, topbarKyc, type KycKey } from "@/components/account/accountM
 /** Enquanto a página do painel carrega, a casca (menu, topo) continua na tela. */
 function PageFallback() {
   return (
-    <div className="flex min-h-[50vh] w-full items-center justify-center">
+    <div className="vp-late flex min-h-[50vh] w-full items-center justify-center">
       <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Carregando" />
     </div>
   );

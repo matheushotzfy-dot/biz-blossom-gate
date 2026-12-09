@@ -18,7 +18,6 @@ import { SalesLedger } from "@/components/sales/SalesLedger";
 import type { SalesStatusKey } from "@/lib/sales-status-filter";
 import { PeriodPicker } from "@/components/PeriodPicker";
 import { buildPeriod, periodLabel, yearPeriod, type PeriodValue } from "@/components/period/periodMeta";
-import ExcelJS from "exceljs";
 import { toast } from "sonner";
 import { Seo } from "@/components/Seo";
 import { supabase } from "@/integrations/supabase/client";
@@ -229,6 +228,8 @@ export default function Vendas() {
       const rows = await loadExportRows();
       if (!rows) return;
       const headers = Object.keys(rows[0]);
+      // A biblioteca de planilha pesa quase 1 MB: só baixa quando a pessoa pede a exportação.
+      const { default: ExcelJS } = await import("exceljs");
       const wb = new ExcelJS.Workbook();
       wb.creator = "Vemprapay";
       wb.created = new Date();

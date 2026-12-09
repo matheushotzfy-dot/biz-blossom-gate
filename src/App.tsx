@@ -108,7 +108,7 @@ function GlobalChrome() {
 }
 
 const RouteFallback = () => (
-  <div className="flex min-h-[60vh] w-full items-center justify-center bg-background">
+  <div className="vp-late flex min-h-[60vh] w-full items-center justify-center bg-background">
     <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Carregando" />
   </div>
 );
