@@ -3449,6 +3449,7 @@ export type Database = {
           decided_at: string | null
           decided_by: string | null
           decision_note: string | null
+          fee_returned: number
           id: string
           proof_ref: string | null
           reason: string
@@ -3468,6 +3469,7 @@ export type Database = {
           decided_at?: string | null
           decided_by?: string | null
           decision_note?: string | null
+          fee_returned?: number
           id?: string
           proof_ref?: string | null
           reason: string
@@ -3486,6 +3488,7 @@ export type Database = {
           decided_at?: string | null
           decided_by?: string | null
           decision_note?: string | null
+          fee_returned?: number
           id?: string
           proof_ref?: string | null
           reason?: string
@@ -4929,6 +4932,7 @@ export type Database = {
           fee_amount: number
           fee_fixed_amount: number
           fee_percent_amount: number
+          fee_refunded_amount: number
           id: string
           is_simulated: boolean
           metadata: NonNullable<Json>
@@ -4976,6 +4980,7 @@ export type Database = {
           fee_amount?: number
           fee_fixed_amount?: number
           fee_percent_amount?: number
+          fee_refunded_amount?: number
           id?: string
           is_simulated?: boolean
           metadata?: NonNullable<Json>
@@ -5022,6 +5027,7 @@ export type Database = {
           fee_amount?: number
           fee_fixed_amount?: number
           fee_percent_amount?: number
+          fee_refunded_amount?: number
           id?: string
           is_simulated?: boolean
           metadata?: NonNullable<Json>
@@ -6265,6 +6271,10 @@ export type Database = {
         Args: { _hold: boolean; _id: string; _reason: string }
         Returns: Json
       }
+      admin_set_dispute_fee_policy: {
+        Args: { _reason: string; _return_fee: boolean }
+        Returns: Json
+      }
       admin_set_dispute_review: {
         Args: { _dispute_id: string; _note?: string }
         Returns: undefined
@@ -6325,6 +6335,10 @@ export type Database = {
       }
       admin_set_referral_status: {
         Args: { _id: string; _reason: string; _status: string }
+        Returns: Json
+      }
+      admin_set_refund_fee_policy: {
+        Args: { _reason: string; _return_fee: boolean }
         Returns: Json
       }
       admin_set_reserve: {
@@ -6972,6 +6986,10 @@ export type Database = {
         }[]
       }
       get_platform_pauses: { Args: Record<PropertyKey, never>; Returns: Json }
+      get_post_purchase_offer: {
+        Args: { _transaction_id: string }
+        Returns: Json
+      }
       get_product_link_status: { Args: { _slug: string }; Returns: string }
       get_public_payment_link: {
         Args: { _slug: string }
@@ -7057,6 +7075,11 @@ export type Database = {
           sort_order: number
         }[]
       }
+      get_refund_fee_policy: { Args: Record<PropertyKey, never>; Returns: Json }
+      get_refund_fee_rule: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       get_seller_360: { Args: { _user_id: string }; Returns: Json }
       get_seller_acquirer_history: { Args: { _user_id: string }; Returns: Json }
       get_seller_anticipation_summary: {
@@ -7097,11 +7120,6 @@ export type Database = {
         Returns: Json
       }
       get_staff_seller_detail: { Args: { _seller: string }; Returns: Json }
-      get_post_purchase_offer: { Args: { _transaction_id: string }; Returns: Json }
-      get_refund_fee_policy: { Args: never; Returns: Json }
-      get_refund_fee_rule: { Args: never; Returns: boolean }
-      admin_set_refund_fee_policy: { Args: { _return_fee: boolean; _reason: string }; Returns: Json }
-      admin_set_dispute_fee_policy: { Args: { _return_fee: boolean; _reason: string }; Returns: Json }
       get_thank_you_summary: {
         Args: { _tx_id: string }
         Returns: {
