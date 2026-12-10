@@ -4787,7 +4787,7 @@ html.vp-noir .vp-sheet { box-shadow: 0 24px 48px -32px hsl(0 0% 0% / .7); }
 .vp-bal::after {
   content: ""; position: absolute; z-index: -1; right: -26px; bottom: -58px; width: 290px; height: 290px; pointer-events: none;
   background: hsl(0 0% 100% / .07);
-  clip-path: polygon(0 30%, 38% 100%, 100% 0, 78% 0, 38% 62%, 18% 30%);
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><path d='M18 15 L32 49 L46 15' fill='none' stroke='white' stroke-width='9.5' stroke-linecap='round' stroke-linejoin='round'/><rect x='22.5' y='28.5' width='19' height='6' rx='3' fill='none' stroke='white' stroke-width='2.2'/></svg>") center / contain no-repeat; mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><path d='M18 15 L32 49 L46 15' fill='none' stroke='white' stroke-width='9.5' stroke-linecap='round' stroke-linejoin='round'/><rect x='22.5' y='28.5' width='19' height='6' rx='3' fill='none' stroke='white' stroke-width='2.2'/></svg>") center / contain no-repeat;
 }
 .vp-bal-ring {
   position: absolute; z-index: -1; pointer-events: none; border-radius: 9999px; width: 560px; height: 560px; right: -190px; top: -250px;
