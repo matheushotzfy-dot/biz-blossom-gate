@@ -24,7 +24,7 @@ describe("e-mail com domínio digitado errado", () => {
 });
 
 describe("oferta depois da compra", () => {
-  beforeEach(() => rpc.mockReset());
+  beforeEach(() => { rpc.mockReset(); window.localStorage.clear(); });
 
   it("só aceita link https e tipos conhecidos", () => {
     expect(parseOffer({ type: "popup", url: "https://loja.com/pay/x", name: " Mentoria ", price: "197", discount: 30 })).toMatchObject({ type: "popup", host: "loja.com", name: "Mentoria", price: 197, discount: 30, downsell: null });
@@ -64,6 +64,16 @@ describe("oferta depois da compra", () => {
     expect(await screen.findByText(/você vai para loja\.com/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ficar nesta página" }));
     expect(screen.queryByLabelText("Oferta depois da compra")).toBeNull();
+  });
+
+  it("quem escolheu ficar não é redirecionado de novo ao voltar à página", async () => {
+    rpc.mockResolvedValue({ data: { type: "page", name: null, price: null, url: "https://loja.com/oferta" }, error: null });
+    const first = show();
+    fireEvent.click(await screen.findByRole("button", { name: "Ficar nesta página" }));
+    first.unmount();
+    const { container } = show();
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+    expect(container.querySelector(".ck-offer")).toBeNull();
   });
 });
 

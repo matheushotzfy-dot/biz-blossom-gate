@@ -5,6 +5,11 @@ import { formatBRL } from "../pricing";
 import { loadOffer, type PostPurchaseOffer as Offer } from "../postPurchase";
 
 const REDIRECT_SECONDS = 6;
+type Stage = "up" | "down" | "closed";
+const stageKey = (tx: string) => `vp-ck-offer:${tx}`;
+function readStage(tx: string): Stage {
+  try { const v = window.localStorage.getItem(stageKey(tx)); return v === "down" || v === "closed" ? v : "up"; } catch { return "up"; }
+}
 
 /**
  * Oferta mostrada depois do pagamento aprovado. Recusar o upsell mostra o downsell (se o vendedor configurou);
@@ -13,7 +18,12 @@ const REDIRECT_SECONDS = 6;
  */
 export function PostPurchaseOffer({ transactionId }: { transactionId: string }) {
   const query = useQuery({ queryKey: ["post-purchase-offer", transactionId], queryFn: () => loadOffer(transactionId), staleTime: Infinity, retry: false, refetchOnWindowFocus: false });
-  const [stage, setStage] = useState<"up" | "down" | "closed">("up");
+  // A recusa fica guardada por venda: voltar ao /obrigado não reinicia o redirecionamento.
+  const [stage, setStageState] = useState<Stage>(() => readStage(transactionId));
+  const setStage = (next: Stage) => {
+    setStageState(next);
+    try { window.localStorage.setItem(stageKey(transactionId), next); } catch { /* só nesta tela */ }
+  };
   const offer = query.data ?? null;
   if (!offer || stage === "closed") return null;
   if (stage === "down") {
