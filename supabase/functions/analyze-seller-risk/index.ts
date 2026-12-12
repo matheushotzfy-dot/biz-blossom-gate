@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { createOpenAI } from "npm:@ai-sdk/openai@2";
 import { streamText } from "npm:ai@5";
+import { aiSettings, stripJsonFence } from "../_shared/ai.ts";
 import { baseHeaders, json, preflight, safeError } from "../_shared/security.ts";
 
 const MODEL = "openai/gpt-6-astra";
@@ -29,7 +30,7 @@ Deno.serve(async (req) => {
   const url = Deno.env.get("SUPABASE_URL") ?? "";
   const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  const gatewayKey = Deno.env.get("LOVABLE_API_KEY") ?? "";
+  const ai = aiSettings(MODEL);
   const auth = req.headers.get("Authorization");
   if (!auth?.startsWith("Bearer ")) return json(req, { success: false, error: "Não autorizado" }, 401);
 
@@ -50,7 +51,7 @@ Deno.serve(async (req) => {
     if (!UUID_RE.test(sellerId)) return json(req, { success: false, error: "Seller inválido" }, 400);
     if (isNaN(from.getTime()) || isNaN(to.getTime()) || from >= to) return json(req, { success: false, error: "Período inválido" }, 400);
     if (to.getTime() - from.getTime() > 366 * 86400000) return json(req, { success: false, error: "Período máximo de 1 ano" }, 400);
-    if (!gatewayKey) return json(req, { success: false, error: "Análise de IA indisponível" }, 503);
+    if (!ai) return json(req, { success: false, error: "Análise de IA indisponível" }, 503);
 
     const f = from.toISOString(), t = to.toISOString();
     const [profile, txs, disputes, actions, balance] = await Promise.all([
@@ -92,19 +93,17 @@ Deno.serve(async (req) => {
       runId ||= res.headers.get(RUN_ID_HEADER)?.trim() || undefined;
       return res;
     };
-    const openai = createOpenAI({
-      baseURL: "https://ai.gateway.lovable.dev/v1", apiKey: gatewayKey,
-      headers: { "Lovable-API-Key": gatewayKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" }, fetch: gatewayFetch,
-    });
+    const openai = createOpenAI({ baseURL: ai.baseURL, apiKey: ai.apiKey, headers: ai.headers, fetch: gatewayFetch });
 
     const result = streamText({
-      model: openai.responses(MODEL),
+      model: ai.kind === "lovable" ? openai.responses(ai.model) : openai.chat(ai.model),
       system: "Você é analista de risco de uma plataforma de pagamentos brasileira. Analise somente os dados fornecidos, sem inventar fatos. Considere índice de chargeback/MED acima de 1% como crítico, reembolsos altos, disputas sem defesa, saldo negativo e ajustes manuais frequentes. Responda SOMENTE JSON válido, sem markdown, em português: {\"risk_level\":\"low|medium|high|critical\",\"summary\":\"até 4 frases\",\"risks\":[{\"title\":\"\",\"detail\":\"\",\"severity\":\"low|medium|high\"}],\"next_actions\":[{\"priority\":1,\"action\":\"ação concreta no painel\",\"reason\":\"\"}]}. No máximo 6 riscos e 6 ações. Se houver poucos dados, diga isso no resumo.",
       prompt: JSON.stringify(facts),
       abortSignal: req.signal,
-      providerOptions: { openai: { store: false, forceReasoning: true, reasoningEffort: "medium", reasoningSummary: "auto", include: ["reasoning.encrypted_content"] } },
+      // As opções de raciocínio são da API de respostas do gateway; outro provedor recebe só o básico.
+      ...(ai.kind === "lovable" ? { providerOptions: { openai: { store: false, forceReasoning: true, reasoningEffort: "medium", reasoningSummary: "auto", include: ["reasoning.encrypted_content"] } } } : {}),
     });
-    const text = (await result.text).trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
+    const text = stripJsonFence(await result.text);
     const parsed = JSON.parse(text) as unknown;
     if (!isAnalysis(parsed)) throw new Error("invalid analysis");
 

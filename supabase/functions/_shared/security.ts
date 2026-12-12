@@ -8,19 +8,59 @@
 const ALLOWED_ORIGINS = new Set<string>([
   "https://hotzfy.com.br",
   "https://www.hotzfy.com.br",
+]);
+
+// Só valem enquanto o projeto roda dentro do Lovable ou em desenvolvimento (ver devOriginsAllowed).
+const DEV_ORIGINS = new Set<string>([
   "https://biz-blossom-gate.lovable.app",
   "http://localhost:8080",
 ]);
+
+function readEnv(name: string): string {
+  try {
+    return (globalThis as { Deno?: { env: { get(k: string): string | undefined } } }).Deno?.env.get(name) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Origens de desenvolvimento (localhost e os endereços de prévia do Lovable). Ficam liberadas por padrão, como sempre
+ * foi; em servidor próprio, defina ALLOW_DEV_ORIGINS=false para que só o domínio do site (lista fixa + SITE_ORIGINS)
+ * fale com as funções.
+ */
+export function devOriginsAllowed(): boolean {
+  const raw = readEnv("ALLOW_DEV_ORIGINS").trim().toLowerCase();
+  return !(raw === "false" || raw === "0" || raw === "off" || raw === "no");
+}
+
+/**
+ * Troca o endereço interno do backend pelo público num link que vai para o navegador.
+ * Em servidor próprio as funções falam com o backend por um nome interno do Docker (SUPABASE_URL = http://api-gw:8000),
+ * que o navegador não alcança; SUPABASE_PUBLIC_URL é o endereço de fora. No Lovable as duas coisas são iguais e o
+ * link volta como veio.
+ */
+export function toPublicUrl(url: string, internalBase = readEnv("SUPABASE_URL"), publicBase = readEnv("SUPABASE_PUBLIC_URL")): string {
+  try {
+    if (!url || !internalBase || !publicBase) return url;
+    const from = new URL(internalBase).origin;
+    const to = new URL(publicBase).origin;
+    if (from === to || !url.startsWith(from + "/")) return url;
+    return to + url.slice(from.length);
+  } catch {
+    return url;
+  }
+}
 
 // Project-specific preview id — only this project's sandbox/preview hosts
 // are trusted, not every *.lovable.app tenant.
 const PREVIEW_PROJECT_ID = "8b85380d-bbad-44c2-8000-ac99dd36affb";
 
-// Domínio novo do site (marca nova, domínio próprio) entra pelo segredo SITE_ORIGINS no Lovable, separado por
+// Domínio novo do site (marca nova, domínio próprio) entra pela variável SITE_ORIGINS (segredo no Lovable), separado por
 // vírgula (ex.: "https://vemprapay.com.br,https://www.vemprapay.com.br"), sem precisar mudar código. Só https.
 export function extraOrigins(): Set<string> {
   try {
-    const raw = (globalThis as { Deno?: { env: { get(k: string): string | undefined } } }).Deno?.env.get("SITE_ORIGINS") ?? "";
+    const raw = readEnv("SITE_ORIGINS");
     return new Set(raw.split(",").map((value) => value.trim().replace(/\/+$/, "")).filter((value) => /^https:\/\/[a-z0-9.-]+$/i.test(value)));
   } catch {
     return new Set();
@@ -31,6 +71,8 @@ export function isAllowedOrigin(origin: string | null): boolean {
   if (!origin) return false;
   if (ALLOWED_ORIGINS.has(origin)) return true;
   if (extraOrigins().has(origin)) return true;
+  if (!devOriginsAllowed()) return false;
+  if (DEV_ORIGINS.has(origin)) return true;
   try {
     const u = new URL(origin);
     if (u.protocol !== "https:") return false;

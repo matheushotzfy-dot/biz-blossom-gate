@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Dados do servidor próprio (domínios e SMTP): cada servidor tem o seu, fora do git
+deploy/servidor/vemprapay.env
+
+# Python
+__pycache__/

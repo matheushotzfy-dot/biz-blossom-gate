@@ -9,7 +9,7 @@
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { z } from "npm:zod@3.23.8";
-import { json, preflight, safeError, extraOrigins } from "../_shared/security.ts";
+import { json, preflight, safeError, extraOrigins, devOriginsAllowed } from "../_shared/security.ts";
 
 const BodySchema = z.object({
   email: z.string().trim().email().max(255),
@@ -19,6 +19,9 @@ const BodySchema = z.object({
 const ALLOWED_REDIRECT_HOSTS = [
   "hotzfy.com.br",
   "www.hotzfy.com.br",
+];
+// Desenvolvimento e Lovable: só com ALLOW_DEV_ORIGINS ligado (o padrão; em servidor próprio fica desligado).
+const DEV_REDIRECT_HOSTS = [
   "biz-blossom-gate.lovable.app",
   "localhost",
 ];
@@ -33,6 +36,8 @@ function isAllowedRedirect(url: string): boolean {
     if (ALLOWED_REDIRECT_HOSTS.includes(u.hostname)) return true;
     // Domínio novo do site cadastrado no segredo SITE_ORIGINS (o mesmo do CORS).
     if (u.protocol === "https:" && extraOrigins().has(u.origin)) return true;
+    if (!devOriginsAllowed()) return false;
+    if (DEV_REDIRECT_HOSTS.includes(u.hostname)) return true;
     if (u.protocol !== "https:") return false;
     // Só os formatos exatos de prévia deste projeto (nada de "<id>-qualquer-coisa.lovable.app").
     const allowed = [

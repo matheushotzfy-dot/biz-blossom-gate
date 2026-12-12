@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { createOpenAI } from "npm:@ai-sdk/openai@2";
 import { streamText } from "npm:ai@5";
+import { aiSettings, stripJsonFence } from "../_shared/ai.ts";
 import { baseHeaders, json, logSecurityEvent, preflight, safeError } from "../_shared/security.ts";
 
 const MODEL = "openai/gpt-6-astra";
@@ -31,7 +32,7 @@ Deno.serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  const gatewayKey = Deno.env.get("LOVABLE_API_KEY") ?? "";
+  const ai = aiSettings(MODEL);
   const authHeader = req.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) return json(req, { success: false, error: "Não autorizado" }, 401);
 
@@ -58,7 +59,7 @@ Deno.serve(async (req) => {
       .eq("id", findingId)
       .single();
     if (findingError || !finding) return json(req, { success: false, error: "Achado não encontrado" }, 404);
-    if (!gatewayKey) return json(req, { success: false, error: "Análise de IA indisponível" }, 503);
+    if (!ai) return json(req, { success: false, error: "Análise de IA indisponível" }, 503);
 
     await admin.from("security_findings").update({ status: "analyzing", error_message: null }).eq("id", findingId);
 
@@ -70,22 +71,18 @@ Deno.serve(async (req) => {
       runId ||= response.headers.get(RUN_ID_HEADER)?.trim() || undefined;
       return response;
     };
-    const openai = createOpenAI({
-      baseURL: "https://ai.gateway.lovable.dev/v1",
-      apiKey: gatewayKey,
-      headers: { "Lovable-API-Key": gatewayKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
-      fetch: gatewayFetch,
-    });
+    const openai = createOpenAI({ baseURL: ai.baseURL, apiKey: ai.apiKey, headers: ai.headers, fetch: gatewayFetch });
 
     const result = streamText({
-      model: openai.responses(MODEL),
+      model: ai.kind === "lovable" ? openai.responses(ai.model) : openai.chat(ai.model),
       system: "Você é um arquiteto de segurança de pagamentos. Classifique apenas pelo conteúdo fornecido. Não invente evidências. Responda somente JSON válido, sem markdown, no formato: {\"risk_level\":\"low|medium|high|critical\",\"summary\":\"resumo objetivo\",\"recommendations\":[{\"priority\":1,\"title\":\"título\",\"action\":\"correção concreta\",\"rationale\":\"por que priorizar\"}]}. Ordene recomendações por prioridade e gere no máximo 8.",
       prompt: JSON.stringify({ source: finding.source, title: finding.title, description: finding.description, evidence: finding.evidence }),
       abortSignal: req.signal,
-      providerOptions: { openai: { store: false, forceReasoning: true, reasoningEffort: "medium", reasoningSummary: "auto", include: ["reasoning.encrypted_content"] } },
+      // As opções de raciocínio são da API de respostas do gateway; outro provedor recebe só o básico.
+      ...(ai.kind === "lovable" ? { providerOptions: { openai: { store: false, forceReasoning: true, reasoningEffort: "medium", reasoningSummary: "auto", include: ["reasoning.encrypted_content"] } } } : {}),
     });
     const text = await result.text;
-    const parsed = JSON.parse(text.trim()) as unknown;
+    const parsed = JSON.parse(stripJsonFence(text)) as unknown;
     if (!validAnalysis(parsed)) throw new Error("Resposta de análise inválida");
 
     const recommendations = parsed.recommendations

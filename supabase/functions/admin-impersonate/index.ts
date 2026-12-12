@@ -1,10 +1,13 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { isRecentAuth, REAUTH_MESSAGE } from "../_shared/recent-auth.ts";
-import { isAllowedOrigin } from "../_shared/security.ts";
+import { devOriginsAllowed, isAllowedOrigin } from "../_shared/security.ts";
 
 const ALLOWED_ORIGINS = new Set([
   "https://hotzfy.com.br",
   "https://www.hotzfy.com.br",
+]);
+// Desenvolvimento e Lovable: só com ALLOW_DEV_ORIGINS ligado (o padrão; em servidor próprio fica desligado).
+const DEV_ORIGINS = new Set([
   "https://biz-blossom-gate.lovable.app",
   "http://localhost:5173",
   "http://localhost:8080",
@@ -19,7 +22,8 @@ const CORS_BASE_HEADERS: Record<string, string> = {
 };
 function buildCors(req: Request): Record<string, string> {
   const origin = req.headers.get("Origin") ?? "";
-  const allowed = !origin || ALLOWED_ORIGINS.has(origin) || LOVABLE_PREVIEW_RE.test(origin) || isAllowedOrigin(origin);
+  const dev = devOriginsAllowed() && (DEV_ORIGINS.has(origin) || LOVABLE_PREVIEW_RE.test(origin));
+  const allowed = !origin || ALLOWED_ORIGINS.has(origin) || dev || isAllowedOrigin(origin);
   return allowed && origin
     ? { ...CORS_BASE_HEADERS, "Access-Control-Allow-Origin": origin }
     : CORS_BASE_HEADERS;

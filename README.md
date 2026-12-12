@@ -1,3 +1,25 @@
+# Vemprapay
+
+Gateway de pagamentos: site e painel em React (Vite, TypeScript, Tailwind), backend em Supabase.
+
+Hoje o projeto roda no Lovable. Para rodar num servidor próprio, com o Supabase instalado nele, o passo a passo está em
+[deploy/LEIA-ME.md](deploy/LEIA-ME.md), e o levantamento do que existe em produção em
+[deploy/INVENTARIO.md](deploy/INVENTARIO.md).
+
+O site lê o endereço do backend e o do próprio site de variáveis na hora do build:
+
+| Variável | Para quê |
+| --- | --- |
+| `VITE_SUPABASE_URL` | endereço do backend (obrigatória) |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | chave pública do backend (obrigatória) |
+| `VITE_SITE_URL` | endereço do site, para prévia de link, sitemap e robots (opcional; padrão: o domínio atual) |
+
+Regras e decisões de cada tela estão em [AGENTS.md](AGENTS.md).
+
+---
+
+O texto abaixo é o original do Lovable e vale enquanto o projeto estiver lá.
+
 # Welcome to your Lovable project
 
 ## Project info

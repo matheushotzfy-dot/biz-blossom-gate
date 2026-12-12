@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { json, preflight, safeError } from "../_shared/security.ts";
+import { json, preflight, safeError, toPublicUrl } from "../_shared/security.ts";
 
 function pathFromStoredUrl(value: string | null, bucket: string): string | null {
   if (!value) return null;
@@ -43,7 +43,8 @@ Deno.serve(async (req) => {
     const urls: Record<string, string> = {};
     await Promise.all(entries.map(async ([key, path]) => {
       const { data } = await admin.storage.from("race-assets").createSignedUrl(path, 900);
-      if (data?.signedUrl) urls[key] = data.signedUrl;
+      // O link vai para o navegador: precisa do endereço público do backend, não do interno.
+      if (data?.signedUrl) urls[key] = toPublicUrl(data.signedUrl, supabaseUrl);
     }));
     return json(req, { success: true, race_id: race.id, expires_in: 900, urls });
   } catch (error) {
