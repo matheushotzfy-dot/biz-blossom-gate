@@ -1,7 +1,7 @@
 {
   "name": "Vemprapay",
   "short_name": "Vemprapay",
-  "description": "Venda, entregue e receba num painel só",
+  "description": "Gateway de pagamentos para produtos digitais",
   "start_url": "/dashboard",
   "display": "standalone",
   "background_color": "#ffffff",

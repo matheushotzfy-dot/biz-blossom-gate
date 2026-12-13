@@ -1,16 +1,18 @@
 /**
  * Textos e dados da landing. Tudo aqui precisa ser verdade sobre o produto:
  * nada de taxa de aprovação, prazo de saque ou "adquirência exclusiva" que o painel não prove.
- * As telas mostradas são capturas reais do painel e do checkout com dados de exemplo, e a página avisa isso.
+ * A página é escrita como ficha do produto: títulos que dizem o assunto e frases que afirmam um fato conferível.
+ * Sem slogan. As peças desenhadas usam sempre o mesmo exemplo (`SALE`) e avisam que é exemplo.
  */
 
 export const NAV_LINKS = [
-  { href: "#como-funciona", label: "Como funciona" },
-  { href: "#recursos", label: "Recursos" },
-  { href: "#premiacoes", label: "Premiações" },
+  { href: "#checkout", label: "Checkout" },
+  { href: "#membros", label: "Área de membros" },
+  { href: "#divisao", label: "Divisão" },
+  { href: "#saque", label: "Saldo e saque" },
+  { href: "#integracoes", label: "Integrações" },
   { href: "#seguranca", label: "Segurança" },
-  { href: "#devs", label: "Para devs" },
-  { href: "#duvidas", label: "Dúvidas" },
+  { href: "#premiacoes", label: "Premiações" },
 ] as const;
 
 /**
@@ -35,18 +37,115 @@ export const hasCompany = (c = COMPANY) => !!(c.legalName?.trim() && c.cnpj?.tri
 
 /** Provas que o visitante confere sozinho, sem criar conta. */
 export const PROOFS = [
-  { t: "Status ao vivo", d: "Veja agora se o servidor, o login e os pagamentos estão no ar.", to: "/status", cta: "Abrir o status" },
-  { t: "Documentação aberta", d: "Webhooks, assinatura e eventos explicados, sem precisar de cadastro.", to: "/documentacao", cta: "Ler a documentação" },
-  { t: "Regras por escrito", d: "Termos de uso e política de privacidade, escrita de acordo com a LGPD.", to: "/termos-de-uso", cta: "Ler os termos" },
+  { t: "Status da plataforma", d: "Servidor, login e pagamentos, medidos na hora em que você abre a página.", to: "/status", cta: "Abrir o status" },
+  { t: "Documentação", d: "Webhooks, assinatura e eventos, com exemplos em Node.js, Python e PHP.", to: "/documentacao", cta: "Ler a documentação" },
+  { t: "Termos e privacidade", d: "Termos de uso e política de privacidade, escrita de acordo com a LGPD.", to: "/termos-de-uso", cta: "Ler os termos" },
 ] as const;
 
-/** Do cadastro ao primeiro saque, na ordem em que acontece. */
-export const STEPS = [
-  { t: "Abra a conta", d: "Com CPF ou CNPJ, em poucos minutos. Depois envie os documentos para a verificação de identidade." },
-  { t: "Monte o produto", d: "Com a conta aprovada, defina preço, formas de pagamento, o checkout com a sua cara e o curso. A equipe revisa antes do checkout receber." },
-  { t: "Venda", d: "Mande o link do checkout ou crie um link de pagamento. O Pix aprovado entra no saldo na hora." },
-  { t: "Saque por Pix", d: "Peça o saque para a sua chave, confirmando com a sua senha, ou ligue o saque automático." },
+/**
+ * O exemplo usado na página inteira: uma venda de R$ 297,00 por Pix, com coprodutor de 30%.
+ * A conta fecha (e o teste confere): 297,00 − 18,58 = 278,42 líquidos; 30% = 83,53; fica 194,89.
+ */
+export const SALE = {
+  product: "Método Escala 10x",
+  buyer: "Mariana C.",
+  price: 297,
+  fee: 18.58,
+  net: 278.42,
+  partnerPct: 30,
+  partner: 83.53,
+  seller: 194.89,
+  bump: { name: "Planilha de métricas", price: 47 },
+} as const;
+
+/** Faixa de fatos logo abaixo do topo. */
+export const HERO_FACTS = [
+  ["Mensalidade", "Não tem"],
+  ["Conta", "CPF ou CNPJ, grátis para abrir"],
+  ["Formas de pagamento", "Pix, cartão em até 12x e boleto"],
+  ["Saque", "Por Pix, com a sua senha"],
 ] as const;
+
+/** Da abertura da conta ao checkout recebendo, na ordem em que acontece. */
+export const ACCOUNT_STEPS = [
+  { t: "Cadastro", d: "Com CPF ou CNPJ. Leva poucos minutos e já dá acesso ao painel." },
+  { t: "Documentos", d: "Frente e verso do documento e uma selfie. Para empresa, também o cartão CNPJ. JPG, PNG, WebP ou PDF de até 10 MB." },
+  { t: "Aprovação", d: "A equipe confere os documentos com o cadastro. Com a conta aprovada, você cria produtos e pede saques." },
+  { t: "Produto revisado", d: "Cada produto novo passa por uma revisão antes de o checkout aceitar pagamentos. O andamento aparece no painel." },
+] as const;
+
+/**
+ * Os cinco capítulos seguem o caminho de uma venda: cobrar, entregar, dividir, sacar, avisar.
+ * Cada fato é uma regra que o produto aplica hoje. Ao mudar um limite no produto, mude aqui também.
+ */
+export const CHAPTERS = {
+  checkout: {
+    title: "Checkout",
+    lead: "Cada produto tem a própria página de pagamento. Você escolhe as formas de pagamento, ajusta a aparência e acrescenta ofertas. Para cobrar sem cadastrar produto, o link de pagamento leva um valor fixo.",
+    facts: [
+      ["Formas de pagamento", "Pix, cartão de crédito em até 12x e boleto. Cada uma é ligada por produto."],
+      ["Aparência", "Tema claro, cinza ou escuro, cor do botão, banners e cronômetro de oferta."],
+      ["Order bumps", "Até 5 ofertas adicionais por produto, marcadas pelo comprador na própria página."],
+      ["Cupons", "Desconto em porcentagem, com limite de usos e validade. O link pode levar o cupom já aplicado."],
+      ["Link de pagamento", "Endereço próprio com título, descrição e valor fixo, sem produto cadastrado."],
+      ["Pixels", "Meta, Google Ads, TikTok e Kwai, configurados por produto."],
+      ["Garantia", "7 dias, mostrada na página de pagamento."],
+    ],
+  },
+  members: {
+    title: "Área de membros",
+    lead: "O curso fica na mesma conta do checkout. Você monta módulos e aulas, liga o curso a um produto, e o acesso é liberado para o e-mail da compra quando o pagamento é confirmado.",
+    facts: [
+      ["Aulas", "Vídeo enviado, de até 500 MB, ou incorporado de YouTube, Vimeo, Wistia e Bunny."],
+      ["Materiais", "Arquivos para baixar em cada aula."],
+      ["Quiz", "Corrigido no servidor. O gabarito só chega ao aluno depois da resposta."],
+      ["Progresso e certificado", "O aluno retoma de onde parou e emite o certificado."],
+      ["Comentários", "Por aula, com o nome do aluno abreviado."],
+      ["Acesso", "Um produto pode liberar mais de um curso. Curso ligado depois chega a quem já comprou."],
+      ["Arquivos", "Privados. O aluno abre por link assinado, que expira."],
+    ],
+  },
+  split: {
+    title: "Divisão da venda",
+    lead: "A parte do coprodutor e a comissão do afiliado são calculadas sobre o valor líquido e lançadas no saldo de cada conta quando a venda é aprovada.",
+    facts: [
+      ["Coprodutor", "De 1% a 99% do valor líquido. O convite vai por e-mail e o parceiro aceita no painel dele."],
+      ["Afiliado", "Comissão de 1% a 90%, definida por produto. Cada afiliado tem o próprio link."],
+      ["Atribuição", "O link do afiliado vale por 30 dias no navegador de quem clicou."],
+      ["Limite", "A comissão do afiliado nunca passa do que sobra depois do coprodutor."],
+      ["Depois do aceite", "A porcentagem do coprodutor não muda mais."],
+    ],
+  },
+  payout: {
+    title: "Saldo e saque",
+    lead: "Venda, taxa, divisão, reembolso e saque viram lançamentos no extrato, um por movimentação. O saque sai por Pix para a chave cadastrada na conta.",
+    facts: [
+      ["Pix", "Entra no saldo quando o pagamento é aprovado."],
+      ["Cartão e boleto", "Seguem o prazo de liberação mostrado em Financeiro, na página Taxas."],
+      ["A liberar", "O painel mostra quanto está retido e o dia em que cada parte entra no saldo."],
+      ["Saque", "Por Pix, confirmando a senha. Exige a verificação de identidade aprovada."],
+      ["Saque automático", "Pede o saque sozinho quando o saldo chega ao valor que você definir."],
+      ["Taxas", "Por venda aprovada, conforme a forma de pagamento, e fixa por saque. Os valores ficam em Financeiro, na página Taxas."],
+      ["Exportação", "Vendas filtradas por período, status e produto, em CSV e Excel."],
+    ],
+  },
+  hooks: {
+    title: "Integrações",
+    lead: "Cada venda, reembolso e saque gera um evento. Ele segue para o seu servidor por webhook assinado, para os apps conectados e para o pixel do produto.",
+    facts: [
+      ["Assinatura", "HMAC-SHA256 em todo envio, válida por 5 minutos."],
+      ["Envio", "Em fila, processada a cada minuto."],
+      ["Tentativas", "Até 5 por entrega, esperando 10 s, 30 s, 2 min e 10 min."],
+      ["Endereços", "Até 10 por conta, cada um com os eventos que escolher."],
+      ["No painel", "Teste com qualquer evento, resposta do seu servidor em cada entrega e reenvio."],
+      ["Apps", "UTMify, Z-API, Notazz e Spedy."],
+      ["API de cobranças", "Ainda não está aberta. Quando abrir, entra na documentação."],
+    ],
+  },
+} as const;
+
+/** Marcos de faturamento das premiações (os mesmos da tabela de peças do produto). */
+export const AWARD_MARKS = ["R$ 10 mil", "R$ 100 mil", "R$ 250 mil", "R$ 500 mil", "R$ 1 milhão", "R$ 5 milhões", "R$ 10 milhões"] as const;
 
 export const FAQ = [
   {
@@ -94,63 +193,9 @@ export const FAQ = [
 /** Controles que o painel aplica hoje, com o lugar do painel onde o vendedor confere cada um. */
 export const SECURITY_POINTS = [
   { t: "Identidade verificada", d: "Todo vendedor envia documentos antes de sacar. Sem aprovação, o dinheiro fica no saldo.", where: "Minha conta", tab: "aba Identidade" },
-  { t: "Saque com a senha de novo", d: "Pedir saque, trocar chave Pix ou ligar o saque automático exigem a sua senha na hora.", where: "Financeiro", tab: "Saldo e saques" },
-  { t: "Extrato que não se apaga", d: "Venda, taxa, divisão e saque viram lançamentos no seu livro-razão, um por movimentação.", where: "Início", tab: "no extrato" },
-  { t: "Segredos guardados com cuidado", d: "Credenciais de integração ficam criptografadas, e o segredo de uma chave de API só aparece uma vez.", where: "Integrações", tab: "apps e chaves" },
-  { t: "Aparelhos sob controle", d: "Você vê o último acesso da conta e desconecta todos os outros aparelhos num clique.", where: "Minha conta", tab: "aba Segurança" },
+  { t: "Senha a cada saque", d: "Pedir saque, trocar chave Pix ou ligar o saque automático exigem a sua senha na hora.", where: "Financeiro", tab: "Saldo e saques" },
+  { t: "Extrato permanente", d: "Venda, taxa, divisão e saque viram lançamentos no seu livro-razão, um por movimentação.", where: "Início", tab: "no extrato" },
+  { t: "Credenciais criptografadas", d: "Credenciais de integração ficam criptografadas, e o segredo de uma chave de API só aparece uma vez.", where: "Integrações", tab: "apps e chaves" },
+  { t: "Sessões e aparelhos", d: "Você vê o último acesso da conta e desconecta todos os outros aparelhos num clique.", where: "Minha conta", tab: "aba Segurança" },
   { t: "Documento travado", d: "O CPF ou CNPJ da conta fica criptografado e não muda depois do cadastro sem passar pela equipe.", where: "Minha conta", tab: "aba Perfil" },
-] as const;
-
-export const SELL_FEATURES = [
-  { t: "Links de pagamento", d: "Gere um link em segundos e mande pelo WhatsApp, Instagram ou e-mail, sem precisar de site." },
-  { t: "Checkout com a sua cara", d: "Cor do botão, banners, cronômetro de oferta e até 5 order bumps por produto." },
-  { t: "Cupons de desconto", d: "Código com limite de usos e data de validade, e o painel mostra quanto cada cupom já abateu." },
-  { t: "Afiliados e coprodução", d: "Programa de afiliados por produto e convite de coprodutor, com a divisão feita sozinha." },
-  { t: "Pixels por produto", d: "Meta, Google Ads e outros pixels disparam os eventos da compra só nos produtos que você escolher." },
-  { t: "Apps conectados", d: "UTMify e outros apps recebem as vendas sem você mexer em código." },
-  { t: "Relatórios que saem do painel", d: "Filtre as vendas por período, status e produto, e baixe em CSV ou Excel." },
-  { t: "Busca em qualquer tela", d: "Ctrl+K encontra venda, produto e cliente sem sair de onde você está." },
-] as const;
-
-/**
- * Ficha técnica: limites e regras do produto como estão hoje (os mesmos que o painel e o banco aplicam).
- * Ao mudar um limite no produto, mude aqui também.
- */
-export const SPEC_SHEET = [
-  {
-    title: "Pagamento",
-    rows: [
-      ["Formas de pagamento", "Pix, cartão de crédito e boleto"],
-      ["Parcelamento no cartão", "Em até 12x"],
-      ["Ofertas no checkout", "Até 5 order bumps por produto"],
-      ["Garantia mostrada no checkout", "7 dias"],
-      ["Custo da conta", "Sem mensalidade. Taxa por venda aprovada e por saque"],
-    ],
-  },
-  {
-    title: "Divisão da venda",
-    rows: [
-      ["Coprodutor", "De 1% a 99% do valor líquido"],
-      ["Afiliado", "Comissão de 1% a 90%"],
-      ["Onde a parte de cada um cai", "No saldo de cada conta, quando a venda é aprovada"],
-    ],
-  },
-  {
-    title: "Webhooks",
-    rows: [
-      ["Eventos", "8, de cobrança criada a saque recusado"],
-      ["Assinatura", "HMAC-SHA256, válida por 5 minutos"],
-      ["Tentativas por entrega", "Até 5, esperando 10 s, 30 s, 2 min e 10 min"],
-      ["Endereços por conta", "Até 10"],
-    ],
-  },
-  {
-    title: "Conta e saque",
-    rows: [
-      ["Quem pode abrir", "Pessoa física, com CPF, ou empresa, com CNPJ"],
-      ["Antes do primeiro saque", "Verificação de identidade aprovada"],
-      ["Saque", "Por Pix, confirmando a senha"],
-      ["Exportação das vendas", "CSV e Excel"],
-    ],
-  },
 ] as const;

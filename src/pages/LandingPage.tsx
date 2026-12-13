@@ -1,7 +1,7 @@
 /**
- * LandingPage — página pública da Vemprapay (identidade fintech clara).
- * Apresentacional: sem consultas ao banco. As telas são capturas reais do painel com dados de exemplo, e a página avisa.
- * Credibilidade vem de prova: telas reais, links que o visitante confere (status, documentação, termos) e a empresa.
+ * LandingPage — página pública da Vemprapay (identidade clara, a mesma do painel).
+ * Apresentacional: sem consultas ao banco. Escrita como ficha do produto: o topo diz o que é, cinco capítulos seguem
+ * o caminho de uma venda (cobrar, entregar, dividir, sacar, avisar) e cada um traz as regras e uma peça do painel.
  * Só afirma o que o produto faz hoje: nada de taxa de aprovação, prazo de saque ou número que o painel não prove.
  */
 import { useCallback, useEffect } from "react";
@@ -10,10 +10,9 @@ import { Seo } from "@/components/Seo";
 import "@/components/landing-vp/landing.css";
 import { SiteNav } from "@/components/landing-vp/SiteNav";
 import { HeroSection } from "@/components/landing-vp/HeroSection";
-import { HowItWorks } from "@/components/landing-vp/ProofAndSteps";
-import { FeaturesSection } from "@/components/landing-vp/Features";
+import { Chapters } from "@/components/landing-vp/Chapters";
+import { AccountSection, SecuritySection } from "@/components/landing-vp/AccountAndSecurity";
 import { AwardsShelf } from "@/components/landing-vp/AwardsShelf";
-import { DevSection, SecuritySection, SpecSection } from "@/components/landing-vp/DevAndSecurity";
 import { Closing, CompanySection, FAQ, FaqSection, SiteFooter } from "@/components/landing-vp/FaqAndFooter";
 
 const FAQ_JSONLD = {
@@ -37,20 +36,18 @@ export default function LandingPage() {
   return (
     <div id="topo" className="vp-site lp min-h-dvh bg-background text-foreground">
       <Seo
-        title="Vemprapay: venda, entregue e receba num painel só"
-        description="Checkout com Pix, cartão e boleto, área de membros, divisão com coprodutor e afiliado e saque por Pix num painel só. Abra sua conta grátis."
+        title="Vemprapay: gateway de pagamentos para produtos digitais"
+        description="Checkout com Pix, cartão e boleto, área de membros, divisão com coprodutor e afiliado e saque por Pix. Sem mensalidade: a cobrança é por venda aprovada e por saque."
         path="/"
         jsonLd={FAQ_JSONLD}
       />
       <SiteNav onLogin={goLogin} onSignup={goSignup} />
       <main id="conteudo" tabIndex={-1} className="outline-none">
-        <HeroSection onSignup={goSignup} />
-        <HowItWorks />
-        <FeaturesSection />
-        <AwardsShelf />
+        <HeroSection onSignup={goSignup} onLogin={goLogin} />
+        <Chapters />
+        <AccountSection />
         <SecuritySection />
-        <DevSection />
-        <SpecSection />
+        <AwardsShelf />
         <FaqSection />
         <CompanySection />
         <Closing onSignup={goSignup} onLogin={goLogin} />

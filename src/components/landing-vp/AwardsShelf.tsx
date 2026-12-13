@@ -7,16 +7,16 @@ import p500 from "@/assets/awards/venx-plaque-500k.webp";
 import p1m from "@/assets/awards/venx-plaque-1m.webp";
 import p5m from "@/assets/awards/venx-plaque-5m.webp";
 import p10m from "@/assets/awards/venx-plaque-10m.webp";
-import { Tight } from "./Tight";
+import { AWARD_MARKS } from "./landingData";
 
 const PIECES = [
-  { src: bracelet, alt: "Kit de pulseiras, a primeira premiação" },
-  { src: p100, alt: "Placa de 100 mil em vendas" },
-  { src: p250, alt: "Placa de 250 mil em vendas" },
-  { src: p500, alt: "Placa de 500 mil em vendas" },
-  { src: p1m, alt: "Placa de 1 milhão em vendas" },
-  { src: p5m, alt: "Placa de prata de 5 milhões em vendas" },
-  { src: p10m, alt: "Placa de ouro de 10 milhões em vendas" },
+  { src: bracelet, name: "Kit de pulseiras", alt: "Kit de pulseiras, a primeira premiação" },
+  { src: p100, name: "Placa", alt: "Placa de 100 mil em vendas" },
+  { src: p250, name: "Placa", alt: "Placa de 250 mil em vendas" },
+  { src: p500, name: "Placa", alt: "Placa de 500 mil em vendas" },
+  { src: p1m, name: "Placa", alt: "Placa de 1 milhão em vendas" },
+  { src: p5m, name: "Placa de prata", alt: "Placa de prata de 5 milhões em vendas" },
+  { src: p10m, name: "Placa de ouro", alt: "Placa de ouro de 10 milhões em vendas" },
 ];
 
 export function AwardsShelf() {
@@ -45,25 +45,25 @@ export function AwardsShelf() {
   };
 
   return (
-    <section id="premiacoes" className="lp-stagebg py-24 sm:py-32">
-      <div className="mx-auto flex max-w-[1200px] flex-wrap items-end justify-between gap-x-12 gap-y-8 px-5 sm:px-8">
-        <div className="max-w-[40rem]">
-          <h2 className="lp-h2">
-            <Tight>Bateu a meta, a placa vai para a sua casa.</Tight>
-          </h2>
-          <p className="mt-5 max-w-[34rem] text-[17px] leading-[1.7]" style={{ color: "hsl(218 14% 72%)" }}>
-            A cada marco de faturamento você libera uma peça, do kit de pulseiras às placas de milhões. Contam as vendas pagas, pelo valor líquido. O resgate é pedido no painel, com o seu endereço, e você acompanha o pedido até a entrega.
+    <section id="premiacoes" className="lp-stagebg lp-awards" aria-labelledby="premiacoes-t">
+      <div className="lp-wrap lp-awards-head">
+        <div>
+          <h2 id="premiacoes-t" className="lp-h2">Premiações por faturamento</h2>
+          <p className="lp-body">
+            Sete peças, liberadas conforme o total de vendas pagas, pelo valor líquido. O resgate é pedido no painel,
+            com o seu endereço, e o pedido aparece em cada etapa até a entrega.
           </p>
         </div>
-        <div className="hidden gap-2.5 sm:flex">
-          <button type="button" className="lp-arrow" onClick={() => go(-1)} disabled={edge.start} aria-label="Ver peças anteriores"><ChevronLeft className="h-5 w-5" /></button>
-          <button type="button" className="lp-arrow" onClick={() => go(1)} disabled={edge.end} aria-label="Ver mais peças"><ChevronRight className="h-5 w-5" /></button>
+        <div className="lp-awards-arrows">
+          <button type="button" className="lp-arrow" onClick={() => go(-1)} disabled={edge.start} aria-label="Ver peças anteriores"><ChevronLeft /></button>
+          <button type="button" className="lp-arrow" onClick={() => go(1)} disabled={edge.end} aria-label="Ver mais peças"><ChevronRight /></button>
         </div>
       </div>
-      <div ref={ref} className="lp-shelf mt-14" onScroll={measure} tabIndex={0} role="region" aria-label="Peças de premiação por faturamento">
-        {PIECES.map((p) => (
+      <div ref={ref} className="lp-shelf" onScroll={measure} tabIndex={0} role="region" aria-label="Peças de premiação por faturamento">
+        {PIECES.map((p, i) => (
           <figure key={p.src} className="lp-piece">
             <img src={p.src} alt={p.alt} width={781} height={712} loading="lazy" decoding="async" draggable={false} />
+            <figcaption><b>{AWARD_MARKS[i]}</b><span>{p.name}</span></figcaption>
           </figure>
         ))}
       </div>
