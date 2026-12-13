@@ -125,35 +125,152 @@ html.vx-scroll.lp-menu-open, html.vx-scroll.lp-menu-open body { overflow: hidden
 .lp-on-green .lp-tick { background: hsl(0 0% 100% / .14); }
 .lp-on-green .lp-tick::after { border-color: hsl(var(--lp-mint)); }
 
-/* ══ Topo ══ */
-/* O que é, para quem, e ao lado o registro de uma venda como o painel guarda. */
-.lp-hero { position: relative; padding: 3.5rem 0 0; background: radial-gradient(52% 62% at 100% 0%, hsl(152 62% 95%), transparent 72%); }
-@media (min-width: 1024px) { .lp-hero { padding-top: 5.5rem; } }
-.lp-hero-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3rem; align-items: center; }
-@media (min-width: 1024px) { .lp-hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 29rem); gap: 4.5rem; } }
-.lp-hero-copy .lp-lead { margin-top: 1.4rem; }
-.lp-hero-copy .lp-actions { margin-top: 2.1rem; }
-.lp-hero-copy .lp-h1 { max-width: 15ch; }
+/* ══════════════════════════════════════════════════════════════════════════════════════════════════════════
+   O MUNDO VERDE (classe lp-world, só na landing; o 404 e o status usam a parte de cima deste arquivo e seguem claros)
+   A página inteira acontece em cima do verde da marca, com luzes que se movem devagar no fundo. O texto é branco e
+   as peças do painel são folhas brancas (ou escuras) em perspectiva, com sombra funda: é o contraste que dá o 3D.
+   ══════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+.lp-world { position: relative; isolation: isolate; color: #fff; background: hsl(160 92% 9%);
+  --lp-on: 0 0% 100%;              /* texto sobre o verde */
+  --lp-deep: 160 92% 8%;           /* verde quase preto (barra, rodapé, palco das premiações) */
+  --lp-mint: 150 84% 64%; }
+.lp-world > :is(main, footer) { position: relative; z-index: 1; }
 
-/* O registro da venda */
-.lp-record { background: hsl(0 0% 100%); border: 1px solid hsl(var(--lp-ink) / .08); border-radius: 22px; overflow: hidden;
-  --lp-shadow: 0 1px 2px hsl(var(--lp-ink) / .05), 0 30px 60px -34px hsl(var(--lp-ink) / .3); }
-.lp-record-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .95rem 1.35rem; border-bottom: 1px solid hsl(var(--lp-ink) / .07); }
+/* ── O fundo que se move ── */
+.lp-sky { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+  background: linear-gradient(168deg, hsl(157 100% 20%) 0%, hsl(158 100% 15%) 42%, hsl(161 95% 10%) 100%); }
+.lp-sky i { position: absolute; display: block; border-radius: 50%; will-change: transform; }
+/* Quatro luzes: gradientes radiais (a borda já é suave, sem filtro), cada uma numa órbita lenta e num tempo próprio. */
+.lp-sky-a { width: 78vmax; height: 78vmax; right: -24vmax; top: -34vmax; background: radial-gradient(closest-side, hsl(152 96% 34% / .9), hsl(152 96% 34% / 0)); animation: lp-drift-a 46s ease-in-out infinite alternate; }
+.lp-sky-b { width: 60vmax; height: 60vmax; left: -22vmax; top: 22vh; background: radial-gradient(closest-side, hsl(168 90% 26% / .85), hsl(168 90% 26% / 0)); animation: lp-drift-b 58s ease-in-out infinite alternate; }
+.lp-sky-c { width: 70vmax; height: 70vmax; right: -12vmax; bottom: -38vmax; background: radial-gradient(closest-side, hsl(146 90% 30% / .75), hsl(146 90% 30% / 0)); animation: lp-drift-c 64s ease-in-out infinite alternate; }
+.lp-sky-d { width: 34vmax; height: 34vmax; left: 34vw; top: -8vmax; background: radial-gradient(closest-side, hsl(140 90% 52% / .3), hsl(140 90% 52% / 0)); animation: lp-drift-d 38s ease-in-out infinite alternate; }
+/* Um facho largo que gira bem devagar, como luz passando por trás. */
+.lp-sky .lp-sky-beam { width: 260vmax; height: 260vmax; left: 92%; top: -12%; margin: -130vmax 0 0 -130vmax; border-radius: 0;
+  background: conic-gradient(from 0deg, hsl(150 90% 60% / 0) 0deg, hsl(150 90% 60% / .13) 28deg, hsl(150 90% 60% / 0) 70deg, hsl(172 90% 55% / 0) 170deg, hsl(172 90% 55% / .1) 205deg, hsl(172 90% 55% / 0) 250deg, hsl(150 90% 60% / 0) 360deg);
+  animation: lp-spin 140s linear infinite; }
+/* Os anéis do cartão de saldo do painel, grandes, respirando. */
+.lp-sky .lp-sky-rings { width: 150vmax; height: 150vmax; right: -62vmax; top: -68vmax;
+  background: repeating-radial-gradient(circle, hsl(0 0% 100% / 0) 0 5.4vmax, hsl(0 0% 100% / .055) 5.4vmax calc(5.4vmax + 1px), hsl(0 0% 100% / 0) calc(5.4vmax + 2px) 5.5vmax);
+  -webkit-mask-image: radial-gradient(closest-side, #000 20%, transparent 78%); mask-image: radial-gradient(closest-side, #000 20%, transparent 78%);
+  animation: lp-breathe 26s ease-in-out infinite alternate; }
+@keyframes lp-drift-a { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(-14vmax, 10vmax, 0) scale(1.14); } }
+@keyframes lp-drift-b { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(16vmax, -8vmax, 0) scale(1.2); } }
+@keyframes lp-drift-c { from { transform: translate3d(0, 0, 0) scale(1.05); } to { transform: translate3d(-18vmax, -12vmax, 0) scale(.92); } }
+@keyframes lp-drift-d { from { transform: translate3d(-10vmax, 0, 0) scale(.9); } to { transform: translate3d(14vmax, 12vmax, 0) scale(1.25); } }
+@keyframes lp-spin { to { transform: rotate(360deg); } }
+@keyframes lp-breathe { from { transform: scale(1); } to { transform: scale(1.09); } }
+
+/* ── Barra do topo sobre o verde ── */
+.lp-world .lp-nav { background: hsl(var(--lp-deep) / .93); backdrop-filter: none; --lp-shadow: 0 1px 0 hsl(0 0% 100% / .1); }
+.lp-world .lp-nav[data-top] { background: transparent; --lp-shadow: 0 1px 0 transparent; }
+.lp-world .lp-nav[data-open] { background: hsl(var(--lp-deep)); --lp-shadow: 0 1px 0 hsl(0 0% 100% / .1); }
+.lp-world .lp-wordmark { color: #fff; }
+.lp-world .lp-wordmark b { color: hsl(var(--lp-mint)); }
+.lp-world .lp-nav a.lp-navlink { color: hsl(0 0% 100% / .74); }
+.lp-world .lp-nav a.lp-navlink:hover, .lp-world .lp-nav a.lp-navlink[aria-current] { color: #fff; }
+.lp-world .lp-nav a.lp-navlink[aria-current]::after { background: hsl(var(--lp-mint)); }
+.lp-world .lp-menu-btn { color: #fff; }
+.lp-world .lp-menu-btn:hover { background: hsl(0 0% 100% / .12); }
+.lp-world .lp-menu { background: hsl(var(--lp-deep)); --lp-shadow: 0 1px 0 hsl(0 0% 100% / .1), 0 30px 40px -30px hsl(160 100% 2% / .8); }
+.lp-world .lp-menu-scrim { background: hsl(160 100% 3% / .55); }
+.lp-world .lp-menu-link { color: #fff; --lp-shadow: 0 1px 0 hsl(0 0% 100% / .1); }
+.lp-world .lp-menu-link[aria-current] { color: hsl(var(--lp-mint)); }
+
+/* ── Botões e links sobre o verde: o principal é branco, o segundo é só contorno ── */
+.lp-world .lp-btn { background: #fff; color: hsl(158 100% 17%); --lp-shadow: 0 14px 30px -16px hsl(160 100% 4% / .75); }
+.lp-world .lp-btn:hover { filter: none; background: hsl(150 60% 95%); }
+.lp-world .lp-btn-sm { --lp-shadow: none; }
+.lp-world .lp-btn-text { background: transparent; color: #fff; --lp-shadow: none; }
+.lp-world .lp-btn-text:hover { background: hsl(0 0% 100% / .12); }
+.lp-world .lp-btn-ghost { background: transparent; color: #fff; --lp-shadow: inset 0 0 0 1.5px hsl(0 0% 100% / .5); }
+.lp-world .lp-btn-ghost:hover { background: hsl(0 0% 100% / .1); }
+.lp-world .lp-link { color: #fff; text-decoration-color: hsl(var(--lp-mint) / .7); }
+.lp-world .lp-link:hover { text-decoration-color: hsl(var(--lp-mint)); }
+.lp-world .lp-skip { background: #fff; color: hsl(158 100% 15%); }
+
+/* ── Tipografia sobre o verde ── */
+.lp-world .lp-h1 { font-size: clamp(2.45rem, 4.75vw, 4.1rem); line-height: 1.03; letter-spacing: -.045em; color: #fff; }
+.lp-world .lp-h2 { font-size: clamp(1.8rem, 3.2vw, 2.75rem); letter-spacing: -.038em; color: #fff; }
+.lp-world .lp-lead { color: hsl(0 0% 100% / .84); }
+.lp-world .lp-body { color: hsl(0 0% 100% / .8); }
+.lp-world .lp-n { width: 2.1rem; height: 2.1rem; border-color: hsl(0 0% 100% / .45); color: #fff; font-size: 1rem; }
+
+/* ══ Topo ══ */
+.lp-hero { padding: 3rem 0 0; }
+@media (min-width: 1024px) { .lp-hero { padding-top: 5rem; } }
+.lp-hero-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3.5rem; align-items: center; }
+@media (min-width: 1024px) { .lp-hero-grid { grid-template-columns: minmax(0, 1.02fr) minmax(0, .98fr); gap: 3rem; min-height: min(41rem, calc(100vh - 12rem)); } }
+.lp-hero-copy .lp-h1 { max-width: 12.5em; }
+.lp-hero-copy .lp-lead { margin-top: 1.5rem; }
+.lp-hero-copy .lp-actions { margin-top: 2.2rem; }
+
+/* ── Cena em perspectiva ──
+   `--t` vem da rolagem (Depth.tsx): 0 com a peça no meio da tela. A folha principal (.lp-tilt) gira um pouco com
+   ele; os cartões flutuantes sobem e descem em ritmos diferentes, o que os separa da folha em profundidade.
+   Cada elemento leva a própria perspectiva (sem preserve-3d compartilhado: planos girados que se cruzam fazem o
+   navegador recortar pedaços). */
+.lp-scene, .lp-stage { position: relative; --t: 0; --dir: 1; }
+.lp-tilt { position: relative; transform-origin: 50% 50%; will-change: transform;
+  transform: perspective(1500px) rotateY(calc(var(--dir) * (-13deg + var(--t) * 5deg))) rotateX(calc(7deg - var(--t) * 7deg)) translate3d(0, calc(var(--t) * -18px), 0); }
+/* A "espessura" da folha: uma segunda folha logo atrás, deslocada para o lado de onde a luz não vem. */
+.lp-tilt::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 24px; background: hsl(158 60% 12% / .55);
+  transform: translate3d(calc(var(--dir) * 16px), 22px, 0); filter: blur(22px); }
+.lp-tilt > * { --lp-shadow: 0 2px 0 hsl(0 0% 100% / .6) inset, calc(var(--dir) * 26px) 46px 80px -34px hsl(160 100% 3% / .7), calc(var(--dir) * 8px) 14px 26px -14px hsl(160 100% 3% / .5); }
+
+/* Cartões flutuantes */
+.lp-float { position: absolute; z-index: 3; display: flex; align-items: center; gap: .75rem; max-width: 17.5rem; padding: .8rem 1rem .85rem .85rem; border-radius: 18px;
+  background: #fff; color: hsl(var(--foreground)); --lp-shadow: 0 1px 0 hsl(0 0% 100% / .8) inset, 0 30px 50px -22px hsl(160 100% 3% / .75), 0 10px 18px -10px hsl(160 100% 3% / .45);
+  will-change: transform; animation: lp-bob 7s ease-in-out infinite alternate;
+  --rise: -70px; transform: perspective(1200px) rotateY(calc(var(--dir) * 10deg)) rotateX(4deg) translate3d(0, calc(var(--t) * var(--rise)), 0); }
+.lp-float > span:last-child { display: grid; gap: .1rem; min-width: 0; }
+.lp-float b { font-size: .92rem; font-weight: 700; letter-spacing: -.01em; }
+.lp-float small { font-size: .78rem; line-height: 1.35; color: hsl(var(--muted-foreground)); }
+.lp-float-icon { display: inline-grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 12px; background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+.lp-float-icon svg { width: 1.25rem !important; height: 1.25rem !important; }
+.lp-float[data-dark] { background: hsl(220 30% 9%); color: #fff; --lp-shadow: 0 1px 0 hsl(0 0% 100% / .12) inset, 0 30px 50px -22px hsl(160 100% 3% / .8), 0 10px 18px -10px hsl(160 100% 3% / .5); }
+.lp-float[data-dark] small { color: hsl(218 14% 70%); }
+.lp-float[data-dark] .lp-float-icon { background: hsl(150 84% 52% / .16); color: hsl(150 84% 62%); }
+.lp-float[data-code] { gap: .7rem; padding: .6rem .7rem .6rem .95rem; border-radius: 14px; background: hsl(222 47% 8%); --lp-shadow: 0 1px 0 hsl(0 0% 100% / .1) inset, 0 26px 44px -20px hsl(160 100% 3% / .8); }
+.lp-float[data-code] code { font: 600 .8rem/1 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; color: hsl(156 70% 62%); }
+.lp-float[data-code] em { padding: .3rem .55rem; border-radius: 8px; background: hsl(150 84% 52% / .16); color: hsl(150 84% 66%); font: 700 .76rem/1 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-style: normal; }
+/* O flutuar: a animação mexe em `translate` (propriedade própria), então soma com o transform da rolagem. */
+@keyframes lp-bob { from { translate: 0 -7px; } to { translate: 0 9px; } }
+
+/* Cena do topo */
+.lp-scene { --dir: 1; padding: 4.75rem 0 3.75rem; }
+@media (min-width: 1024px) { .lp-scene { padding: 3.6rem 1.5rem 3.75rem 3.5rem; } }
+.lp-scene .lp-tilt { max-width: 27.5rem; margin-inline: auto; }
+.lp-float-pix { left: -.25rem; top: 0; --rise: -90px; animation-duration: 6.4s; }
+@media (min-width: 1024px) { .lp-float-pix { left: 1rem; } }
+.lp-float-course { right: -.25rem; bottom: 0; --rise: -130px; animation-duration: 8.2s; animation-delay: -3s; }
+.lp-float-hook { right: -.5rem; top: 7.4rem; --rise: -50px; animation-duration: 7.3s; animation-delay: -1.5s; }
+@media (max-width: 520px) {
+  .lp-tilt { transform: perspective(1200px) rotateY(calc(var(--dir) * (-7deg + var(--t) * 3deg))) rotateX(calc(4deg - var(--t) * 4deg)); }
+  .lp-float { max-width: 13.5rem; padding: .6rem .8rem .65rem .65rem; border-radius: 15px; }
+  .lp-float-icon { width: 2.1rem; height: 2.1rem; border-radius: 10px; }
+  .lp-float small { display: none; }
+  .lp-float-hook { display: none; }
+}
+
+/* O registro da venda (folha branca) */
+.lp-record { background: #fff; color: hsl(var(--foreground)); border-radius: 24px; overflow: hidden; }
+.lp-record-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.4rem; border-bottom: 1px solid hsl(var(--lp-ink) / .07); }
 .lp-record-state { display: inline-flex; align-items: center; gap: .55rem; font-size: .88rem; font-weight: 700; color: hsl(var(--accent-foreground)); }
-.lp-record-state i { width: .55rem; height: .55rem; border-radius: 50%; background: hsl(var(--primary)); }
-.lp-record-head { padding: 1.15rem 1.35rem .2rem; }
-.lp-record-head p:first-child { font-size: 1.14rem; font-weight: 700; letter-spacing: -.02em; color: hsl(var(--foreground)); }
+.lp-record-state i { width: .55rem; height: .55rem; border-radius: 50%; background: hsl(var(--primary)); box-shadow: 0 0 0 4px hsl(var(--primary) / .18) !important; }
+.lp-record-head { padding: 1.15rem 1.4rem .2rem; }
+.lp-record-head p:first-child { font-size: 1.16rem; font-weight: 700; letter-spacing: -.02em; color: hsl(var(--foreground)); }
 .lp-record-head p + p { margin-top: .15rem; font-size: .88rem; color: hsl(var(--muted-foreground)); }
-.lp-money { padding: .75rem 1.35rem 0; }
+.lp-money { padding: .75rem 1.4rem 0; }
 .lp-money > div { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .62rem 0; border-top: 1px solid hsl(var(--lp-ink) / .07); }
 .lp-money > div:first-child { border-top: 0; }
 .lp-money dt { font-size: .92rem; color: hsl(var(--muted-foreground)); }
 .lp-money dd { font-size: .98rem; font-weight: 600; color: hsl(var(--foreground)); white-space: nowrap; }
-.lp-money .lp-money-total { align-items: center; margin: .35rem -1.35rem 0; padding: 1rem 1.35rem; border-top: 0; background: hsl(var(--accent)); }
-.lp-money .lp-money-total dt { font-size: .95rem; font-weight: 700; color: hsl(var(--accent-foreground)); }
-.lp-money .lp-money-total dd { font-size: 1.85rem; font-weight: 700; letter-spacing: -.035em; line-height: 1; color: hsl(var(--accent-foreground)); }
-.lp-record-sub { padding: 1.1rem 1.35rem .35rem; font-size: .82rem; font-weight: 600; color: hsl(var(--muted-foreground)); }
-.lp-after { padding: 0 1.35rem 1.1rem; }
+.lp-money .lp-money-total { align-items: center; margin: .35rem -1.4rem 0; padding: 1.05rem 1.4rem; border-top: 0; background: linear-gradient(100deg, hsl(156 100% 31%), hsl(158 100% 22%)); }
+.lp-money .lp-money-total dt { font-size: .95rem; font-weight: 700; color: hsl(0 0% 100% / .9); }
+.lp-money .lp-money-total dd { font-size: 1.95rem; font-weight: 700; letter-spacing: -.035em; line-height: 1; color: #fff; }
+.lp-record-sub { padding: 1.1rem 1.4rem .35rem; font-size: .82rem; font-weight: 600; color: hsl(var(--muted-foreground)); }
+.lp-after { padding: 0 1.4rem 1.15rem; }
 .lp-after li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .7rem; align-items: center; padding: .55rem 0; border-top: 1px solid hsl(var(--lp-ink) / .07); }
 .lp-after li:first-child { border-top: 0; }
 .lp-after b { font-size: .92rem; font-weight: 600; color: hsl(var(--foreground)); overflow-wrap: anywhere; }
@@ -164,48 +281,62 @@ html.vx-scroll.lp-menu-open, html.vx-scroll.lp-menu-open body { overflow: hidden
 }
 .lp-ok { display: inline-grid; place-items: center; flex: none; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
 .lp-ok svg { width: .8rem !important; height: .8rem !important; stroke-width: 3; }
-/* As linhas do registro entram uma vez, na ordem, quando a página abre. É o único movimento automático da página. */
-@keyframes lp-row { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: no-preference) {
-  .lp-money > div, .lp-after li { animation: lp-row .45s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--i, 0) * 80ms + 200ms); }
-}
+/* As linhas do registro entram uma vez, na ordem, quando a página abre. */
+@keyframes lp-row { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes lp-rise { from { opacity: 0; scale: .94; } to { opacity: 1; scale: 1; } }
 
-/* Condições da conta: uma linha de quatro fatos, com fios. */
-.lp-facts { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 3.5rem; border-top: 1px solid hsl(var(--lp-ink) / .1); }
-.lp-facts > div { padding: 1rem 0; border-bottom: 1px solid hsl(var(--lp-ink) / .1); }
-.lp-facts dt { font-size: .82rem; color: hsl(var(--muted-foreground)); }
-.lp-facts dd { margin-top: .2rem; font-size: .98rem; font-weight: 600; color: hsl(var(--foreground)); }
+/* Condições da conta */
+.lp-facts { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 2.5rem; border-top: 1px solid hsl(0 0% 100% / .16); }
+.lp-facts > div { padding: 1rem 0; border-bottom: 1px solid hsl(0 0% 100% / .16); }
+.lp-facts dt { font-size: .84rem; color: hsl(0 0% 100% / .7); }
+.lp-facts dd { margin-top: .25rem; font-size: 1.02rem; font-weight: 600; color: #fff; }
 @media (min-width: 560px) { .lp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2rem; } }
 @media (min-width: 1000px) {
-  .lp-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 0; margin-top: 4.5rem; }
-  .lp-facts > div { padding: 1.25rem 1.5rem 1.35rem 0; }
-  .lp-facts > div + div { padding-left: 1.5rem; border-left: 1px solid hsl(var(--lp-ink) / .1); }
+  .lp-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 0; margin-top: 3.5rem; }
+  .lp-facts > div { padding: 1.35rem 1.5rem 1.45rem 0; }
+  .lp-facts > div + div { padding-left: 1.5rem; border-left: 1px solid hsl(0 0% 100% / .16); }
 }
 
 /* ══ Capítulos ══ */
-/* Texto e regras de um lado, a peça do painel do outro. Sempre na mesma ordem: a página se lê como uma ficha. */
 .lp-chapter { padding: 4.5rem 0; }
-@media (min-width: 1024px) { .lp-chapter { padding: 5.75rem 0; } }
-.lp-chapter + .lp-chapter:not(.lp-mist) { border-top: 1px solid hsl(var(--lp-ink) / .08); }
-.lp-mist { background: hsl(var(--lp-mist)); }
-.lp-mist + .lp-chapter { border-top: 0 !important; }
-.lp-chapter-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; }
+@media (min-width: 1024px) { .lp-chapter { padding: 6rem 0; } }
+.lp-chapter-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3.5rem; }
 @media (min-width: 1024px) {
-  .lp-chapter-grid { grid-template-columns: minmax(0, 11fr) minmax(0, 13fr); gap: 4rem; align-items: start; }
-  .lp-stage { position: sticky; top: 5.5rem; }
+  .lp-chapter-grid { grid-template-columns: minmax(0, 11fr) minmax(0, 13fr); gap: 5rem; align-items: center; }
+  .lp-chapter[data-side="left"] .lp-chapter-text { order: 2; }
+  .lp-chapter[data-side="left"] .lp-chapter-grid { grid-template-columns: minmax(0, 13fr) minmax(0, 11fr); }
 }
-.lp-chapter-text .lp-body { margin-top: 1.15rem; }
-.lp-more { margin-top: 1.6rem; }
+.lp-chapter[data-side="left"] .lp-stage { --dir: -1; }
+.lp-chapter-text .lp-body { margin-top: 1.25rem; }
+.lp-more { margin-top: 1.75rem; }
 
-/* Regras do capítulo: nome à esquerda, regra à direita. */
-.lp-rows { margin-top: 2rem; border-bottom: 1px solid hsl(var(--lp-ink) / .09); }
-.lp-rows > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .15rem; padding: .8rem 0; border-top: 1px solid hsl(var(--lp-ink) / .09); }
+/* Regras do capítulo, sobre o verde */
+.lp-rows { margin-top: 2.1rem; border-bottom: 1px solid hsl(0 0% 100% / .16); }
+.lp-rows > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .15rem; padding: .85rem 0; border-top: 1px solid hsl(0 0% 100% / .16); }
 @media (min-width: 520px) { .lp-rows > div { grid-template-columns: 9.75rem minmax(0, 1fr); gap: 1.5rem; align-items: baseline; } }
-.lp-rows dt { font-size: .9rem; font-weight: 600; color: hsl(var(--foreground)); }
-.lp-rows dd { font-size: .95rem; line-height: 1.55; color: hsl(var(--muted-foreground)); }
+.lp-rows dt { font-size: .92rem; font-weight: 700; color: #fff; }
+.lp-rows dd { font-size: .96rem; line-height: 1.55; color: hsl(0 0% 100% / .78); }
 
-/* O palco da peça */
-.lp-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding: clamp(1rem, 3vw, 2.5rem); border-radius: 28px; background: hsl(var(--lp-mist)); }
+/* O palco da peça: sem moldura, a peça solta no verde, com um clarão atrás dela. */
+.lp-stage { padding: 1rem 0 3rem; }
+@media (min-width: 640px) { .lp-stage { padding: 1.5rem 1.5rem 3.5rem; } }
+.lp-stage::before { content: ""; position: absolute; inset: 6% 4% 2%; z-index: -1; border-radius: 50%; background: radial-gradient(closest-side, hsl(150 90% 55% / .3), hsl(150 90% 55% / 0)); }
+.lp-stage .lp-float { right: -.25rem; bottom: -.5rem; }
+.lp-chapter[data-side="left"] .lp-stage .lp-float { right: auto; left: -.25rem; }
+@media (min-width: 1024px) { .lp-stage .lp-float { right: -1.75rem; bottom: -.75rem; } .lp-chapter[data-side="left"] .lp-stage .lp-float { left: -1.75rem; } }
+#membros .lp-stage .lp-float, #integracoes .lp-stage .lp-float, #divisao .lp-stage .lp-float { bottom: auto; top: -1rem; }
+.lp-tilt > .lp-code, .lp-tilt > .lp-piece-card { border: 0; }
+
+/* Movimento: só para quem não pediu para reduzir. */
+@media (prefers-reduced-motion: no-preference) {
+  .lp-money > div, .lp-after li { animation: lp-row .5s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--i, 0) * 85ms + 450ms); }
+  .lp-scene .lp-tilt { animation: lp-rise .9s cubic-bezier(.2, .7, .2, 1) both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-sky i, .lp-float { animation: none !important; }
+}
+@media (max-width: 700px) { .lp-sky-d, .lp-sky .lp-sky-beam { display: none; } }
+
 .lp-piece-card { background: hsl(0 0% 100%); border: 1px solid hsl(var(--lp-ink) / .08); border-radius: 18px; overflow: hidden;
   --lp-shadow: 0 1px 2px hsl(var(--lp-ink) / .05), 0 22px 44px -28px hsl(var(--lp-ink) / .28); }
 .lp-piece-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem 1.1rem; border-bottom: 1px solid hsl(var(--lp-ink) / .07); font-size: .8rem; font-weight: 500; color: hsl(var(--muted-foreground)); }
@@ -332,60 +463,63 @@ html.vx-scroll.lp-menu-open, html.vx-scroll.lp-menu-open body { overflow: hidden
 .lp-code .n { color: hsl(200 80% 74%); }
 .lp-code .m { color: hsl(218 14% 62%); }
 
-/* Os eventos (dentro do palco das integrações) */
-.lp-events h3 { font-size: .92rem; font-weight: 700; color: hsl(var(--foreground)); }
-.lp-events ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-top: .75rem; }
-@media (min-width: 520px) { .lp-events ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.lp-events li { display: grid; gap: .15rem; padding: .65rem .85rem .7rem; border: 1px solid hsl(var(--lp-ink) / .07); border-radius: 12px; background: hsl(0 0% 100%); }
-.lp-events code { font: 600 .76rem/1.4 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; color: hsl(var(--accent-foreground)); overflow-wrap: anywhere; }
-.lp-events li span { font-size: .84rem; color: hsl(var(--muted-foreground)); }
 
-/* ══ Abertura da conta e segurança ══ */
+/* Os eventos (na coluna de texto das integrações) */
+.lp-events { margin-top: 2rem; }
+.lp-events h3 { font-size: .95rem; font-weight: 700; color: #fff; }
+.lp-events ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; margin-top: .8rem; }
+@media (min-width: 520px) { .lp-events ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lp-events li { display: grid; gap: .15rem; padding: .6rem .85rem .65rem; border-radius: 12px; background: hsl(160 100% 5% / .32); border: 1px solid hsl(0 0% 100% / .1); }
+.lp-events code { font: 600 .76rem/1.4 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; color: hsl(var(--lp-mint)); overflow-wrap: anywhere; }
+.lp-events li span { font-size: .84rem; color: hsl(0 0% 100% / .76); }
+
+/* ══ Abertura da conta ══ */
 .lp-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 @media (min-width: 1024px) { .lp-head { grid-template-columns: minmax(0, 11fr) minmax(0, 13fr); gap: 4rem; align-items: baseline; } }
-/* Etapas: um fio só, contínuo, com o número de cada etapa em cima dele. */
-.lp-steps { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 3rem; }
-.lp-steps li { position: relative; padding: 1.5rem 0 1.5rem 3rem; border-top: 1px solid hsl(var(--lp-ink) / .14); }
-.lp-steps .lp-n { position: absolute; left: 0; top: 1.4rem; background: hsl(var(--lp-mist)); }
-.lp-steps h3 { font-size: 1.05rem; font-weight: 700; letter-spacing: -.015em; color: hsl(var(--foreground)); }
-.lp-steps p { margin-top: .45rem; font-size: .95rem; line-height: 1.6; color: hsl(var(--muted-foreground)); }
-@media (min-width: 700px) { .lp-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2.5rem; } }
-@media (min-width: 1024px) {
-  .lp-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 0; margin-top: 4.25rem; border-top: 1px solid hsl(var(--lp-ink) / .14); }
-  .lp-steps li { padding: 2.1rem 2.25rem 0 0; border-top: 0; }
-  .lp-steps .lp-n { left: 0; top: -.95rem; }
-}
+/* Faixa mais funda, para a seção respirar entre os capítulos e a folha branca. */
+.lp-band { background: linear-gradient(180deg, hsl(160 100% 5% / 0), hsl(160 100% 5% / .38) 18%, hsl(160 100% 5% / .38) 82%, hsl(160 100% 5% / 0)); }
+.lp-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-top: 3rem; }
+@media (min-width: 700px) { .lp-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .lp-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 3.75rem; } }
+.lp-steps li { position: relative; padding: 1.5rem 1.4rem 1.6rem; border-radius: 22px; background: hsl(0 0% 100% / .07); border: 1px solid hsl(0 0% 100% / .14); }
+.lp-steps .lp-n { background: #fff; border-color: #fff; color: hsl(158 100% 17%); }
+.lp-steps h3 { margin-top: 1.1rem; font-size: 1.12rem; font-weight: 700; letter-spacing: -.02em; color: #fff; }
+.lp-steps p { margin-top: .5rem; font-size: .95rem; line-height: 1.6; color: hsl(0 0% 100% / .78); }
 
-/* Tabela de controles: nome, como funciona, onde conferir. */
-.lp-table { margin-top: 3rem; border-bottom: 1px solid hsl(var(--lp-ink) / .09); }
+/* ══ Segurança: uma folha branca grande, pousada no verde ══ */
+.lp-sheet { padding: clamp(1.5rem, 4.5vw, 4rem); border-radius: clamp(24px, 3vw, 40px); background: #fff; color: hsl(var(--foreground));
+  --lp-shadow: 0 60px 100px -50px hsl(160 100% 3% / .8), 0 20px 40px -24px hsl(160 100% 3% / .5); }
+.lp-world .lp-sheet .lp-h2 { color: hsl(var(--foreground)); }
+.lp-world .lp-sheet .lp-body { color: hsl(var(--muted-foreground)); }
+.lp-world .lp-sheet .lp-link { color: hsl(var(--foreground)); text-decoration-color: hsl(var(--primary) / .45); }
+.lp-world .lp-sheet .lp-link:hover { text-decoration-color: hsl(var(--primary)); }
+.lp-world .lp-sheet :is(.lp-link, a, button):focus-visible { outline-color: hsl(var(--primary) / .55); }
+.lp-table { margin-top: 2.75rem; border-bottom: 1px solid hsl(var(--lp-ink) / .09); }
 .lp-table > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; padding: 1.05rem 0; border-top: 1px solid hsl(var(--lp-ink) / .09); font-size: .95rem; line-height: 1.55; color: hsl(var(--muted-foreground)); }
 .lp-table .lp-table-head { display: none; }
 .lp-table .lp-table-name { font-size: .98rem; font-weight: 700; color: hsl(var(--foreground)); }
 .lp-table .lp-table-where { font-size: .88rem; font-weight: 600; color: hsl(var(--accent-foreground)); }
 @media (min-width: 860px) {
-  .lp-table > div { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr) minmax(0, 4fr); gap: 2rem; align-items: baseline; }
+  .lp-table > div { grid-template-columns: minmax(0, 3.6fr) minmax(0, 5.6fr) minmax(0, 2.8fr); gap: 2rem; align-items: baseline; }
   .lp-table .lp-table-head { display: grid; padding: 0 0 .7rem; border-top: 0; font-size: .82rem; font-weight: 600; }
 }
-@media (min-width: 1024px) { .lp-table > div { grid-template-columns: minmax(0, 3.6fr) minmax(0, 5.6fr) minmax(0, 2.8fr); } }
-
-/* O que dá para conferir sem conta */
-.lp-proofs { margin-top: 4.5rem; }
+.lp-proofs { margin-top: 3.5rem; }
 .lp-proofs h3 { font-size: 1.05rem; font-weight: 700; letter-spacing: -.015em; color: hsl(var(--foreground)); }
-.lp-proofs ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 2.5rem; margin-top: 1.25rem; }
+.lp-proofs ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; margin-top: 1.1rem; }
 @media (min-width: 768px) { .lp-proofs ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } .lp-proofs ul[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1100px) { .lp-proofs ul[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.lp-proofs li { display: grid; align-content: start; gap: .4rem; padding: 1.15rem 0 1.4rem; border-top: 2px solid hsl(var(--foreground)); }
+.lp-proofs li { display: grid; align-content: start; gap: .4rem; padding: 1.25rem 1.3rem 1.4rem; border-radius: 18px; background: hsl(var(--lp-mist)); }
 .lp-proofs li p:first-child { font-size: .98rem; font-weight: 700; color: hsl(var(--foreground)); }
 .lp-proofs li p + p { font-size: .93rem; line-height: 1.55; color: hsl(var(--muted-foreground)); }
 .lp-proofs .lp-link { justify-self: start; margin-top: .35rem; font-size: .93rem; }
 
-/* ══ Premiações (palco escuro, onde as peças foram feitas para aparecer) ══ */
-.lp-stagebg { position: relative; isolation: isolate; background: radial-gradient(70% 55% at 50% 100%, hsl(156 70% 22% / .5), transparent 72%), hsl(var(--lp-night)); color: hsl(150 14% 95%); }
-.lp-awards { padding: 4.5rem 0 3.5rem; }
-@media (min-width: 1024px) { .lp-awards { padding: 6.5rem 0 4.5rem; } }
+/* ══ Premiações: o palco escuro, com a luz subindo do piso ══ */
+.lp-stagebg { position: relative; isolation: isolate; color: hsl(150 14% 95%);
+  background: radial-gradient(80% 60% at 50% 100%, hsl(156 80% 24% / .6), transparent 70%), linear-gradient(180deg, hsl(160 92% 9% / 0), hsl(165 70% 4%) 16%, hsl(165 70% 4%) 100%); }
+.lp-awards { padding: 6rem 0 4.5rem; }
+@media (min-width: 1024px) { .lp-awards { padding: 9rem 0 6rem; } }
 .lp-awards-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 2rem 3rem; }
-.lp-awards .lp-h2 { color: #fff; }
-.lp-awards .lp-body { margin-top: 1.15rem; max-width: 36rem; color: hsl(218 14% 74%); }
+.lp-awards .lp-body { margin-top: 1.25rem; max-width: 36rem; }
 .lp-awards-arrows { display: none; gap: .6rem; }
 @media (min-width: 640px) { .lp-awards-arrows { display: flex; } }
 .lp-shelf {
@@ -394,10 +528,11 @@ html.vx-scroll.lp-menu-open, html.vx-scroll.lp-menu-open body { overflow: hidden
   scroll-padding-inline: max(1.25rem, calc((100vw - 1200px) / 2 + 1.25rem));
 }
 .lp-shelf::-webkit-scrollbar { display: none; }
-.lp-piece { flex: 0 0 min(70vw, 300px); scroll-snap-align: start; }
-.lp-piece img { display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none; }
+.lp-piece { flex: 0 0 min(72vw, 320px); scroll-snap-align: start; }
+.lp-piece img { display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none; transition: transform .5s cubic-bezier(.2, .7, .2, 1); }
+.lp-piece:hover img { transform: translateY(-10px) scale(1.03); }
 .lp-piece figcaption { display: grid; justify-items: center; gap: .15rem; margin-top: .6rem; text-align: center; }
-.lp-piece figcaption b { font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; color: #fff; font-variant-numeric: tabular-nums; }
+.lp-piece figcaption b { font-size: 1.1rem; font-weight: 700; letter-spacing: -.02em; color: #fff; font-variant-numeric: tabular-nums; }
 .lp-piece figcaption span { font-size: .86rem; color: hsl(218 14% 68%); }
 .lp-arrow { display: inline-grid; place-items: center; width: 2.9rem; height: 2.9rem; border-radius: 999px !important; border: 0; cursor: pointer; background: hsl(0 0% 100% / .1); color: #fff; transition: background .15s ease; }
 .lp-arrow svg { width: 1.2rem !important; height: 1.2rem !important; }
@@ -415,6 +550,12 @@ html.vx-scroll.lp-menu-open, html.vx-scroll.lp-menu-open body { overflow: hidden
 .lp-faq details[open] summary i::after { transform: rotate(0deg); }
 .lp-faq details > div { padding: 0 3rem 1.6rem 0; max-width: 62ch; font-size: .97rem; line-height: 1.68; color: hsl(var(--muted-foreground)); }
 
+.lp-world .lp-faq details { box-shadow: 0 1px 0 hsl(0 0% 100% / .16) !important; }
+.lp-world .lp-faq details:first-child { box-shadow: 0 1px 0 hsl(0 0% 100% / .16), 0 -1px 0 hsl(0 0% 100% / .16) !important; }
+.lp-world .lp-faq summary { color: #fff; }
+.lp-world .lp-faq summary i::before, .lp-world .lp-faq summary i::after { background: hsl(var(--lp-mint)); }
+.lp-world .lp-faq details > div { color: hsl(0 0% 100% / .8); }
+.lp-world #duvidas { background: hsl(165 70% 4%); }
 .lp-faq-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.25rem; }
 .lp-faq-grid .lp-body { margin-top: 1.15rem; }
 @media (min-width: 1024px) { .lp-faq-grid { grid-template-columns: minmax(0, 9fr) minmax(0, 15fr); gap: 4rem; align-items: start; } .lp-faq-grid > div:first-child { position: sticky; top: 6rem; } }
@@ -430,13 +571,23 @@ html.vx-scroll.lp-menu-open, html.vx-scroll.lp-menu-open body { overflow: hidden
 .lp-company-wrap { padding-bottom: 5rem; }
 .lp-company .lp-body { margin-top: .9rem; }
 
-/* ── Fecho: o verde da marca, liso ── */
-.lp-closing { position: relative; isolation: isolate; color: #fff; overflow: hidden;
-  background: radial-gradient(60% 50% at 90% 12%, hsl(156 100% 27% / .9), transparent 70%), radial-gradient(50% 45% at 0% 100%, hsl(156 100% 24% / .55), transparent 70%), hsl(158 100% 19%); }
-.lp-closing-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; padding-block: 4.5rem; }
-@media (min-width: 1024px) { .lp-closing-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 4.5rem; align-items: center; padding-block: 5.5rem; } .lp-closing-grid .lp-actions { justify-content: flex-end; } }
-.lp-closing .lp-h2 { color: #fff; font-size: clamp(1.8rem, 3.2vw, 2.6rem); }
-.lp-closing .lp-body { margin-top: 1rem; max-width: 38rem; color: hsl(0 0% 100% / .85); }
+.lp-company-wrap { padding-bottom: 5rem; background: hsl(165 70% 4%); }
+.lp-company .lp-body { margin-top: .9rem; }
+.lp-world .lp-company { --lp-shadow: 0 -1px 0 hsl(0 0% 100% / .16); }
+.lp-world .lp-company-data > div { --lp-shadow: 0 1px 0 hsl(0 0% 100% / .16); }
+.lp-world .lp-company-data dt { color: hsl(0 0% 100% / .7); }
+.lp-world .lp-company-data dd { color: #fff; }
+
+/* ── Fecho: de volta ao verde vivo, com os anéis ── */
+.lp-closing { position: relative; isolation: isolate; overflow: hidden; color: #fff;
+  background: radial-gradient(60% 70% at 88% 10%, hsl(152 96% 34% / .95), transparent 70%), radial-gradient(50% 60% at 0% 100%, hsl(168 90% 26% / .8), transparent 70%), linear-gradient(180deg, hsl(165 70% 4%), hsl(158 100% 17%) 34%); }
+.lp-closing::before { content: ""; position: absolute; z-index: -1; width: 120vmax; height: 120vmax; right: -50vmax; top: -62vmax; border-radius: 50%;
+  background: repeating-radial-gradient(circle, hsl(0 0% 100% / 0) 0 4.6vmax, hsl(0 0% 100% / .07) 4.6vmax calc(4.6vmax + 1px), hsl(0 0% 100% / 0) calc(4.6vmax + 2px) 4.7vmax);
+  -webkit-mask-image: radial-gradient(closest-side, #000 20%, transparent 76%); mask-image: radial-gradient(closest-side, #000 20%, transparent 76%); }
+.lp-closing-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; padding-block: 6.5rem 5rem; }
+@media (min-width: 1024px) { .lp-closing-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 4.5rem; align-items: center; padding-block: 9rem 7rem; } .lp-closing-grid .lp-actions { justify-content: flex-end; } }
+.lp-world .lp-closing .lp-h2 { font-size: clamp(2.1rem, 4.4vw, 3.6rem); letter-spacing: -.045em; }
+.lp-closing .lp-body { margin-top: 1.15rem; max-width: 38rem; color: hsl(0 0% 100% / .86); }
 
 /* ── Rodapé ── */
 .lp-foot a { color: hsl(var(--muted-foreground)); text-decoration: none; font-size: .95rem; transition: color .15s ease; }
@@ -445,9 +596,15 @@ html.vx-scroll.lp-menu-open, html.vx-scroll.lp-menu-open body { overflow: hidden
 .lp-foot .lp-foot-btn:hover { color: hsl(var(--foreground)); text-decoration: underline; text-underline-offset: 4px; }
 .lp-foot .lp-foot-btn:focus-visible, .lp-foot a:focus-visible { outline: 3px solid hsl(var(--primary) / .55); outline-offset: 3px; border-radius: 4px; }
 .lp-foot { padding: 4.5rem 0 2.75rem; background: hsl(var(--background)); }
+.lp-world .lp-foot { background: hsl(165 70% 4%); }
+.lp-world .lp-foot a, .lp-world .lp-foot .lp-foot-btn { color: hsl(0 0% 100% / .7); }
+.lp-world .lp-foot a:hover, .lp-world .lp-foot .lp-foot-btn:hover { color: #fff; }
+.lp-world .lp-foot p { color: hsl(0 0% 100% / .7); }
+.lp-world .lp-foot nav > p { color: #fff; }
 .lp-foot-legal { margin-top: 3.5rem; padding-top: 1.4rem; border-top: 1px solid hsl(var(--lp-ink) / .09); font-size: .84rem; line-height: 1.6; color: hsl(var(--muted-foreground)); }
+.lp-world .lp-foot-legal { border-top-color: hsl(0 0% 100% / .14); }
 
 @media (prefers-reduced-motion: reduce) {
-  .lp-btn, .lp-nav, .lp-seg button, .lp-arrow { transition: none; }
+  .lp-btn, .lp-nav, .lp-seg button, .lp-arrow, .lp-piece img { transition: none; }
   .lp-menu, .lp-menu-scrim { animation: none; }
 }

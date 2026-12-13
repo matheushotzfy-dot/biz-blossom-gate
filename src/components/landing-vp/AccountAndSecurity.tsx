@@ -4,7 +4,7 @@ import { ACCOUNT_STEPS, COMPANY, PROOFS, SECURITY_POINTS, hasCompany } from "./l
 /** Da abertura da conta ao checkout recebendo. A numeração existe porque a ordem é real. */
 export function AccountSection() {
   return (
-    <section id="conta" className="lp-chapter lp-mist" aria-labelledby="conta-t">
+    <section id="conta" className="lp-chapter lp-band" aria-labelledby="conta-t">
       <div className="lp-wrap">
         <div className="lp-head">
           <h2 id="conta-t" className="lp-h2">Abertura da conta</h2>
@@ -55,6 +55,7 @@ export function SecuritySection() {
   return (
     <section id="seguranca" className="lp-chapter" aria-labelledby="seguranca-t">
       <div className="lp-wrap">
+        <div className="lp-sheet lp-sh">
         <div className="lp-head">
           <h2 id="seguranca-t" className="lp-h2">Segurança</h2>
           <p className="lp-body">Controles que o painel aplica em toda conta. A última coluna diz onde você vê cada um funcionando.</p>
@@ -74,6 +75,7 @@ export function SecuritySection() {
           ))}
         </div>
         <ProofStrip />
+        </div>
       </div>
     </section>
   );

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Award, BadgePercent, CheckCheck, Handshake, Repeat } from "lucide-react";
 import { Link } from "react-router-dom";
 import { EVENT_GROUPS } from "@/components/integrations/webhookMeta";
 import { CHAPTERS } from "./landingData";
@@ -9,11 +10,12 @@ type Chapter = { title: string; lead: string; facts: readonly (readonly [string,
 
 /**
  * Um capítulo: número (a ordem é a de uma venda), título que diz o assunto, um parágrafo e as regras em lista.
- * Ao lado, a peça do painel que mostra aquilo funcionando.
+ * Do outro lado, a peça do painel em perspectiva, com um cartão flutuando na frente (`float`), que repete um detalhe
+ * da lista. Os capítulos alternam o lado da peça; a inclinação acompanha a rolagem (`data-depth`).
  */
-function ChapterBlock({ id, n, data, piece, children }: { id: string; n: number; data: Chapter; piece: ReactNode; children?: ReactNode }) {
+function ChapterBlock({ id, n, data, piece, float, children }: { id: string; n: number; data: Chapter; piece: ReactNode; float?: ReactNode; children?: ReactNode }) {
   return (
-    <section id={id} className="lp-chapter" aria-labelledby={`${id}-t`}>
+    <section id={id} className="lp-chapter" data-side={n % 2 === 0 ? "left" : "right"} aria-labelledby={`${id}-t`}>
       <div className="lp-wrap">
         <div className="lp-chapter-grid">
           <div className="lp-chapter-text">
@@ -26,10 +28,23 @@ function ChapterBlock({ id, n, data, piece, children }: { id: string; n: number;
             </dl>
             {children}
           </div>
-          <div className="lp-stage">{piece}</div>
+          <div className="lp-stage" data-depth>
+            <div className="lp-tilt">{piece}</div>
+            {float}
+          </div>
         </div>
       </div>
     </section>
+  );
+}
+
+/** Cartão pequeno que flutua na frente da peça. Decorativo: repete um fato da lista ao lado. */
+function Float({ icon, title, note, dark }: { icon: ReactNode; title: string; note: string; dark?: boolean }) {
+  return (
+    <div className="lp-float lp-sh" data-dark={dark ? "" : undefined} aria-hidden="true">
+      <span className="lp-float-icon">{icon}</span>
+      <span><b>{title}</b><small>{note}</small></span>
+    </div>
   );
 }
 
@@ -52,11 +67,17 @@ function EventList() {
 export function Chapters() {
   return (
     <>
-      <ChapterBlock id="checkout" n={1} data={CHAPTERS.checkout} piece={<CheckoutPiece />} />
-      <ChapterBlock id="membros" n={2} data={CHAPTERS.members} piece={<MembersPiece />} />
-      <ChapterBlock id="divisao" n={3} data={CHAPTERS.split} piece={<SplitPiece />} />
-      <ChapterBlock id="saque" n={4} data={CHAPTERS.payout} piece={<PayoutPiece />} />
-      <ChapterBlock id="integracoes" n={5} data={CHAPTERS.hooks} piece={<><CodePanel /><EventList /></>}>
+      <ChapterBlock id="checkout" n={1} data={CHAPTERS.checkout} piece={<CheckoutPiece />}
+        float={<Float icon={<BadgePercent />} title="Cupom BLACK20" note="20% de desconto, 38 de 100 usos" />} />
+      <ChapterBlock id="membros" n={2} data={CHAPTERS.members} piece={<MembersPiece />}
+        float={<Float icon={<Award />} title="Certificado emitido" note="Curso concluído" />} />
+      <ChapterBlock id="divisao" n={3} data={CHAPTERS.split} piece={<SplitPiece />}
+        float={<Float dark icon={<Handshake />} title="Convite aceito" note="Coprodutor com 30% do líquido" />} />
+      <ChapterBlock id="saque" n={4} data={CHAPTERS.payout} piece={<PayoutPiece />}
+        float={<Float icon={<Repeat />} title="Saque automático ligado" note="Quando o saldo chegar a R$ 5.000,00" />} />
+      <ChapterBlock id="integracoes" n={5} data={CHAPTERS.hooks} piece={<CodePanel />}
+        float={<Float icon={<CheckCheck />} title="Entregue, resposta 200" note="Tentativa 1 de 5" />}>
+        <EventList />
         <p className="lp-more"><Link to="/documentacao" className="lp-link">Ler a documentação</Link></p>
       </ChapterBlock>
     </>

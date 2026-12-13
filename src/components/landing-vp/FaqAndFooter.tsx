@@ -7,7 +7,7 @@ export { FAQ };
 
 export function FaqSection() {
   return (
-    <section id="duvidas" className="lp-chapter lp-mist" aria-labelledby="duvidas-t">
+    <section id="duvidas" className="lp-chapter" aria-labelledby="duvidas-t">
       <div className="lp-wrap lp-faq-grid">
         <div>
           <h2 id="duvidas-t" className="lp-h2">Perguntas frequentes</h2>
@@ -31,7 +31,7 @@ export function CompanySection() {
   if (!hasCompany()) return null;
   const phone = COMPANY.whatsapp?.replace(/\D/g, "") ?? "";
   return (
-    <section id="empresa" className="lp-mist lp-company-wrap">
+    <section id="empresa" className="lp-company-wrap">
       <div className="lp-wrap">
         <div className="lp-company">
           <div>
@@ -55,7 +55,7 @@ export function CompanySection() {
 
 export function Closing({ onSignup, onLogin }: { onSignup: () => void; onLogin: () => void }) {
   return (
-    <section id="comecar" className="lp-closing lp-on-green" aria-labelledby="comecar-t">
+    <section id="comecar" className="lp-closing" aria-labelledby="comecar-t">
       <div className="lp-wrap lp-closing-grid">
         <div>
           <h2 id="comecar-t" className="lp-h2">Conta grátis, sem mensalidade</h2>
@@ -65,8 +65,8 @@ export function Closing({ onSignup, onLogin }: { onSignup: () => void; onLogin: 
           </p>
         </div>
         <div className="lp-actions">
-          <button type="button" onClick={onSignup} className="lp-btn lp-btn-light lp-btn-lg">Abrir conta</button>
-          <button type="button" onClick={onLogin} className="lp-btn lp-btn-onfield lp-btn-lg">Já tenho conta</button>
+          <button type="button" onClick={onSignup} className="lp-btn lp-btn-lg">Abrir conta</button>
+          <button type="button" onClick={onLogin} className="lp-btn lp-btn-ghost lp-btn-lg">Já tenho conta</button>
         </div>
       </div>
     </section>
