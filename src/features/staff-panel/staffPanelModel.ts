@@ -227,3 +227,15 @@ export const money = (n: number) => n.toLocaleString("pt-BR", { style: "currency
 export const int = (n: number) => n.toLocaleString("pt-BR");
 export const dayTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
 export const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }) : "—");
+
+/** "Bom dia", "Boa tarde" ou "Boa noite", pela hora de Brasília. */
+export function greeting(now: Date = new Date()): string {
+  const hour = Number(new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", hour12: false, timeZone: "America/Sao_Paulo" }).format(now).slice(0, 2));
+  return hour >= 5 && hour < 12 ? "Bom dia" : hour >= 12 && hour < 18 ? "Boa tarde" : "Boa noite";
+}
+
+/** Primeiro nome, com a inicial maiúscula ("victor hugo" vira "Victor"). Vazio quando não há nome. */
+export function firstName(full: string | null | undefined): string {
+  const word = (full ?? "").trim().split(/\s+/)[0] ?? "";
+  return word ? word.charAt(0).toLocaleUpperCase("pt-BR") + word.slice(1) : "";
+}

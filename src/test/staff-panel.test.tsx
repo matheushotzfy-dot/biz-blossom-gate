@@ -298,3 +298,26 @@ describe("pedido ao dono", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 });
+
+describe("saudação do painel", () => {
+  it("usa a hora de Brasília e o primeiro nome", async () => {
+    const { greeting, firstName } = await import("@/features/staff-panel/staffPanelModel");
+    expect(greeting(new Date("2026-12-14T12:00:00Z"))).toBe("Bom dia");    // 09h em Brasília
+    expect(greeting(new Date("2026-12-14T17:30:00Z"))).toBe("Boa tarde");  // 14h30
+    expect(greeting(new Date("2026-12-14T23:00:00Z"))).toBe("Boa noite");  // 20h
+    expect(greeting(new Date("2026-12-14T06:00:00Z"))).toBe("Boa noite");  // 03h
+    expect(firstName("victor hugo da silva")).toBe("Victor");
+    expect(firstName("  Matheus  ")).toBe("Matheus");
+    expect(firstName(null)).toBe("");
+  });
+
+  it("o início cumprimenta quem entrou pelo nome; sem nome fica o título da carteira", async () => {
+    const { PortfolioSection } = await import("@/features/staff-panel/PortfolioSection");
+    const props = { data: null, loading: false, range: { from: new Date("2026-12-01T03:00:00Z"), to: new Date("2026-12-14T03:00:00Z") }, onOpenSeller: () => {}, onGo: () => {} };
+    const { unmount } = render(<PortfolioSection {...props} name="Victor" />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/^(Bom dia|Boa tarde|Boa noite), Victor$/);
+    unmount();
+    render(<PortfolioSection {...props} />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Sua carteira");
+  });
+});

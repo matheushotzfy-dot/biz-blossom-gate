@@ -3,19 +3,21 @@ import { AlertTriangle, ChevronRight, BadgeCheck, Coins, CreditCard, Hourglass, 
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
 import { waitingLabel } from "@/features/kyc/kycReviewModel";
-import { ROLE_LABEL, int, money, type Portfolio, type SectionId } from "./staffPanelModel";
+import { ROLE_LABEL, greeting, int, money, type Portfolio, type SectionId } from "./staffPanelModel";
 
 /** "2 reembolsos"; zero some da frase. */
 const plural = (n: number, one: string, many: string) => (n <= 0 ? "" : `${int(n)} ${n === 1 ? one : many}`);
 const day = (d: Date) => d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
 
 /** Início do painel da equipe: números da carteira no período, verificações esperando e os sellers que mais venderam. */
-export function PortfolioSection({ data, loading, range, onOpenSeller, onGo }: {
+export function PortfolioSection({ data, loading, range, onOpenSeller, onGo, name = null }: {
   data: Portfolio | null;
   loading: boolean;
   range: { from: Date; to: Date };
   onOpenSeller: (id: string) => void;
   onGo: (id: SectionId) => void;
+  /** Primeiro nome de quem entrou; com ele o título vira a saudação ("Boa tarde, Victor"). */
+  name?: string | null;
 }) {
   const platform = usePlatformScope();
   const m = data?.metrics;
@@ -28,7 +30,7 @@ export function PortfolioSection({ data, loading, range, onOpenSeller, onGo }: {
   return (
     <div className="space-y-5 animate-fade-in">
       <AdminPageHeader
-        title={platform ? "Visão geral" : "Sua carteira"}
+        title={name ? `${greeting()}, ${name}` : platform ? "Visão geral" : "Sua carteira"}
         subtitle={platform ? `Todos os sellers da plataforma e o que fizeram de ${day(range.from)} a ${day(range.to)}. O que você pode abrir e fazer depende das permissões que o dono marcou para você.` : `Sellers ligados a você e o que fizeram de ${day(range.from)} a ${day(range.to)}. Só conta o que aconteceu depois que cada seller entrou na sua carteira.`}
         status={data ? { tone: "neutral", label: ROLE_LABEL[data.role] } : undefined}
       />

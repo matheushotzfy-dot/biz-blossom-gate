@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
@@ -29,6 +30,7 @@ export default function ManagerLogin() {
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { theme, toggleTheme } = useTheme();
   const dark = theme === "dark";
 
@@ -57,6 +59,8 @@ export default function ManagerLogin() {
       const { error: sessionError } = await supabase.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
       if (sessionError) { setProblem({ message: "A senha está certa, mas não foi possível abrir a sessão. Tente de novo.", locked: false }); return; }
       setPassword("");
+      // Nada do que outra conta carregou neste navegador pode aparecer para quem acabou de entrar.
+      queryClient.clear();
       toast.success("Bem-vindo ao painel da equipe.");
       navigate("/gerentes/dashboard");
     } finally {

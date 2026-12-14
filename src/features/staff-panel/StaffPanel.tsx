@@ -10,7 +10,8 @@ import { useIdleLogout } from "@/hooks/useIdleLogout";
 import { useMinWidth } from "@/hooks/useMinWidth";
 import { cn } from "@/lib/utils";
 import AdminDateBar from "@/pages/admin/AdminDateBar";
-import { ROLE_LABEL, parsePortfolio, staffError, type Portfolio, type SectionId } from "./staffPanelModel";
+import { ROLE_LABEL, firstName, parsePortfolio, staffError, type Portfolio, type SectionId } from "./staffPanelModel";
+import { useAuth } from "@/hooks/useAuth";
 import { VenxpayLogo } from "@/components/VenxpayLogo";
 import { PlatformScopeProvider } from "./scope";
 import { PortfolioSection } from "./PortfolioSection";
@@ -75,6 +76,20 @@ export default function StaffPanel() {
     },
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
+  });
+
+  // O nome de quem entrou, para a saudação. A chave leva o id da conta: o nome de um nunca aparece para outro.
+  const { user } = useAuth();
+  const me = useQuery({
+    queryKey: ["staff-me", user?.id ?? null],
+    enabled: !!user?.id,
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      try {
+        const { data: row } = await supabase.from("profiles").select("full_name").eq("user_id", user!.id).maybeSingle();
+        return firstName((row as { full_name?: string | null } | null)?.full_name) || null;
+      } catch { return null; }
+    },
   });
 
   const data = q.data ?? null;
@@ -190,7 +205,7 @@ export default function StaffPanel() {
                 </div>
               )}
               <Suspense fallback={<div className="min-h-[320px] animate-pulse rounded-2xl bg-card/40" aria-label="Carregando" />}>
-                {active === "carteira" && <PortfolioSection data={data} loading={q.isPending} range={range} onOpenSeller={setOpenSeller} onGo={go} />}
+                {active === "carteira" && <PortfolioSection data={data} loading={q.isPending} range={range} onOpenSeller={setOpenSeller} onGo={go} name={me.data ?? null} />}
                 {active === "sellers" && (
                   <SellersSection data={data} loading={q.isPending} fetching={q.isFetching} search={search} page={page}
                     onSearch={(v) => { setSearch(v); setPage(1); }} onPage={setPage} onOpen={setOpenSeller} />
