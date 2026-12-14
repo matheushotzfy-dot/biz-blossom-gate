@@ -130,21 +130,24 @@ html.vx-scroll.lp-menu-open, html.vx-scroll.lp-menu-open body { overflow: hidden
    A página inteira acontece em cima do verde da marca, com luzes que se movem devagar no fundo. O texto é branco e
    as peças do painel são folhas brancas (ou escuras) em perspectiva, com sombra funda: é o contraste que dá o 3D.
    ══════════════════════════════════════════════════════════════════════════════════════════════════════════ */
-.lp-world { position: relative; isolation: isolate; color: #fff; background: hsl(160 92% 9%);
+.lp-world { position: relative; isolation: isolate; color: #fff; background: hsl(162 94% 6%);
   --lp-on: 0 0% 100%;              /* texto sobre o verde */
-  --lp-deep: 160 92% 8%;           /* verde quase preto (barra, rodapé, palco das premiações) */
+  --lp-deep: 163 92% 5%;           /* verde quase preto (barra, rodapé, palco das premiações) */
   --lp-mint: 150 84% 64%; }
 .lp-world > :is(main, footer) { position: relative; z-index: 1; }
 
-/* ── O fundo que se move ── */
+/* ── O fundo que se move ──
+   Verde fundo, de sala de cinema: a cor da marca aparece nas luzes, não na parede. */
 .lp-sky { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
-  background: linear-gradient(168deg, hsl(157 100% 20%) 0%, hsl(158 100% 15%) 42%, hsl(161 95% 10%) 100%); }
+  background: linear-gradient(168deg, hsl(158 100% 12%) 0%, hsl(160 96% 8%) 44%, hsl(164 92% 4.5%) 100%); }
 .lp-sky i { position: absolute; display: block; border-radius: 50%; will-change: transform; }
+/* Vinheta: as bordas da tela escurecem, como em lente de cinema. */
+.lp-sky::after { content: ""; position: absolute; inset: 0; background: radial-gradient(120% 90% at 50% 38%, hsl(165 100% 2% / 0) 48%, hsl(165 100% 2% / .62) 100%); }
 /* Quatro luzes: gradientes radiais (a borda já é suave, sem filtro), cada uma numa órbita lenta e num tempo próprio. */
-.lp-sky-a { width: 78vmax; height: 78vmax; right: -24vmax; top: -34vmax; background: radial-gradient(closest-side, hsl(152 96% 34% / .9), hsl(152 96% 34% / 0)); animation: lp-drift-a 46s ease-in-out infinite alternate; }
-.lp-sky-b { width: 60vmax; height: 60vmax; left: -22vmax; top: 22vh; background: radial-gradient(closest-side, hsl(168 90% 26% / .85), hsl(168 90% 26% / 0)); animation: lp-drift-b 58s ease-in-out infinite alternate; }
-.lp-sky-c { width: 70vmax; height: 70vmax; right: -12vmax; bottom: -38vmax; background: radial-gradient(closest-side, hsl(146 90% 30% / .75), hsl(146 90% 30% / 0)); animation: lp-drift-c 64s ease-in-out infinite alternate; }
-.lp-sky-d { width: 34vmax; height: 34vmax; left: 34vw; top: -8vmax; background: radial-gradient(closest-side, hsl(140 90% 52% / .3), hsl(140 90% 52% / 0)); animation: lp-drift-d 38s ease-in-out infinite alternate; }
+.lp-sky-a { width: 78vmax; height: 78vmax; right: -24vmax; top: -34vmax; background: radial-gradient(closest-side, hsl(152 96% 28% / .72), hsl(152 96% 28% / 0)); animation: lp-drift-a 46s ease-in-out infinite alternate; }
+.lp-sky-b { width: 60vmax; height: 60vmax; left: -22vmax; top: 22vh; background: radial-gradient(closest-side, hsl(168 90% 20% / .7), hsl(168 90% 20% / 0)); animation: lp-drift-b 58s ease-in-out infinite alternate; }
+.lp-sky-c { width: 70vmax; height: 70vmax; right: -12vmax; bottom: -38vmax; background: radial-gradient(closest-side, hsl(146 90% 24% / .62), hsl(146 90% 24% / 0)); animation: lp-drift-c 64s ease-in-out infinite alternate; }
+.lp-sky-d { width: 34vmax; height: 34vmax; left: 34vw; top: -8vmax; background: radial-gradient(closest-side, hsl(140 90% 48% / .2), hsl(140 90% 48% / 0)); animation: lp-drift-d 38s ease-in-out infinite alternate; }
 /* Um facho largo que gira bem devagar, como luz passando por trás. */
 .lp-sky .lp-sky-beam { width: 260vmax; height: 260vmax; left: 92%; top: -12%; margin: -130vmax 0 0 -130vmax; border-radius: 0;
   background: conic-gradient(from 0deg, hsl(150 90% 60% / 0) 0deg, hsl(150 90% 60% / .13) 28deg, hsl(150 90% 60% / 0) 70deg, hsl(172 90% 55% / 0) 170deg, hsl(172 90% 55% / .1) 205deg, hsl(172 90% 55% / 0) 250deg, hsl(150 90% 60% / 0) 360deg);
@@ -210,7 +213,7 @@ html.vx-scroll.lp-menu-open, html.vx-scroll.lp-menu-open body { overflow: hidden
    ele; os cartões flutuantes sobem e descem em ritmos diferentes, o que os separa da folha em profundidade.
    Cada elemento leva a própria perspectiva (sem preserve-3d compartilhado: planos girados que se cruzam fazem o
    navegador recortar pedaços). */
-.lp-scene, .lp-stage { position: relative; --t: 0; --dir: 1; }
+.lp-stage { position: relative; --t: 0; --dir: 1; }
 .lp-tilt { position: relative; transform-origin: 50% 50%; will-change: transform;
   transform: perspective(1500px) rotateY(calc(var(--dir) * (-13deg + var(--t) * 5deg))) rotateX(calc(7deg - var(--t) * 7deg)) translate3d(0, calc(var(--t) * -18px), 0); }
 /* A "espessura" da folha: uma segunda folha logo atrás, deslocada para o lado de onde a luz não vem. */
@@ -237,53 +240,29 @@ html.vx-scroll.lp-menu-open, html.vx-scroll.lp-menu-open body { overflow: hidden
 /* O flutuar: a animação mexe em `translate` (propriedade própria), então soma com o transform da rolagem. */
 @keyframes lp-bob { from { translate: 0 -7px; } to { translate: 0 9px; } }
 
-/* Cena do topo */
-.lp-scene { --dir: 1; padding: 4.75rem 0 3.75rem; }
-@media (min-width: 1024px) { .lp-scene { padding: 3.6rem 1.5rem 3.75rem 3.5rem; } }
-.lp-scene .lp-tilt { max-width: 27.5rem; margin-inline: auto; }
-.lp-float-pix { left: -.25rem; top: 0; --rise: -90px; animation-duration: 6.4s; }
-@media (min-width: 1024px) { .lp-float-pix { left: 1rem; } }
-.lp-float-course { right: -.25rem; bottom: 0; --rise: -130px; animation-duration: 8.2s; animation-delay: -3s; }
-.lp-float-hook { right: -.5rem; top: 7.4rem; --rise: -50px; animation-duration: 7.3s; animation-delay: -1.5s; }
-@media (max-width: 520px) {
-  .lp-tilt { transform: perspective(1200px) rotateY(calc(var(--dir) * (-7deg + var(--t) * 3deg))) rotateX(calc(4deg - var(--t) * 4deg)); }
-  .lp-float { max-width: 13.5rem; padding: .6rem .8rem .65rem .65rem; border-radius: 15px; }
-  .lp-float-icon { width: 2.1rem; height: 2.1rem; border-radius: 10px; }
-  .lp-float small { display: none; }
-  .lp-float-hook { display: none; }
+/* ══ A logo, peça do topo ══
+   O 3D é desenhado no <canvas> (logoScene.ts). Atrás dele, três luzes em CSS: o facho que desce de cima, o clarão
+   que acompanha o ponteiro e a poça de luz no chão. `--mx`/`--my` (-1 a 1) vêm do LogoStage. */
+.lp-mark { position: relative; width: min(100%, 36rem); aspect-ratio: 1; margin-inline: auto; --mx: 0; --my: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+.lp-mark[data-hot] { cursor: pointer; }
+.lp-mark > i { position: absolute; display: block; pointer-events: none; }
+.lp-mark-beam { left: 50%; top: -58%; width: 150%; height: 190%; margin-left: -75%;
+  background: conic-gradient(from 180deg at 50% 0%, hsl(150 90% 70% / 0) 160deg, hsl(150 90% 62% / .2) 170deg, hsl(140 60% 92% / .36) 180deg, hsl(150 90% 62% / .2) 190deg, hsl(150 90% 70% / 0) 200deg);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 42%, transparent 82%); mask-image: linear-gradient(180deg, #000 0%, #000 42%, transparent 82%);
+  transform-origin: 50% 0; transform: rotate(calc(var(--mx) * -3deg)); transition: transform .9s cubic-bezier(.2, .7, .2, 1); }
+.lp-mark-glow { inset: -6%; border-radius: 50%; background: radial-gradient(closest-side, hsl(152 96% 46% / .42), hsl(152 96% 40% / .14) 55%, hsl(152 96% 40% / 0));
+  transform: translate3d(calc(var(--mx) * -22px), calc(var(--my) * -16px), 0); transition: transform .9s cubic-bezier(.2, .7, .2, 1); }
+.lp-mark-pool { left: 8%; right: 8%; bottom: 1%; height: 20%; border-radius: 50%; background: radial-gradient(closest-side, hsl(150 90% 62% / .3), hsl(150 90% 62% / 0)); }
+.lp-mark canvas { position: absolute; inset: -11%; width: 122%; height: 122%; display: block; opacity: 0; transition: opacity .7s ease; }
+.lp-mark[data-live] canvas { opacity: 1; }
+/* Reserva sem WebGL (e enquanto o 3D chega): o símbolo desenhado, virando com o ponteiro. */
+.lp-mark-flat { position: absolute; left: 27%; top: 27%; width: 46%; height: 46%; filter: drop-shadow(0 34px 38px hsl(165 100% 2% / .6));
+  transform: perspective(900px) rotateY(calc(var(--mx) * 22deg)) rotateX(calc(var(--my) * -16deg)); transition: transform .5s cubic-bezier(.2, .7, .2, 1), opacity .5s ease; }
+.lp-mark[data-live] .lp-mark-flat { opacity: 0; }
+@media (max-width: 1023px) {
+  .lp-hero-grid > .lp-mark { order: -1; width: min(78%, 21rem); margin-bottom: -1.25rem; }
 }
-
-/* O registro da venda (folha branca) */
-.lp-record { background: #fff; color: hsl(var(--foreground)); border-radius: 24px; overflow: hidden; }
-.lp-record-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.4rem; border-bottom: 1px solid hsl(var(--lp-ink) / .07); }
-.lp-record-state { display: inline-flex; align-items: center; gap: .55rem; font-size: .88rem; font-weight: 700; color: hsl(var(--accent-foreground)); }
-.lp-record-state i { width: .55rem; height: .55rem; border-radius: 50%; background: hsl(var(--primary)); box-shadow: 0 0 0 4px hsl(var(--primary) / .18) !important; }
-.lp-record-head { padding: 1.15rem 1.4rem .2rem; }
-.lp-record-head p:first-child { font-size: 1.16rem; font-weight: 700; letter-spacing: -.02em; color: hsl(var(--foreground)); }
-.lp-record-head p + p { margin-top: .15rem; font-size: .88rem; color: hsl(var(--muted-foreground)); }
-.lp-money { padding: .75rem 1.4rem 0; }
-.lp-money > div { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .62rem 0; border-top: 1px solid hsl(var(--lp-ink) / .07); }
-.lp-money > div:first-child { border-top: 0; }
-.lp-money dt { font-size: .92rem; color: hsl(var(--muted-foreground)); }
-.lp-money dd { font-size: .98rem; font-weight: 600; color: hsl(var(--foreground)); white-space: nowrap; }
-.lp-money .lp-money-total { align-items: center; margin: .35rem -1.4rem 0; padding: 1.05rem 1.4rem; border-top: 0; background: linear-gradient(100deg, hsl(156 100% 31%), hsl(158 100% 22%)); }
-.lp-money .lp-money-total dt { font-size: .95rem; font-weight: 700; color: hsl(0 0% 100% / .9); }
-.lp-money .lp-money-total dd { font-size: 1.95rem; font-weight: 700; letter-spacing: -.035em; line-height: 1; color: #fff; }
-.lp-record-sub { padding: 1.1rem 1.4rem .35rem; font-size: .82rem; font-weight: 600; color: hsl(var(--muted-foreground)); }
-.lp-after { padding: 0 1.4rem 1.15rem; }
-.lp-after li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .7rem; align-items: center; padding: .55rem 0; border-top: 1px solid hsl(var(--lp-ink) / .07); }
-.lp-after li:first-child { border-top: 0; }
-.lp-after b { font-size: .92rem; font-weight: 600; color: hsl(var(--foreground)); overflow-wrap: anywhere; }
-.lp-after li > span:last-child { grid-column: 2; font-size: .84rem; color: hsl(var(--muted-foreground)); }
-@media (min-width: 480px) {
-  .lp-after li { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .lp-after li > span:last-child { grid-column: auto; text-align: right; }
-}
-.lp-ok { display: inline-grid; place-items: center; flex: none; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
-.lp-ok svg { width: .8rem !important; height: .8rem !important; stroke-width: 3; }
-/* As linhas do registro entram uma vez, na ordem, quando a página abre. */
-@keyframes lp-row { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@keyframes lp-rise { from { opacity: 0; scale: .94; } to { opacity: 1; scale: 1; } }
+@media (prefers-reduced-motion: reduce) { .lp-mark-beam, .lp-mark-glow, .lp-mark-flat { transition: none; transform: none; } }
 
 /* Condições da conta */
 .lp-facts { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 2.5rem; border-top: 1px solid hsl(0 0% 100% / .16); }
@@ -329,8 +308,6 @@ html.vx-scroll.lp-menu-open, html.vx-scroll.lp-menu-open body { overflow: hidden
 
 /* Movimento: só para quem não pediu para reduzir. */
 @media (prefers-reduced-motion: no-preference) {
-  .lp-money > div, .lp-after li { animation: lp-row .5s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--i, 0) * 85ms + 450ms); }
-  .lp-scene .lp-tilt { animation: lp-rise .9s cubic-bezier(.2, .7, .2, 1) both; }
 }
 @media (prefers-reduced-motion: reduce) {
   .lp-sky i, .lp-float { animation: none !important; }

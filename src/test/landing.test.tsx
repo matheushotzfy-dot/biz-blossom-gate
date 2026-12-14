@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
-import { AFTER_SALE } from "@/components/landing-vp/HeroSection";
 import { ACCOUNT_STEPS, AWARD_MARKS, CHAPTERS, FAQ, HERO_FACTS, NAV_LINKS, PROOFS, SALE, SECURITY_POINTS, hasCompany } from "@/components/landing-vp/landingData";
 import { LANDING_VERIFY } from "@/components/landing-vp/CodePanel";
 import { VERIFY_SNIPPET } from "@/components/integrations/SignatureGuide";
@@ -19,7 +18,7 @@ describe("dados da landing", () => {
       expect(f.q.trim().endsWith("?")).toBe(true);
       expect(f.a.trim().length).toBeGreaterThan(30);
     }
-    const all = JSON.stringify([FAQ, CHAPTERS, SECURITY_POINTS, ACCOUNT_STEPS, PROOFS, HERO_FACTS, AFTER_SALE]);
+    const all = JSON.stringify([FAQ, CHAPTERS, SECURITY_POINTS, ACCOUNT_STEPS, PROOFS, HERO_FACTS]);
     for (const banned of ["75%", "24/7", "24h", "instantâneo", "exclusiv", "antifraude", "na hora em que paga", "imediat"]) {
       expect(all.toLowerCase()).not.toContain(banned.toLowerCase());
     }
@@ -140,16 +139,17 @@ describe("menu no celular", () => {
 });
 
 describe("topo", () => {
-  it("não usa imagem: mostra o registro de uma venda, com a conta fechada, e avisa que é exemplo", () => {
+  it("a peça do topo é a logo: sem imagem para baixar, sem número e sem promessa de prazo", () => {
     const { container } = renderPage();
     const hero = container.querySelector(".lp-hero")!;
     expect(hero.querySelectorAll("img")).toHaveLength(0);
-    const record = screen.getByRole("figure", { name: /registro de uma venda aprovada/i });
-    expect(record.textContent).toContain("Exemplo");
-    for (const v of [SALE.price, SALE.fee, SALE.partner, SALE.seller]) expect(record.textContent).toContain(`R$ ${brl(v)}`);
-    expect(within(record).getAllByRole("listitem").map((li) => li.querySelector("b")?.textContent)).toEqual(AFTER_SALE.map((a) => a.what));
-    // Nenhuma promessa de prazo no topo.
-    expect(hero.textContent).not.toMatch(/segundo|minuto|na hora|instant/i);
+    const mark = screen.getByRole("img", { name: "Símbolo da Vemprapay" });
+    expect(hero.contains(mark)).toBe(true);
+    // Sem WebGL (é o caso do teste) fica o símbolo desenhado, e o 3D nem é baixado.
+    expect(mark.querySelector("svg.lp-mark-flat")).not.toBeNull();
+    expect(mark.hasAttribute("data-live")).toBe(false);
+    expect(mark.textContent).toBe("");
+    expect(hero.textContent).not.toMatch(/R\$|segundo|minuto|na hora|instant/i);
   });
 
   it("as condições ficam numa faixa só", () => {

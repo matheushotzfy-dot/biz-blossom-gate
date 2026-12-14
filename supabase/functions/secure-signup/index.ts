@@ -79,7 +79,9 @@ Deno.serve(async (req) => {
     const password = typeof body?.password === "string" ? body.password : "";
     const metadata = sanitizeMetadata(body?.metadata);
     const documentNumber = metadata?.document_number?.replace(/\D/g, "") ?? "";
-    const phone = metadata?.phone?.replace(/\D/g, "") ?? "";
+    // Só dígitos e sem o 55 do país, igual ao banco (app_private.normalize_phone): o celular é único por conta.
+    const phoneDigits = metadata?.phone?.replace(/\D/g, "") ?? "";
+    const phone = [12, 13].includes(phoneDigits.length) && phoneDigits.startsWith("55") ? phoneDigits.slice(2) : phoneDigits;
     const fullName = metadata?.full_name ?? "";
 
     if (!EMAIL_PATTERN.test(email) || email.length > 254 || !metadata
