@@ -41,9 +41,12 @@ const WithdrawalSchema = z.object({
     withdrawal_type: z.enum(["pix", "pix_copy_paste", "crypto"]),
     pix_key_id: z.string().uuid().nullable().optional(),
     pix_copy_paste_code: z.string().trim().min(20).max(1024).nullable().optional(),
-    crypto_currency: z.enum(["BTC", "USDT", "XMR"]).nullable().optional(),
-    crypto_network: z.string().trim().min(2).max(40).nullable().optional(),
-    crypto_address: z.string().trim().min(12).max(255).nullable().optional(),
+    // Cripto é só USDT na rede TRON, com a cotação criada por `crypto-quote`. O banco confere tudo de novo
+    // (conta liberada, endereço, cotação da própria conta, dentro da validade e de uso único).
+    crypto_currency: z.literal("USDT").nullable().optional(),
+    crypto_network: z.literal("TRC20").nullable().optional(),
+    crypto_address: z.string().trim().regex(/^T[1-9A-HJ-NP-Za-km-z]{33}$/).nullable().optional(),
+    crypto_quote_id: z.string().uuid().nullable().optional(),
   }).strict(),
 }).strict().superRefine(({ payload }, ctx) => {
   if (payload.withdrawal_type === "pix" && !payload.pix_key_id) {
@@ -52,7 +55,7 @@ const WithdrawalSchema = z.object({
   if (payload.withdrawal_type === "pix_copy_paste" && !payload.pix_copy_paste_code) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["payload", "pix_copy_paste_code"], message: "Código PIX obrigatório" });
   }
-  if (payload.withdrawal_type === "crypto" && (!payload.crypto_currency || !payload.crypto_network || !payload.crypto_address)) {
+  if (payload.withdrawal_type === "crypto" && (!payload.crypto_currency || !payload.crypto_network || !payload.crypto_address || !payload.crypto_quote_id)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["payload"], message: "Dados crypto incompletos" });
   }
 });
@@ -176,6 +179,7 @@ Deno.serve(async (req) => {
         crypto_currency: payload.crypto_currency ?? null,
         crypto_network: payload.crypto_network ?? null,
         crypto_address: payload.crypto_address ?? null,
+        crypto_quote_id: payload.withdrawal_type === "crypto" ? payload.crypto_quote_id ?? null : null,
       });
       operationError = result.error;
     } else {
@@ -201,7 +205,7 @@ Deno.serve(async (req) => {
 
     if (operationError) {
       safeError("sensitive-financial-action", operationError);
-      const knownMessage = /Saldo insuficiente|saques.*pausad|Máximo de 3|congelado|bloquead|não foi aprovado|Primeiro saque crypto|Limite diário/i.test(operationError.message)
+      const knownMessage = /Saldo insuficiente|saques.*pausad|Máximo de 3|congelado|bloquead|não foi aprovado|Primeiro saque crypto|Limite diário|cotação|não está liberado|Endereço TRON|contrato do USDT|só em USDT|Valor baixo demais|condições mudaram|Valor mínimo de saque/i.test(operationError.message)
         ? operationError.message
         : "Não foi possível concluir a operação.";
       return json(req, { success: false, error: knownMessage }, 400);
