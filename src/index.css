@@ -5874,3 +5874,75 @@ html.vp-seller button.co-quick:focus-visible { outline: 2px solid hsl(var(--ring
   .adm-frame .ax-metric-value { font-size: 21px; letter-spacing: -.035em; }
   .adm-frame .ax-metric-sub { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
 }
+
+/* ───────── Celular em estilo de aplicativo (2026-12-14) ─────────
+   1) Popups do kit (`dialogShell` leva a classe `vp-dlg`) viram folha de baixo abaixo de 640px:
+      encostam no rodapé, largura toda, canto arredondado só em cima, puxador e respeito à barra do iPhone.
+      Sobem em 240ms e descem em 170ms; com movimento reduzido só aparecem. No computador nada muda. */
+@keyframes vp-sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes vp-sheet-down { from { transform: translateY(0); } to { transform: translateY(100%); } }
+@media (max-width: 639px) {
+  html [role="dialog"].vp-dlg,
+  html [role="alertdialog"].vp-dlg {
+    top: auto !important; bottom: 0 !important; left: 0 !important; right: 0 !important;
+    width: 100% !important; max-width: none !important;
+    max-height: min(92dvh, calc(100dvh - 24px)) !important;
+    transform: none;
+    border-radius: 26px 26px 0 0 !important;
+    border-width: 1px 0 0 !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+    overscroll-behavior: contain;
+  }
+  html [role="dialog"].vp-dlg[data-state="open"],
+  html [role="alertdialog"].vp-dlg[data-state="open"] { animation: vp-sheet-up 240ms cubic-bezier(.2, .8, .2, 1) !important; }
+  html [role="dialog"].vp-dlg[data-state="closed"],
+  html [role="alertdialog"].vp-dlg[data-state="closed"] { animation: vp-sheet-down 170ms ease-in !important; }
+  html [role="dialog"].vp-dlg::before,
+  html [role="alertdialog"].vp-dlg::before {
+    content: ""; position: absolute; top: 7px; left: 50%; z-index: 2; width: 38px; height: 4px; margin-left: -19px;
+    border-radius: 999px; background: hsl(var(--foreground) / .16); pointer-events: none;
+  }
+}
+@media (max-width: 639px) and (prefers-reduced-motion: reduce) {
+  html [role="dialog"].vp-dlg[data-state], html [role="alertdialog"].vp-dlg[data-state] { animation: none !important; }
+}
+
+/* 2) Toque: sem o clarão cinza do navegador, sem atraso de toque duplo e com resposta ao apertar.
+      Só em tela de toque, para o mouse do computador continuar igual. */
+@media (hover: none) and (pointer: coarse) {
+  html.vp-seller, html.vp-admin { -webkit-tap-highlight-color: transparent; }
+  html.vp-seller :is(a, button, [role="button"], [role="tab"], [role="menuitem"], summary, label),
+  html.vp-admin :is(a, button, [role="button"], [role="tab"], [role="menuitem"], summary, label) { touch-action: manipulation; }
+  html.vp-seller :is(.vp-cta, .vp-ghost, .vp-pill, .vp-orb, .vp-chip):active,
+  html.vp-admin :is(.vp-cta, .vp-ghost, .vp-pill, .vp-orb):active { transform: scale(.97); transition: transform 80ms ease-out; }
+  html.vp-seller .vp-sheet :is(a, button):not(.vp-cta):not(.vp-ghost):not(.vp-pill):not(.vp-orb):active { background-color: hsl(var(--foreground) / .05); }
+}
+@media (hover: none) and (pointer: coarse) and (prefers-reduced-motion: reduce) {
+  html.vp-seller :is(.vp-cta, .vp-ghost, .vp-pill, .vp-orb, .vp-chip):active, html.vp-admin :is(.vp-cta, .vp-ghost, .vp-pill, .vp-orb):active { transform: none; }
+}
+
+/* 3) Admin no celular: barra de baixo com as telas do dia a dia (Início, Saques, Sellers, Transações) e o Menu,
+      no mesmo desenho da barra do seller. Fica no fim da coluna (não é `fixed`), então o conteúdo não passa por baixo. */
+.adm-tabbar { flex: none; display: flex; align-items: stretch; justify-content: space-around; gap: 2px; padding: 8px 6px max(env(safe-area-inset-bottom, 0px), 8px); background: hsl(var(--card)); border-top: 1px solid hsl(var(--border)); }
+.adm-tabbar .adm-tabbar-item { position: relative; display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; gap: 4px; padding: 2px; border: 0 !important; border-radius: 14px !important; background: none !important; color: hsl(var(--muted-foreground)); transition: transform 120ms ease-out; }
+.adm-tabbar .adm-tabbar-item:active { transform: scale(.94); }
+.adm-tabbar .adm-tabbar-icon { position: relative; display: grid; place-items: center; width: 100%; max-width: 56px; height: 36px; border-radius: 13px; transition: background-color 160ms; }
+.adm-tabbar .adm-tabbar-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; line-height: 1; font-weight: 500; letter-spacing: -.01em; }
+.adm-tabbar .adm-tabbar-item[data-active="true"] { color: hsl(var(--primary)); }
+.adm-tabbar .adm-tabbar-item[data-active="true"] .adm-tabbar-icon { background: hsl(var(--primary) / .12); }
+.adm-tabbar .adm-tabbar-item[data-active="true"] .adm-tabbar-label { font-weight: 700; }
+.adm-tabbar .adm-tabbar-count { position: absolute; top: -3px; left: calc(50% + 6px); display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px hsl(var(--card)); }
+@media (prefers-reduced-motion: reduce) { .adm-tabbar .adm-tabbar-item:active { transform: none; } }
+
+/* 4) Lista de sellers do admin no celular: a tabela de dez colunas rolava de lado (1019px numa tela de 390).
+      Abaixo de 768px cada linha vira uma ficha com o seller, o resumo de vendas e a situação; o resto está na ficha do seller. */
+@media (max-width: 767px) {
+  .admin-shell table.sd-list { display: block; width: 100% !important; min-width: 0 !important; }
+  .admin-shell table.sd-list thead { display: none; }
+  .admin-shell table.sd-list tbody { display: block; }
+  .admin-shell table.sd-list tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; min-height: 68px; padding: 12px 16px; }
+  .admin-shell table.sd-list td { display: block; min-width: 0; padding: 0 !important; border: 0 !important; }
+  .admin-shell table.sd-list td:nth-child(n+3) { display: none; }
+  .admin-shell table.sd-list td[colspan] { display: block; grid-column: 1 / -1; padding: 28px 0 !important; }
+  .admin-shell table.sd-list td:first-child > div > div { min-width: 0 !important; }
+}

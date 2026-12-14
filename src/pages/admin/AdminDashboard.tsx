@@ -11,7 +11,7 @@ import { useIdleLogout } from "@/hooks/useIdleLogout";
 import { useMinWidth } from "@/hooks/useMinWidth";
 import {
   Shield, LogOut, Bell, RefreshCw, PanelLeft, Search, ChevronDown, Sun, Moon, Clock, SearchX, X, AlertTriangle,
-  LayoutDashboard, Wallet, UserCog, ShieldCheck, Package, Settings, type LucideIcon,
+  LayoutDashboard, Wallet, UserCog, ShieldCheck, Package, Settings, ArrowDownToLine, Users, CreditCard, type LucideIcon,
 } from "lucide-react";
 
 /** Ícone de cada seção no menu lateral. */
@@ -25,6 +25,14 @@ import { startOfDay, endOfDay } from "date-fns";
 import { todayInSaoPaulo } from "@/components/period/periodMeta";
 import type { AdminFinancialOverview } from "./tabs/AdminOverviewTab";
 import AdminDateBar from "./AdminDateBar";
+/** Atalhos da barra de baixo do celular (só administrador). O resto das telas abre pelo "Menu". */
+const ADMIN_TABBAR = [
+  { id: "god-mode", label: "Início", icon: LayoutDashboard },
+  { id: "withdrawals", label: "Saques", icon: ArrowDownToLine },
+  { id: "sellers", label: "Sellers", icon: Users },
+  { id: "transactions", label: "Transações", icon: CreditCard },
+] as const;
+
 import { canOpenTab, compactBRL, resolveActiveTab, searchSections, sectionsFor, NAV_SECTIONS, PERIOD_TABS } from "./adminNav";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 
@@ -602,9 +610,12 @@ export default function AdminDashboard() {
       <div className="flex-1 flex flex-col min-w-0">
         {/* Barra do topo, no mesmo desenho do painel do seller: busca, período e botões redondos. */}
         <header className="vp-seller-shell adm-top">
-          <button ref={openMenuRef} onClick={() => setMobileMenuOpen(true)} aria-label="Abrir menu" aria-expanded={mobileMenuOpen} className="vp-orb !h-[42px] !w-[42px] xl:!hidden">
-            <PanelLeft className="h-[18px] w-[18px]" />
-          </button>
+          {/* Com a barra de baixo (administrador), o menu abre por lá; o botão do topo fica só para quem não tem a barra. */}
+          {!isAdmin && (
+            <button ref={openMenuRef} onClick={() => setMobileMenuOpen(true)} aria-label="Abrir menu" aria-expanded={mobileMenuOpen} className="vp-orb !h-[42px] !w-[42px] xl:!hidden">
+              <PanelLeft className="h-[18px] w-[18px]" />
+            </button>
+          )}
           <h2 className="adm-top-title xl:hidden">{activeTabLabel}</h2>
 
           <div className="adm-search hidden xl:block">
@@ -800,6 +811,29 @@ export default function AdminDashboard() {
             </div>
           </div>
         </main>
+
+        {/* Barra de baixo no celular e no tablet (abaixo de 1280px), como no painel do seller: as quatro telas do dia a dia e o menu com o resto. */}
+        {isAdmin && (
+          <nav aria-label="Atalhos do painel" className="adm-tabbar xl:hidden">
+            {ADMIN_TABBAR.map((item) => {
+              const active = activeTab === item.id;
+              const badge = item.id === "withdrawals" && pendingWdCount > 0;
+              return (
+                <button key={item.id} type="button" onClick={() => handleTabChange(item.id as TabId)} aria-current={active ? "page" : undefined} data-active={active ? "true" : undefined} className="adm-tabbar-item">
+                  <span className="adm-tabbar-icon">
+                    <item.icon className="h-[19px] w-[19px]" strokeWidth={active ? 2.5 : 2} />
+                    {badge && <span className="adm-tabbar-count" aria-label={pendingWdCount === 1 ? "1 saque pendente" : `${pendingWdCount} saques pendentes`}>{pendingWdCount > 99 ? "99+" : pendingWdCount}</span>}
+                  </span>
+                  <span className="adm-tabbar-label">{item.label}</span>
+                </button>
+              );
+            })}
+            <button ref={openMenuRef} type="button" onClick={() => setMobileMenuOpen(true)} aria-label="Abrir o menu com todas as telas" aria-expanded={mobileMenuOpen} data-active={!ADMIN_TABBAR.some((i) => i.id === activeTab) ? "true" : undefined} className="adm-tabbar-item">
+              <span className="adm-tabbar-icon"><PanelLeft className="h-[19px] w-[19px]" /></span>
+              <span className="adm-tabbar-label">Menu</span>
+            </button>
+          </nav>
+        )}
       </div>
       {reasonDialog}
     </div>

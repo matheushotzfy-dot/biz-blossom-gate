@@ -11,8 +11,8 @@ export function Money({ value, hidden, className, centsClassName, signed }: Mone
   const sign = safe < 0 ? "− " : signed && safe > 0 ? "+ " : "";
   return (
     <span className={cn("vp-num whitespace-nowrap", className)}>
-      {sign}<span className="mr-[0.15em] text-[0.62em] font-semibold opacity-80">R$</span>{int}
-      <span className={cn("text-[0.6em] font-semibold opacity-80", centsClassName)}>,{cents}</span>
+      {sign}<span className="mr-[0.15em] text-[max(0.62em,11px)] font-semibold opacity-80">R$</span>{int}
+      <span className={cn("text-[max(0.6em,11px)] font-semibold opacity-80", centsClassName)}>,{cents}</span>
     </span>
   );
 }

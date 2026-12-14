@@ -5,7 +5,7 @@ import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 /** Classe do conteúdo de diálogos do seller: cantos grandes, sem padding (o conteúdo cuida). */
-export const dialogShell = "gap-0 overflow-hidden rounded-[28px] border-border bg-card p-0";
+export const dialogShell = "vp-dlg gap-0 overflow-hidden rounded-[28px] border-border bg-card p-0";
 
 const DIALOG_WIDTH = { sm: "max-w-[440px]", md: "max-w-[520px]", lg: "max-w-[600px]", xl: "max-w-[720px]", wide: "max-w-[900px]" } as const;
 
