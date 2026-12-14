@@ -29,7 +29,7 @@ describe("StaffManagementTab", () => {
   it("lista as contas e dá nome aos botões de ação", async () => {
     render(<StaffManagementTab profiles={[profile]} onReload={() => {}} role="employee" />);
     expect(await screen.findAllByText("Ana Staff")).not.toHaveLength(0);
-    expect(screen.getAllByRole("button", { name: "Resetar senha" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Trocar senha" }).length).toBeGreaterThan(0);
   });
 
   it("falha ao consultar a equipe não vira 'nenhuma conta': mostra erro e tenta de novo", async () => {
@@ -47,7 +47,7 @@ describe("StaffManagementTab", () => {
     results.staff_audit_log = { data: null, error: { message: "boom" } };
     render(<StaffManagementTab profiles={[profile]} onReload={() => {}} role="employee" />);
     await screen.findAllByText("Ana Staff");
-    fireEvent.click(screen.getAllByRole("button", { name: "Auditoria" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Histórico" })[0]);
     expect(await screen.findByText(/Não foi possível carregar a auditoria/)).toBeInTheDocument();
     expect(screen.queryByText("Nenhuma ação registrada")).toBeNull();
   });

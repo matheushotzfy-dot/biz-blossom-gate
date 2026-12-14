@@ -137,7 +137,9 @@ export default function AdminStaffCommissionsTab({ profiles }: Props) {
         ledger_count: s.count,
       };
     });
-    setRows(list);
+    // Só gerente ganha comissão (`resolve_commission_staff`). Funcionário entra na lista apenas se tiver
+    // movimentação antiga para acertar; sem isso a tela dava a entender que ele também tem comissão.
+    setRows(list.filter((r) => r.role === "manager" || r.ledger_count > 0));
     setLoading(false);
   };
 
@@ -180,7 +182,7 @@ export default function AdminStaffCommissionsTab({ profiles }: Props) {
     const out = [
       ["Nome", "E-mail", "Função", "% padrão", "Gerado", "Estornos", "Pago", "Saldo a pagar", "Último pagamento"],
       ...filtered.map(r => [
-        r.full_name, r.email, r.role === "manager" ? "Gerente" : "Staff",
+        r.full_name, r.email, r.role === "manager" ? "Gerente" : "Funcionário",
         r.base_pct.toFixed(2), r.accrued.toFixed(2), r.clawbacks.toFixed(2),
         r.paid.toFixed(2), r.balance.toFixed(2),
         r.last_payout_at ? new Date(r.last_payout_at).toLocaleString("pt-BR") : "",
@@ -190,7 +192,7 @@ export default function AdminStaffCommissionsTab({ profiles }: Props) {
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a"); a.href = url;
-    a.download = `staff-commissions-${Date.now()}.csv`; a.click();
+    a.download = `comissoes-gerentes-${Date.now()}.csv`; a.click();
     URL.revokeObjectURL(url);
   };
 
@@ -204,14 +206,14 @@ export default function AdminStaffCommissionsTab({ profiles }: Props) {
 
   const roleBadge = (role: "manager" | "employee") => role === "manager"
     ? <span className="ax-tag" data-tone="success">Gerente</span>
-    : <span className="ax-tag" data-tone="info">Staff</span>;
+    : <span className="ax-tag" data-tone="info">Funcionário</span>;
 
   return (
     <div className="space-y-6 animate-fade-in">
       <AdminPageHeader
         eyebrow="Operações · Comissões"
-        title="Comissões Staff & Gerentes"
-        subtitle="Comissão calculada sobre o valor líquido da venda. Reembolsos e MEDs descontam automaticamente do saldo."
+        title="Comissões dos gerentes"
+        subtitle="Só gerente ganha comissão: uma porcentagem do valor líquido das vendas dos sellers da carteira dele. Reembolsos e MEDs descontam automaticamente do saldo. Funcionário não tem comissão."
         status={{ tone: "neutral", label: `${rows.length} ${rows.length === 1 ? "conta" : "contas"}`, pulse: false }}
         actions={
           <button onClick={exportCSV} className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-[11px] font-bold text-foreground transition-all duration-200 hover:border-primary hover:text-primary active:scale-[0.98]">
@@ -221,10 +223,10 @@ export default function AdminStaffCommissionsTab({ profiles }: Props) {
       />
 
       <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={Wallet} label="Saldo a Pagar" value={fmt(totals.balance)} sub={`${rows.filter(r => r.balance > 0).length} contas com saldo`} tone="success" />
-        <PremiumMetric icon={Coins} label="Gerado (total)" value={fmt(totals.accrued)} sub="todas as comissões já geradas" tone="primary" />
+        <PremiumMetric icon={Wallet} label="Saldo a pagar" value={fmt(totals.balance)} sub={`${rows.filter(r => r.balance > 0).length} contas com saldo`} tone="success" />
+        <PremiumMetric icon={Coins} label="Gerado" value={fmt(totals.accrued)} sub="todas as comissões já geradas" tone="primary" />
         <PremiumMetric icon={TrendingDown} label="Estornos" value={fmt(totals.clawbacks)} sub="descontados por reembolso ou MED" tone="destructive" />
-        <PremiumMetric icon={CheckCircle2} label="Pago (total)" value={fmt(totals.paid)} sub={`${totals.managers} ${totals.managers === 1 ? "gerente" : "gerentes"}, ${totals.staff} staff`} tone="info" />
+        <PremiumMetric icon={CheckCircle2} label="Pago" value={fmt(totals.paid)} sub={`${totals.managers} ${totals.managers === 1 ? "gerente" : "gerentes"}${totals.staff > 0 ? `, ${totals.staff} ${totals.staff === 1 ? "funcionário" : "funcionários"} com histórico` : ""}`} tone="info" />
       </PremiumMetricGrid>
 
       {/* Toolbar limpa */}
@@ -235,12 +237,12 @@ export default function AdminStaffCommissionsTab({ profiles }: Props) {
             <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar por nome ou e-mail" aria-label="Buscar conta" style={{ paddingLeft: 40 }}
               className="h-9 w-full rounded-lg border border-border bg-card pl-10 pr-3 text-sm text-foreground placeholder:text-muted-foreground transition-all focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
           </div>
-          <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/30 p-0.5">
-            {(["all", "manager", "employee"] as RoleFilter[]).map(r => (
+          <div className={cn("items-center gap-1 rounded-lg border border-border bg-muted/30 p-0.5", totals.staff > 0 ? "flex" : "hidden")}>
+            {(totals.staff > 0 ? (["all", "manager", "employee"] as RoleFilter[]) : []).map(r => (
               <button key={r} onClick={() => setRoleFilter(r)}
                 className={cn("h-7 rounded-md px-3 text-[11.5px] font-semibold transition-all duration-150",
                   roleFilter === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}>
-                {r === "all" ? "Todos" : r === "manager" ? "Gerentes" : "Staff"}
+                {r === "all" ? "Todos" : r === "manager" ? "Gerentes" : "Funcionários"}
               </button>
             ))}
           </div>
@@ -471,7 +473,7 @@ function StaffCommissionPanel({ selected, onClose, onChanged, profiles, onCopy }
                 <DialogDescription className="sr-only">Comissões, overrides e pagamentos desta conta</DialogDescription>
                 {role === "manager"
                   ? <span className="ax-tag" data-tone="success">Gerente</span>
-                  : <span className="ax-tag" data-tone="info">Staff</span>}
+                  : <span className="ax-tag" data-tone="info">Funcionário</span>}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
                 {selected.email ? (
@@ -591,7 +593,7 @@ function StaffCommissionPanel({ selected, onClose, onChanged, profiles, onCopy }
               </div>
 
               {overrides.length === 0
-                ? <PremiumEmpty icon={Settings2} title="Sem overrides" subtitle="O staff usa a % padrão para todos os sellers" />
+                ? <PremiumEmpty icon={Settings2} title="Sem overrides" subtitle="A conta usa a % padrão para todos os sellers" />
                 : (
                   <div className={premiumTable.wrapper}>
                     <table className="w-full min-w-[560px] text-left text-[13px]">

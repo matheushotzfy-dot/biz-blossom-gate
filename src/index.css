@@ -5865,3 +5865,12 @@ html.vp-seller button.co-quick:focus-visible { outline: 2px solid hsl(var(--ring
 .co-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 20px; border-top: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
 @media (min-width: 640px) { .co-foot { padding: 14px 28px; } }
 @media (max-width: 479px) { .co-foot > div { width: 100%; } .co-foot > div > button { flex: 1 1 0; justify-content: center; } }
+
+/* Faixa de números no celular (admin e painel da equipe): o valor em reais quebrava no meio
+   ("R$ 13.053" numa linha, ",50" na outra) e a legenda era cortada com reticências.
+   Abaixo de 640px o número cabe numa linha e a legenda pode usar duas. */
+@media (max-width: 639px) {
+  .adm-frame .ax-metric { padding: 16px 16px 18px; }
+  .adm-frame .ax-metric-value { font-size: 21px; letter-spacing: -.035em; }
+  .adm-frame .ax-metric-sub { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
+}

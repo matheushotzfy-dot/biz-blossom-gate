@@ -69,7 +69,9 @@ export function SellersSection({ data, loading, fetching, search, page, onSearch
                       <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-muted text-[13px] font-semibold text-foreground">{initials(s.name)}</span>
                       <span className="min-w-0">
                         <span className="block truncate text-[14px] font-semibold text-foreground">{s.name}</span>
-                        <span className="block truncate text-[12.5px] text-muted-foreground">{s.email ?? "Sem e-mail"}{s.since ? (platform ? `, conta criada em ${day(s.since)}` : `, na carteira desde ${day(s.since)}`) : ""}</span>
+                        <span className="block truncate text-[12.5px] text-muted-foreground">{s.email ?? "Sem e-mail"}</span>
+                        {/* A data ia na mesma linha do e-mail e era cortada em qualquer largura. */}
+                        {s.since && <span className="block text-[12px] text-muted-foreground">{platform ? `Conta criada em ${day(s.since)}` : `Na carteira desde ${day(s.since)}`}</span>}
                       </span>
                     </span>
                     <span className="justify-self-end lg:justify-self-start"><ToneTag tone={toneOf(s.status)}>{ACCOUNT_STATUS_LABEL[s.status] ?? s.status}</ToneTag></span>

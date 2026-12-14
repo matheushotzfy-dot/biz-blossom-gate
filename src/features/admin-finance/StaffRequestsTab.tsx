@@ -36,6 +36,12 @@ export default function StaffRequestsTab({ profiles }: { profiles: Tables<"profi
     const p = profiles.find((x) => x.user_id === id);
     return p?.full_name || p?.email || `${id.slice(0, 8)}…`;
   };
+  /* Nome do seller; se o perfil não veio na lista, o e-mail que o gerente digitou vale mais que um pedaço de id. */
+  const sellerLabel = (id: string | null, email?: string | null) => {
+    const p = id ? profiles.find((x) => x.user_id === id) : null;
+    if (p?.full_name) return p.email ? `${p.full_name} (${p.email})` : p.full_name;
+    return p?.email || email || (id ? "Conta sem perfil carregado" : "Não informado");
+  };
 
   const q = useQuery({ queryKey: ["staff-req", status], queryFn: async () => {
     const { data, error } = await supabase.from("staff_action_requests").select("*").eq("status", status).order("created_at", { ascending: false }).limit(100);
@@ -111,7 +117,7 @@ export default function StaffRequestsTab({ profiles }: { profiles: Tables<"profi
                   <span className="text-[12.5px] text-muted-foreground">por {ROLE[r.requested_role] ?? r.requested_role} {name(r.requested_by)}, {when(r.created_at)}</span>
                 </div>
                 <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2 text-[13px] sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-                  {(r.target_seller_id || payloadEmail) && <div><dt className="text-[11.5px] font-medium text-muted-foreground/80">Seller</dt><dd>{r.target_seller_id ? name(r.target_seller_id) : payloadEmail}</dd></div>}
+                  {(r.target_seller_id || payloadEmail) && <div><dt className="text-[11.5px] font-medium text-muted-foreground/80">Seller</dt><dd>{sellerLabel(r.target_seller_id, payloadEmail)}</dd></div>}
                   {r.target_acquirer_id && <div><dt className="text-[11.5px] font-medium text-muted-foreground/80">Adquirente</dt><dd>{acqs.data?.find((a) => a.id === r.target_acquirer_id)?.name ?? `${r.target_acquirer_id.slice(0, 8)}…`}</dd></div>}
                   <div className="sm:col-span-2"><dt className="text-[11.5px] font-medium text-muted-foreground/80">Motivo</dt><dd className="break-words">{r.reason}</dd></div>
                   {r.decision_note && <div className="sm:col-span-2"><dt className="text-[11.5px] font-medium text-muted-foreground/80">Sua decisão</dt><dd className="break-words">{r.decision_note}</dd></div>}

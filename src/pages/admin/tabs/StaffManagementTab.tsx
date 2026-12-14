@@ -166,7 +166,7 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
     if (!Number.isFinite(value) || value < 0 || value > 50) { toast.error("A comissão precisa ficar entre 0% e 50%."); load(); return; }
     const { error } = await supabase.rpc("admin_configure_staff", { _user_id: row.user_id, _permissions: row.permissions.filter(k => STAFF_PERMISSIONS.some(p => p.key === k)), _percentage: row.limits.min_transaction_percentage, _fixed: row.limits.min_transaction_fixed, _withdrawal: row.limits.min_withdrawal_fee, _commission: value });
     if (error) { toast.error(friendlyError(error)); return; }
-    toast.success("% atualizada.");
+    toast.success("Comissão atualizada.");
     await logAdminAction("update_staff_commission_pct", "staff", row.user_id, { pct: value });
     load();
   };
@@ -177,12 +177,58 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
   const totalAssigned = rows.reduce((s, r) => s + r.assignedCount, 0);
 
   const rowActions = (row: StaffRow) => (
-    <div className="flex items-center gap-1 md:justify-end">
-      <ActionBtn icon={Shield} label="Permissões" onClick={() => setShowPerm(row)} hoverTone="primary" />
-      <ActionBtn icon={History} label="Auditoria" onClick={() => openAudit(row)} hoverTone="primary" />
-      <ActionBtn icon={KeyRound} label="Resetar senha" onClick={() => resetPassword(row)} hoverTone="warning" />
-      <ActionBtn icon={row.frozen ? Sun : Snowflake} label={row.frozen ? "Restaurar acesso staff" : "Suspender acesso staff"} onClick={() => toggleFreeze(row)} hoverTone="info" />
+    <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
+      {/* Cada ação com o nome escrito: só ícone obrigava a adivinhar o que o floco de neve e a chave faziam. */}
+      <ActionBtn icon={History} label="Histórico" onClick={() => openAudit(row)} hoverTone="primary" />
+      <ActionBtn icon={KeyRound} label="Trocar senha" onClick={() => resetPassword(row)} hoverTone="warning" />
+      <ActionBtn icon={row.frozen ? Sun : Snowflake} label={row.frozen ? "Descongelar acesso" : "Congelar acesso"} onClick={() => toggleFreeze(row)} hoverTone="info" />
     </div>
+  );
+
+  const nameOf = (row: StaffRow) => row.full_name || row.email || "Conta sem perfil";
+
+  const statusChip = (row: StaffRow) => row.frozen ? (
+    <span className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full bg-info/10 px-2.5 text-[12px] font-semibold text-info">
+      <Snowflake className="h-3.5 w-3.5" /> Congelada
+    </span>
+  ) : (
+    <span className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full bg-success/10 px-2.5 text-[12px] font-semibold text-success">
+      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-success" /> Ativa
+    </span>
+  );
+
+  /* A comissão salva ao sair do campo. O contorno é do próprio campo (o painel já põe um em todo input). */
+  const pctField = (row: StaffRow) => (
+    <span className="inline-flex items-center gap-1.5">
+      <input
+        key={`${row.user_id}:${row.pct}`}
+        type="number" step="0.01" min="0" max="50" inputMode="decimal"
+        aria-label={`Comissão de ${nameOf(row)}, em %`}
+        defaultValue={row.pct}
+        onBlur={(e) => {
+          const v = parseFloat(e.target.value);
+          if (v !== row.pct) setPct(row, v);
+        }}
+        className="h-9 w-[76px] text-right text-[14px] font-semibold tabular-nums text-foreground"
+      />
+      <Percent aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />
+    </span>
+  );
+
+  const permButton = (row: StaffRow) => (
+    <button type="button"
+      onClick={() => setShowPerm(row)}
+      aria-label={`Permissões de ${nameOf(row)}: ${row.permissions.length} de ${STAFF_PERMISSIONS.length} ligadas. Abrir para mudar.`}
+      className={cn(
+        "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[12px] font-semibold transition-colors",
+        row.permissions.length > 0
+          ? "border-border bg-card text-foreground hover:border-primary hover:text-primary"
+          : "border-warning/40 bg-warning/10 text-foreground hover:border-warning"
+      )}
+    >
+      <Shield className="h-3.5 w-3.5" />
+      {row.permissions.length === 0 ? "Nenhuma, ligar" : `${row.permissions.length} de ${STAFF_PERMISSIONS.length}, mudar`}
+    </button>
   );
 
   const SortBtn = ({ k, label }: { k: SortKey; label: string }) => (
@@ -273,7 +319,41 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
             subtitle={rows.length === 0 ? 'Use "Criar conta" para adicionar um novo membro' : "Limpe a busca ou troque o filtro de status"}
           />
         ) : (
-        <div className={premiumTable.wrapper}>
+        <>
+        {/* No celular a tabela rolava de lado e escondia comissão, sellers e permissões: vira uma ficha por conta. */}
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 md:hidden" aria-label={isManager ? "Gerentes" : "Funcionários"}>
+          {filtered.map((row) => (
+            <li key={row.user_id} className="rounded-[16px] p-4" style={{ border: "1px solid hsl(var(--border))" }}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-semibold text-foreground">{nameOf(row)}</p>
+                  <p className="truncate text-[12.5px] text-muted-foreground">{row.full_name ? row.email : "Perfil ainda não carregado"}</p>
+                </div>
+                {statusChip(row)}
+              </div>
+              <dl className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3">
+                {isManager && (
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-[13px] text-muted-foreground">Comissão</dt>
+                    <dd>{pctField(row)}</dd>
+                  </div>
+                )}
+                {isManager && (
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-[13px] text-muted-foreground">Sellers na carteira</dt>
+                    <dd className="text-[14px] font-semibold tabular-nums text-foreground">{row.assignedCount}</dd>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[13px] text-muted-foreground">Permissões</dt>
+                  <dd>{permButton(row)}</dd>
+                </div>
+              </dl>
+              <div className="mt-4 pt-3" style={{ borderTop: "1px solid hsl(var(--border) / .7)" }}>{rowActions(row)}</div>
+            </li>
+          ))}
+        </ul>
+        <div className={cn(premiumTable.wrapper, "hidden md:block")}>
           <table className={premiumTable.table}>
             <thead>
               <tr className={premiumTable.headRow}>
@@ -282,7 +362,7 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
                 {isManager && <th className={cn(premiumTable.th, "text-right")}>Comissão</th>}
                 {isManager && <th className={cn(premiumTable.th, "text-right")}>Sellers</th>}
                 <th className={premiumTable.th}>Permissões</th>
-                <th className={cn(premiumTable.th, "hidden text-right md:table-cell")}>Ações</th>
+                <th className={cn(premiumTable.th, "text-right")}>Ações</th>
               </tr>
             </thead>
             <tbody>
@@ -294,69 +374,34 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
                         {(row.full_name || row.email || "?").slice(0, 2).toUpperCase()}
                       </div>
                       <div className="min-w-0">
-                        <div className="truncate text-xs font-black text-foreground">{row.full_name || row.email || "Conta sem perfil"}</div>
-                        <div className="truncate text-[10px] font-bold text-muted-foreground">{row.full_name ? row.email : row.user_id.slice(0, 8)}</div>
-                        <div className="mt-2 md:hidden">{rowActions(row)}</div>
+                        <div className="truncate text-[14px] font-semibold text-foreground">{nameOf(row)}</div>
+                        <div className="truncate text-[12.5px] text-muted-foreground">{row.full_name ? row.email : "Perfil ainda não carregado"}</div>
                       </div>
                     </div>
                   </td>
                   <td className={premiumTable.td}>
-                    {row.frozen ? (
-                      <span className="inline-flex items-center gap-1 rounded border border-info/40 bg-info/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-info">
-                        <Snowflake className="h-3 w-3" /> Congelada
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded border border-success/40 bg-success/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-success">
-                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success" /> Ativa
-                      </span>
-                    )}
+                    {statusChip(row)}
                   </td>
                   {isManager && <td className={cn(premiumTable.td, "text-right")}>
-                    <div className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 px-1.5 py-0.5 focus-within:border-primary">
-                      <input
-                        key={`${row.user_id}:${row.pct}`}
-                        type="number" step="0.01" min="0" max="50"
-                        aria-label={`Comissão de ${row.full_name || row.email}, em %`}
-                        defaultValue={row.pct}
-                        onBlur={(e) => {
-                          const v = parseFloat(e.target.value);
-                          if (v !== row.pct) setPct(row, v);
-                        }}
-                        className="w-16 bg-transparent text-right font-mono text-xs font-black tabular-nums text-foreground focus:outline-none"
-                      />
-                      <Percent className="h-3 w-3 text-muted-foreground" />
-                    </div>
+                    {pctField(row)}
                   </td>}
                   {isManager && (
                     <td className={cn(premiumTable.td, "text-right")}>
-                      <span className={cn(
-                        "inline-flex min-w-[2rem] items-center justify-center rounded border px-2 py-0.5 text-[10px] font-black tabular-nums",
-                        row.assignedCount > 0 ? "border-primary/40 bg-primary/10 text-primary" : "border-border bg-muted/30 text-muted-foreground"
-                      )}>
+                      <span className={cn("text-[14px] font-semibold tabular-nums", row.assignedCount > 0 ? "text-foreground" : "text-muted-foreground")}>
                         {row.assignedCount}
                       </span>
                     </td>
                   )}
                   <td className={premiumTable.td}>
-                    <button
-                      onClick={() => setShowPerm(row)}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider transition-colors",
-                        row.permissions.length > 0
-                          ? "border-border bg-card text-foreground hover:border-primary hover:text-primary"
-                          : "border-border bg-muted/30 text-muted-foreground hover:border-primary/40 hover:text-foreground"
-                      )}
-                    >
-                      <Shield className="h-3 w-3" />
-                      {row.permissions.length}<span className="text-muted-foreground">/{STAFF_PERMISSIONS.length}</span>
-                    </button>
+                    {permButton(row)}
                   </td>
-                  <td className={cn(premiumTable.td, "hidden text-right md:table-cell")}>{rowActions(row)}</td>
+                  <td className={cn(premiumTable.td, "text-right")}>{rowActions(row)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        </>
         )}
       </PremiumPanel>
 
@@ -397,12 +442,12 @@ function ActionBtn({ icon: Icon, label, onClick, hoverTone }: {
     destructive: "hover:border-destructive hover:text-destructive",
   }[hoverTone];
   return (
-    <button onClick={onClick} title={label} aria-label={label}
+    <button type="button" onClick={onClick}
       className={cn(
-        "flex h-7 w-7 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-all duration-150 active:scale-[0.95]",
+        "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12px] font-semibold text-muted-foreground transition-colors duration-150",
         hoverCls
       )}>
-      <Icon className="h-3.5 w-3.5" />
+      <Icon className="h-3.5 w-3.5" />{label}
     </button>
   );
 }
@@ -608,8 +653,8 @@ function PermissionsDialog({ row, onClose, onSaved, role }: {
         />
         <div className="bg-card p-5">
           <div className="mb-3 flex items-center justify-between">
-            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Permissões</p>
-            <span className="text-[10px] font-black tabular-nums text-foreground">{perms.size}/{STAFF_PERMISSIONS.length} ativas</span>
+            <p className="text-[13px] font-semibold text-foreground">O que esta conta pode fazer</p>
+            <span className="text-[12.5px] tabular-nums text-muted-foreground">{perms.size} de {STAFF_PERMISSIONS.length} ligadas</span>
           </div>
           <div className="max-h-[60vh] overflow-y-auto space-y-4">
             <StaffLimitsFields limits={limits} onChange={setLimits} />
