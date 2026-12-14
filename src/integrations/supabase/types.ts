@@ -5385,8 +5385,12 @@ export type Database = {
           bank_account_id: string | null
           created_at: string
           crypto_address: string | null
+          crypto_amount: number | null
           crypto_currency: string | null
           crypto_network: string | null
+          crypto_quote_id: string | null
+          crypto_rate: number | null
+          crypto_tx_hash: string | null
           failure_code: string | null
           fee_amount: number
           id: string
@@ -5411,8 +5415,12 @@ export type Database = {
           bank_account_id?: string | null
           created_at?: string
           crypto_address?: string | null
+          crypto_amount?: number | null
           crypto_currency?: string | null
           crypto_network?: string | null
+          crypto_quote_id?: string | null
+          crypto_rate?: number | null
+          crypto_tx_hash?: string | null
           failure_code?: string | null
           fee_amount?: number
           id?: string
@@ -5436,8 +5444,12 @@ export type Database = {
           bank_account_id?: string | null
           created_at?: string
           crypto_address?: string | null
+          crypto_amount?: number | null
           crypto_currency?: string | null
           crypto_network?: string | null
+          crypto_quote_id?: string | null
+          crypto_rate?: number | null
+          crypto_tx_hash?: string | null
           failure_code?: string | null
           fee_amount?: number
           id?: string

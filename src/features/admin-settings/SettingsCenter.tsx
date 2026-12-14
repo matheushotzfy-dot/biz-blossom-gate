@@ -12,6 +12,7 @@ import { ReleasePanel } from "./ReleasePanel";
 import { SignupPanel } from "./SignupPanel";
 import { TicketPanel } from "./TicketPanel";
 import { ReservePanel } from "@/features/admin-reserve/ReservePanel";
+import { CryptoTermsPanel } from "@/features/admin-crypto/CryptoTermsPanel";
 import { RefundFeePanel } from "./RefundFeePanel";
 import { SETTINGS_KEY, callRpc } from "./settingsApi";
 import { parseSettings } from "./settingsModel";
@@ -74,6 +75,7 @@ function Center({ onNavigate }: { onNavigate?: (tab: string) => void }) {
             </div>
           </div>
           <ReservePanel />
+          <CryptoTermsPanel />
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[repeat(2,minmax(0,1fr))]">
             <HistoryPanel items={d.history} />
             <PremiumPanel title="Onde ficou o resto" icon={Compass}>

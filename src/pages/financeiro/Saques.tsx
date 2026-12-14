@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -59,7 +59,8 @@ function StepLabel({ id, n, title }: { id: string; n: number; title: string }) {
   );
 }
 
-export default function Saques() {
+/** `tabs`: a troca entre Pix e cripto, que o `SaquesHub` só entrega para conta com saque em cripto liberado. */
+export default function Saques({ tabs }: { tabs?: ReactNode } = {}) {
   const { user } = useAuth();
   const { profile, loading: profileLoading } = useProfile();
   const { hidden, toggle: togglePrivacy } = usePrivacyMode();
@@ -290,6 +291,7 @@ export default function Saques() {
       />
       <SectionTabs section="money" />
       <PageHead title="Saldo e saques" subtitle="Veja quanto já é seu, quanto está a caminho e peça o saque por Pix." />
+      {tabs}
       {pauses.withdrawals && (
         <Notice tone="warn" icon={<PauseCircle className="h-5 w-5" aria-hidden />} title="Os saques estão pausados no momento">
           Não dá para pedir novos saques agora. Seu saldo continua seguro e os pedidos que já estão na fila seguem o fluxo normal. Assim que a equipe liberar, o botão volta a funcionar.

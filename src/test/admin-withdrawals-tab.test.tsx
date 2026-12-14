@@ -107,8 +107,22 @@ describe("fila de saques", () => {
 
   it("avisa que aprovar está desligado e não oferece botão de aprovar", () => {
     renderTab();
-    expect(screen.getByRole("note")).toHaveTextContent("Aprovar saque está desligado");
+    expect(screen.getByRole("note")).toHaveTextContent("Aprovar saque por Pix está desligado");
     expect(screen.queryByRole("button", { name: /aprovar/i })).toBeNull();
+  });
+
+  it("saque em cripto pendente mostra o USDT travado e o botão de informar o envio; o de Pix não", async () => {
+    const crypto = wd("w9", "s1", "pending", 1000, 10, { withdrawal_type: "crypto", crypto_currency: "USDT", crypto_network: "TRC20", crypto_address: "TW344ozATzAuPFsjBL31kzummpxpVwvPgY", crypto_amount: 173.35, crypto_rate: 5.48, crypto_tx_hash: null });
+    renderTab([crypto, wd("w8", "s2", "pending", 300, 5)], profiles);
+    expect(screen.getByRole("note")).toHaveTextContent("Saque em cripto é pago por fora");
+    // A fila é desenhada duas vezes (tabela no computador, cartões no celular).
+    const buttons = await screen.findAllByRole("button", { name: /Informar envio/ });
+    expect(buttons).toHaveLength(2);
+    expect(screen.getAllByText(/173,35 USDT/).length).toBeGreaterThan(0);
+    fireEvent.click(buttons[0]);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Saque de Marina Duarte");
+    expect(dialog).toHaveTextContent("TW344ozATzAuPFsjBL31kzummpxpVwvPgY");
   });
 
   it("seller fora da lista carregada: busca o perfil em vez de tratar como desconhecido para sempre", async () => {

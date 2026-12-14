@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { FileText, Paperclip, XCircle } from "lucide-react";
+import { Bitcoin, FileText, Paperclip, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Tables } from "@/integrations/supabase/types";
@@ -23,6 +23,8 @@ export interface RowContext {
   onAuto: (userId: string) => void;
   onProof: (id: string, file: File) => void;
   onViewProof: (path: string) => void;
+  /** Abre o diálogo de informar o hash de um saque em cripto. */
+  onCryptoSend: (w: Withdrawal) => void;
   proofBusy: string | null;
   now: number;
 }
@@ -110,9 +112,17 @@ function ProofControl({ w, ctx }: { w: Withdrawal; ctx: RowContext }) {
 export function ActionsCell({ w, ctx }: { w: Withdrawal; ctx: RowContext }) {
   if (w.status === "pending") {
     return (
-      <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 border-destructive/40 text-[12px] text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => ctx.onReject(w.id)}>
-        <XCircle className="h-3.5 w-3.5" /> Recusar
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Cripto é pago por fora: quem fecha o pedido é o hash do envio. O Pix segue esperando o adquirente. */}
+        {w.withdrawal_type === "crypto" && (
+          <Button type="button" size="sm" className="h-8 gap-1.5 text-[12px]" onClick={() => ctx.onCryptoSend(w)}>
+            <Bitcoin className="h-3.5 w-3.5" /> Informar envio
+          </Button>
+        )}
+        <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 border-destructive/40 text-[12px] text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => ctx.onReject(w.id)}>
+          <XCircle className="h-3.5 w-3.5" /> Recusar
+        </Button>
+      </div>
     );
   }
   if (w.status === "approved") return <ProofControl w={w} ctx={ctx} />;

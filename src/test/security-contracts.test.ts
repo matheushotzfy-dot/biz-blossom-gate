@@ -211,7 +211,10 @@ describe("área de membros sem produto não fica aberta", () => {
 });
 
 describe("dinheiro não aceita escrita direta, nem de admin", () => {
-  const sql = lastMigrationWith(/guard_withdrawal_direct_update/);
+  // A blindagem (políticas e chave Pix) mora numa migration; o guarda do saque foi regravado depois, quando o
+  // saque em cripto ganhou colunas próprias, então cada conferência lê a migration mais recente do seu assunto.
+  const sql = lastMigrationWith(/DROP POLICY IF EXISTS "Admins can insert withdrawals"/);
+  const guardSql = lastMigrationWith(/FUNCTION public\.guard_withdrawal_direct_update/);
 
   it("as políticas de escrita direta em venda, ajuste, comissão, chave e saque foram removidas", () => {
     for (const policy of [
@@ -226,13 +229,14 @@ describe("dinheiro não aceita escrita direta, nem de admin", () => {
   });
 
   it("na escrita direta o saque só pode ser recusado; valor, dono e destino não mudam", () => {
-    expect(sql).toMatch(/current_user NOT IN \('authenticated', 'anon'\)/);
-    expect(sql).toMatch(/NEW\.status <> 'rejected'/);
-    for (const column of ["user_id", "amount", "net_amount", "pix_key_id", "bank_account_id", "crypto_address"]) {
-      expect(sql).toContain(`NEW.${column} IS DISTINCT FROM OLD.${column}`);
+    const start = guardSql.indexOf("FUNCTION public.guard_withdrawal_direct_update");
+    const fn = guardSql.slice(start, guardSql.indexOf("$function$;", start));
+    expect(fn).toMatch(/current_user NOT IN \('authenticated', 'anon'\)/);
+    expect(fn).toMatch(/NEW\.status <> 'rejected'/);
+    for (const column of ["user_id", "amount", "net_amount", "pix_key_id", "bank_account_id", "crypto_address", "crypto_quote_id", "crypto_rate", "crypto_amount", "crypto_tx_hash"]) {
+      expect(fn).toContain(`NEW.${column} IS DISTINCT FROM OLD.${column}`);
     }
     // Precisa ser INVOKER: com SECURITY DEFINER o current_user vira o dono e o guarda nunca dispara.
-    const fn = sql.slice(sql.indexOf("FUNCTION public.guard_withdrawal_direct_update"), sql.indexOf("DROP TRIGGER IF EXISTS trg_01_guard_withdrawal_direct_update"));
     expect(fn).not.toMatch(/SECURITY DEFINER/);
   });
 
@@ -248,5 +252,70 @@ describe("dinheiro não aceita escrita direta, nem de admin", () => {
     expect(sql).toMatch(/trg_a_lock_profile_pix_self BEFORE UPDATE ON public\.profiles/);
     expect(sql).toMatch(/REVOKE ALL ON public\.quiz_questions_safe FROM anon, authenticated/);
     expect(source.filter((f) => /quiz_questions_safe/.test(f.text) && !/integrations\/supabase\/types/.test(f.path)).map((f) => f.path)).toEqual([]);
+  });
+});
+
+
+describe("saque em cripto: só conta liberada, só USDT/TRON, com cotação do servidor", () => {
+  const sql = lastMigrationWith(/crypto_withdrawal_terms_tg/);
+  const fn = (name: string) => { const i = sql.indexOf(`FUNCTION ${name}`); return sql.slice(i, sql.indexOf("$function$;", i)); };
+
+  it("vem desligado e ninguém lê ou escreve as tabelas direto", () => {
+    expect(sql).toMatch(/enabled boolean NOT NULL DEFAULT false/);
+    for (const table of ["crypto_withdraw_settings", "crypto_withdraw_access", "crypto_quotes"]) {
+      expect(sql).toContain(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;`);
+      expect(sql).toContain(`REVOKE ALL ON public.${table} FROM PUBLIC, anon, authenticated;`);
+    }
+    expect(sql).not.toMatch(/CREATE POLICY/);
+  });
+
+  it("o pedido passa pela trava: conta liberada, USDT na TRC20, endereço conferido e cotação própria, válida e de uso único", () => {
+    const gate = fn("app_private.crypto_withdrawal_terms_tg");
+    expect(gate).toMatch(/NOT app_private\.crypto_withdraw_enabled\(NEW\.user_id\)/);
+    expect(gate).toMatch(/crypto_currency IS DISTINCT FROM 'USDT' OR NEW\.crypto_network IS DISTINCT FROM 'TRC20'/);
+    expect(gate).toMatch(/NOT app_private\.tron_address_ok\(NEW\.crypto_address\)/);
+    expect(gate).toMatch(/WHERE id = NEW\.crypto_quote_id AND user_id = NEW\.user_id FOR UPDATE/);
+    expect(gate).toMatch(/q\.used_at IS NOT NULL/);
+    expect(gate).toMatch(/q\.expires_at < clock_timestamp\(\)/);
+    // O USDT sai do líquido e da cotação guardada, cortado na segunda casa; o que o cliente mandar é ignorado.
+    expect(gate).toMatch(/NEW\.crypto_amount := trunc\(NEW\.net_amount \/ q\.rate, 2\)/);
+    expect(gate).toMatch(/NEW\.crypto_tx_hash := NULL/);
+    expect(sql).toMatch(/CREATE TRIGGER trg_20_crypto_withdrawal_terms BEFORE INSERT ON public\.withdrawals/);
+  });
+
+  it("a taxa do cripto é só a porcentagem das condições e a conferência do endereço usa divisão inteira", () => {
+    const fee = fn("public.enforce_withdrawal_fee");
+    expect(fee).toMatch(/ROUND\(NEW\.amount \* t\.fee_pct \/ 100, 2\)/);
+    expect(fee).not.toMatch(/0\.05\) \+ 5/);
+    const addr = fn("app_private.tron_address_ok");
+    expect(addr).toMatch(/div\(n, 256\)/);
+    expect(addr).not.toMatch(/trunc\(n \/ 256\)/);
+  });
+
+  it("só a chave de serviço cria cotação; ligar, mudar condições e fechar com o hash pedem admin e senha recente", () => {
+    expect(sql).toMatch(/REVOKE ALL ON FUNCTION app_private\.create_crypto_quote\(uuid, numeric, text\), public\.create_crypto_quote\(uuid, numeric, text\) FROM PUBLIC, anon, authenticated;/);
+    expect(sql).toMatch(/GRANT EXECUTE ON FUNCTION app_private\.create_crypto_quote\(uuid, numeric, text\), public\.create_crypto_quote\(uuid, numeric, text\) TO service_role;/);
+    for (const name of ["admin_set_crypto_withdraw", "admin_set_crypto_terms", "admin_complete_crypto_withdrawal"]) {
+      expect(fn(`app_private.${name}`)).toMatch(/_admin uuid := app_private\.assert_admin\(\)/);
+      expect(fn(`app_private.${name}`)).toMatch(/app_private\.admin_audit\(/);
+      expect(fn(`public.${name}`)).toMatch(/PERFORM app_private\.assert_recent_auth\(\)/);
+    }
+    const done = fn("app_private.admin_complete_crypto_withdrawal");
+    expect(done).toMatch(/_h !~ '\^\[0-9a-f\]\{64\}\$'/);
+    expect(done).toMatch(/w\.status <> 'pending'/);
+    expect(sql).toMatch(/CREATE UNIQUE INDEX IF NOT EXISTS withdrawals_crypto_tx_hash_key/);
+  });
+
+  it("a função de borda só aceita USDT na TRC20 com o id da cotação, e a de cotação não devolve o preço de mercado", () => {
+    const action = readFileSync(join(ROOT, "supabase", "functions", "sensitive-financial-action", "index.ts"), "utf8");
+    expect(action).toMatch(/crypto_currency: z\.literal\("USDT"\)/);
+    expect(action).toMatch(/crypto_network: z\.literal\("TRC20"\)/);
+    expect(action).toMatch(/!payload\.crypto_quote_id/);
+    expect(action).not.toMatch(/"BTC"|"XMR"/);
+    const quote = readFileSync(join(ROOT, "supabase", "functions", "crypto-quote", "index.ts"), "utf8");
+    expect(quote).toMatch(/admin\.rpc\("create_crypto_quote"/);
+    // O preço de mercado entra só na chamada ao banco; nenhuma resposta ao navegador o leva.
+    expect(quote.match(/json\(req,[^\n]*market/g)).toBeNull();
+    expect(quote).toMatch(/quote: \{ id: quote\.quote_id, rate: Number\(quote\.rate\), fee_pct: Number\(quote\.fee_pct\), expires_at: quote\.expires_at, seconds: quote\.seconds \}/);
   });
 });

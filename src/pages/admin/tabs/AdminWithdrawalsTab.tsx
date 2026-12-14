@@ -17,6 +17,7 @@ import { usePeople } from "@/features/admin-finance/usePeople";
 import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel, PremiumSegmented } from "./AdminPremium";
 import { AdjustmentDialog } from "@/features/admin-withdrawals/AdjustmentDialog";
 import { AutoApprovalDialog, type AutoConfig } from "@/features/admin-withdrawals/AutoApprovalDialog";
+import { CryptoSendDialog } from "@/features/admin-crypto/CryptoSendDialog";
 import { AdjustmentList, StatementList } from "@/features/admin-withdrawals/LedgerLists";
 import { QueueCards, QueueTable, type RowContext } from "@/features/admin-withdrawals/WithdrawalRows";
 import {
@@ -61,6 +62,7 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
   const [stmtPage, setStmtPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [rejecting, setRejecting] = useState(false);
+  const [cryptoSend, setCryptoSend] = useState<Tables<"withdrawals"> | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [autoSeller, setAutoSeller] = useState<string | null>(null);
@@ -204,7 +206,7 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
 
   const ctx: RowContext = {
     nameOf: (id) => nameOf(id), emailOf, createdAtOf, autoOf, adminNameOf: nameOf, selected, onToggle: toggle,
-    onReject: (id) => void rejectMany([id]), onAuto: setAutoSeller, onProof: (id, f) => void uploadProof(id, f), onViewProof: (p) => void viewProof(p), proofBusy, now,
+    onReject: (id) => void rejectMany([id]), onAuto: setAutoSeller, onProof: (id, f) => void uploadProof(id, f), onViewProof: (p) => void viewProof(p), onCryptoSend: setCryptoSend, proofBusy, now,
   };
 
   /* ── Ajustes e extrato ── */
@@ -245,7 +247,7 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
       {!PAYOUTS_AVAILABLE && (
         <div role="note" className="flex items-start gap-3 rounded-[12px] border border-warning/30 bg-warning/10 px-4 py-3 text-[13px] text-foreground">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-          <p>Aprovar saque está desligado enquanto não houver uma adquirente configurada. Você pode recusar saques (o valor volta para o saldo do seller) e anexar comprovante aos que já foram aprovados.</p>
+          <p>Aprovar saque por Pix está desligado enquanto não houver uma adquirente configurada. Você pode recusar saques (o valor volta para o saldo do seller) e anexar comprovante aos que já foram aprovados. Saque em cripto é pago por fora: envie da sua carteira e feche o pedido em "Informar envio", com o hash da transação.</p>
         </div>
       )}
 
@@ -376,6 +378,7 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
       )}
 
       <AdjustmentDialog open={adjustOpen} onOpenChange={setAdjustOpen} profiles={profiles} onApplied={() => { void adjQ.refetch(); onReload(); }} />
+      <CryptoSendDialog withdrawal={cryptoSend} sellerName={cryptoSend ? nameOf(cryptoSend.user_id) : ""} onClose={() => setCryptoSend(null)} onDone={onReload} />
       <AutoApprovalDialog sellerId={autoSeller} sellerName={autoSeller ? nameOf(autoSeller) : ""} config={autoSeller ? autoOf(autoSeller) : undefined} adminId={user?.id}
         onClose={() => setAutoSeller(null)} onSaved={() => void autoQ.refetch()} />
       {reasonDialog}

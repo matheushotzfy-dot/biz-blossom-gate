@@ -1,5 +1,6 @@
 import { WithdrawalBlockControl } from "@/features/staff/WithdrawalBlockControl";
 import { SellerReserveCard } from "@/features/admin-reserve/SellerReserveCard";
+import { SellerCryptoCard } from "@/features/admin-crypto/SellerCryptoCard";
 import { useEffect, useState, useRef } from "react";
 import "@/features/admin-finance/sellerSheet.css";
 import { SellersDirectory } from "@/features/admin-finance/SellersDirectory";
@@ -898,6 +899,7 @@ export default function AdminSellersTab({ profiles, transactions, withdrawals, o
                     <p className="mt-4 text-[12.5px] text-muted-foreground">O prazo padrão e a lista de quem tem prazo próprio ficam em Configurações.</p>
                   </PremiumPanel>
                   {selectedUser && <SellerReserveCard seller={{ user_id: selectedUser.user_id, name: selectedUser.full_name || selectedUser.email || "Seller", email: selectedUser.email }} canEdit={isAdmin} />}
+                  {selectedUser && <SellerCryptoCard seller={{ user_id: selectedUser.user_id, name: selectedUser.full_name || selectedUser.email || "Seller", email: selectedUser.email }} canEdit={isAdmin} />}
                 </TabsContent>
 
                 {/* ── Disputas do Seller ── */}

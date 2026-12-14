@@ -1,10 +1,12 @@
 import { useCallback, useState } from "react";
-import { Copy, Eye } from "lucide-react";
+import { Copy, ExternalLink, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { displayPixKey } from "@/lib/financial-input";
 import { cn } from "@/lib/utils";
+import { openExternal } from "@/lib/safeUrl";
+import { fmtRate, fmtUsdt, txUrl } from "@/features/crypto-withdraw/cryptoModel";
 
 const PIX_KEY_LABEL: Record<string, string> = { email: "E-mail", cpf: "CPF", cnpj: "CNPJ", phone: "Telefone", celular: "Telefone", random: "Aleatória", evp: "Aleatória" };
 
@@ -57,7 +59,22 @@ export function PayoutTarget({ withdrawal }: { withdrawal: Tables<"withdrawals">
     return (
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-1"><Chip tone="warning">{withdrawal.crypto_currency || "Cripto"}</Chip>{withdrawal.crypto_network ? <Chip>{withdrawal.crypto_network}</Chip> : null}</div>
+        {withdrawal.crypto_amount != null && (
+          <p className="text-[13px] font-bold tabular-nums text-foreground">{fmtUsdt(Number(withdrawal.crypto_amount))} USDT
+            {withdrawal.crypto_rate != null && <span className="ml-1.5 text-[11.5px] font-medium text-muted-foreground">a {fmtRate(Number(withdrawal.crypto_rate))}</span>}
+          </p>
+        )}
         {withdrawal.crypto_address ? <CopyValue value={withdrawal.crypto_address} label="Endereço" /> : <span className="text-[11px] text-muted-foreground">—</span>}
+        {withdrawal.crypto_tx_hash && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <CopyValue value={withdrawal.crypto_tx_hash} label="Hash" />
+            {txUrl(withdrawal.crypto_tx_hash) && (
+              <button type="button" onClick={() => openExternal(txUrl(withdrawal.crypto_tx_hash))} className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-muted-foreground underline-offset-2 hover:text-primary hover:underline" style={{ minHeight: 0, padding: 0 }}>
+                <ExternalLink className="h-3 w-3" aria-hidden />Ver na rede
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
