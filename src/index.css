@@ -5946,3 +5946,48 @@ html.vp-seller button.co-quick:focus-visible { outline: 2px solid hsl(var(--ring
   .admin-shell table.sd-list td[colspan] { display: block; grid-column: 1 / -1; padding: 28px 0 !important; }
   .admin-shell table.sd-list td:first-child > div > div { min-width: 0 !important; }
 }
+
+/* 5) Tabelas do admin no celular: abaixo de 768px cada linha vira uma ficha (`useTableCards` põe `data-cards` na
+      tabela e o nome da coluna em `data-label` de cada célula). A primeira célula é o título da ficha; as outras
+      mostram "rótulo ... valor". Antes as tabelas rolavam de lado (até 1127px numa tela de 390). */
+@media (max-width: 767px) {
+  html.vp-admin table[data-cards] { display: block; width: 100% !important; min-width: 0 !important; }
+  html.vp-admin table[data-cards] > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  html.vp-admin table[data-cards] > tbody { display: block; }
+  html.vp-admin table[data-cards] > tbody > tr { display: block; padding: 14px 16px; border-bottom: 1px solid hsl(var(--border) / .8); }
+  html.vp-admin table[data-cards] > tbody > tr:last-child { border-bottom: 0; }
+  /* Grade de duas colunas: o rótulo à esquerda e tudo o que a célula tem empilhado à direita (valor e a linha de apoio). */
+  html.vp-admin table[data-cards] > tbody > tr > td { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); column-gap: 16px; row-gap: 2px; align-items: baseline; justify-items: end; min-width: 0; max-width: none; padding: 5px 0 !important; border: 0 !important; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+  html.vp-admin table[data-cards] > tbody > tr > td::before { content: attr(data-label); grid-column: 1; grid-row: 1; justify-self: start; color: hsl(var(--muted-foreground)); font-size: 12.5px; font-weight: 500; line-height: 1.35; text-align: left; white-space: normal; overflow-wrap: normal; }
+  html.vp-admin table[data-cards] > tbody > tr > td > * { grid-column: 2; min-width: 0; max-width: 100%; }
+  /* `justify-items` também vale para bloco nos navegadores novos; sem voltar para `start` o título ia para a direita. */
+  html.vp-admin table[data-cards] > tbody > tr > td:first-child { display: block; justify-items: start; padding: 0 0 8px !important; text-align: left; }
+  html.vp-admin table[data-cards] > tbody > tr > td:first-child::before,
+  html.vp-admin table[data-cards] > tbody > tr > td[data-label=""]::before,
+  html.vp-admin table[data-cards] > tbody > tr > td:not([data-label])::before { content: none; }
+  html.vp-admin table[data-cards] > tbody > tr > td[data-label=""]:not(:first-child) { display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px !important; }
+  html.vp-admin table[data-cards] > tbody > tr > td:not([data-label]) { display: block; justify-items: center; text-align: center; }
+  html.vp-admin table[data-cards] > tbody > tr > td:empty { display: none; }
+  html.vp-admin table[data-cards] > tfoot { display: block; }
+  html.vp-admin table[data-cards] > tfoot > tr { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; padding: 12px 16px; }
+  html.vp-admin table[data-cards] > tfoot > tr > td { display: block; padding: 0 !important; border: 0 !important; }
+  html.vp-admin table[data-cards] > tfoot > tr > td:empty { display: none; }
+}
+
+/* 6) Ações no cabeçalho de um painel (filtros, botões) não encolhiam e saíam pela direita no celular
+      (em Analytics, "Novos cadastros" ficava cortado). Abaixo de 640px ocupam a linha de baixo inteira e quebram. */
+@media (max-width: 639px) {
+  .admin-shell .ax-panel-action { flex: 1 1 100%; min-width: 0; max-width: 100%; }
+  .admin-shell .ax-panel-action > * { max-width: 100%; flex-wrap: wrap; }
+}
+
+/* 7) Filtros em pílula no celular: quando não cabiam, quebravam em três linhas dentro de um fundo redondo e viravam
+      uma mancha. Abaixo de 640px ficam numa linha só que desliza de lado, como abas de aplicativo. */
+@media (max-width: 639px) {
+  .adm-frame .admin-shell .ax-seg,
+  .adm-frame .admin-shell [role="tablist"] { display: flex; flex-wrap: nowrap !important; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .adm-frame .admin-shell .ax-seg::-webkit-scrollbar,
+  .adm-frame .admin-shell [role="tablist"]::-webkit-scrollbar { display: none; }
+  .adm-frame .admin-shell .ax-seg > button,
+  .adm-frame .admin-shell [role="tablist"] > [role="tab"] { flex: none; white-space: nowrap; }
+}

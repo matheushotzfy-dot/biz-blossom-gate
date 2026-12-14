@@ -6,6 +6,7 @@ import { VenxpayLogo } from "@/components/VenxpayLogo";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTheme } from "@/hooks/useTheme";
 import { useSellerSkin } from "@/hooks/useSellerSkin";
+import { useTableCards } from "@/hooks/useTableCards";
 import { useReason } from "@/components/seller-ui/confirm";
 import { useIdleLogout } from "@/hooks/useIdleLogout";
 import { useMinWidth } from "@/hooks/useMinWidth";
@@ -85,6 +86,7 @@ export default function AdminDashboard() {
   const { theme, toggleTheme } = useTheme();
   // Os diálogos do admin (portais fora da casca) usam o kit seller-ui, que depende destas classes no <html>.
   useSellerSkin();
+  useTableCards();
   // Marca o <html> enquanto o admin está aberto: os popups ficam fora da casca e pegam o mesmo desenho por aqui.
   useEffect(() => { document.documentElement.classList.add("vp-admin"); return () => document.documentElement.classList.remove("vp-admin"); }, []);
   // Diálogos e menus saem da casca (portal); esta marca deixa o CSS do admin valer para eles também.

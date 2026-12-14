@@ -54,7 +54,7 @@ export function StaffPasswordDialog({ target, onClose }: { target: StaffPassword
   return (
     <Dialog open={!!target} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent className={dialogBox("md")}>
-        <DialogHead icon={<KeyRound className="h-5 w-5" />} title="Redefinir senha" subtitle={`Nova senha de acesso de ${name}.`} />
+        <DialogHead icon={<KeyRound className="h-5 w-5" />} title="Trocar senha" subtitle={`Nova senha de acesso de ${name}.`} />
         <form noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => { void submit(e); }}>
           <DialogBody>
             <FormField id="staff-new-password" label="Nova senha" hint="Entregue por um canal seguro. Depois de salvar, a senha não aparece em nenhum outro lugar.">

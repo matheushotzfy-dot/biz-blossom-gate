@@ -13,6 +13,7 @@ import {
   X, CheckCircle2, Briefcase, Loader2,
   type LucideIcon,
 } from "lucide-react";
+import { useConfirm } from "@/components/seller-ui/confirm";
 import { cn } from "@/lib/utils";
 import type { Tables } from "@/integrations/supabase/types";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
@@ -57,6 +58,7 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "frozen">("all");
   const [showCreate, setShowCreate] = useState(false);
   const [showAudit, setShowAudit] = useState<StaffRow | null>(null);
+  const confirmFreeze = useConfirm();
   const [showPerm, setShowPerm] = useState<StaffRow | null>(null);
   const [auditRows, setAuditRows] = useState<Tables<"staff_audit_log">[]>([]);
 
@@ -147,6 +149,15 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
 
   const toggleFreeze = async (row: StaffRow) => {
     const action = row.frozen ? "unfreeze" : "freeze";
+    // Congelar tira a pessoa do painel na hora: um toque sem querer (os botões ficam lado a lado) não pode bastar.
+    if (action === "freeze") {
+      const ok = await confirmFreeze.ask({
+        title: `Congelar o acesso de ${row.full_name || row.email || "esta conta"}?`,
+        description: "A pessoa sai do painel da equipe e não consegue entrar de novo até você descongelar. Carteira, permissões e comissão já ganha continuam como estão.",
+        confirmLabel: "Congelar acesso", cancelLabel: "Voltar", tone: "warning",
+      });
+      if (!ok) return;
+    }
     const { data, error } = await supabase.functions.invoke("admin-manage-staff", {
       body: { action, target_user_id: row.user_id },
     });
@@ -154,7 +165,7 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
       toast.error(await functionErrorMessage(error, data, "Não foi possível alterar a conta."));
       return;
     }
-    toast.success(row.frozen ? "Conta descongelada" : "Conta congelada");
+    toast.success(row.frozen ? "Acesso descongelado." : "Acesso congelado.");
     await logAdminAction(action === "freeze" ? "freeze_staff" : "unfreeze_staff", "staff", row.user_id);
     load();
     onReload?.();
@@ -420,6 +431,7 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
       />
 
       <StaffPasswordDialog target={passwordTarget} onClose={() => setPasswordTarget(null)} />
+      {confirmFreeze.dialog}
 
       <AuditDialog
         row={showAudit}
@@ -715,7 +727,7 @@ function AuditDialog({ row, rows, failed = false, onClose }: {
     <Dialog open={!!row} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-3xl gap-0 overflow-hidden p-0 border-border [&>button]:hidden">
         <DetailDialogHeader
-          title={`Auditoria, ${row.full_name || row.email}`}
+          title={`Histórico de ${row.full_name || row.email}`}
           subtitle={row.email || undefined}
           icon={History} onClose={onClose}
         />
