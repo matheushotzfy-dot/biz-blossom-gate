@@ -319,3 +319,36 @@ describe("saque em cripto: só conta liberada, só USDT/TRON, com cotação do s
     expect(quote).toMatch(/quote: \{ id: quote\.quote_id, rate: Number\(quote\.rate\), fee_pct: Number\(quote\.fee_pct\), expires_at: quote\.expires_at, seconds: quote\.seconds \}/);
   });
 });
+
+describe("comissão do gerente é uma parte da taxa da venda (2026-12-14)", () => {
+  const sql = lastMigrationWith(/FUNCTION public\.apply_staff_commission_on_tx/);
+  const accrual = sql.slice(sql.indexOf("FUNCTION public.apply_staff_commission_on_tx"), sql.indexOf("ELSIF NEW.status IN ('refunded'"));
+
+  it("a base é a taxa cobrada na venda, nunca o líquido do seller, e venda sem taxa não gera comissão", () => {
+    expect(accrual).toMatch(/_base:=GREATEST\(COALESCE\(NEW\.fee_amount,0\)-COALESCE\(NEW\.fee_refunded_amount,0\),0\)/);
+    expect(accrual).toMatch(/_amount:=round\(\(_base\*_pct\/100\)::numeric,2\)/);
+    expect(accrual).toMatch(/IF _amount<=0 THEN RETURN NEW; END IF;/);
+    expect(accrual).not.toMatch(/net_amount/);
+    // A comissão nunca passa da taxa: o percentual é limitado a 100.
+    expect(accrual).toMatch(/LEAST\(COALESCE\(public\.resolve_commission_pct\(_staff,NEW\.user_id\),0\),100\)/);
+  });
+
+  it("o saldo é a soma dos lançamentos, sem depender da ordem deles", () => {
+    const balance = lastMigrationWith(/FUNCTION public\.get_staff_commission_balance/);
+    const body = balance.slice(balance.indexOf("FUNCTION public.get_staff_commission_balance"));
+    expect(body.slice(0, 420)).toMatch(/SELECT sum\(amount\) FROM public\.staff_commissions_ledger WHERE staff_user_id = _staff/);
+    expect(body.slice(0, 420)).not.toMatch(/ORDER BY created_at/);
+  });
+
+  it("as telas dizem taxa, não líquido, e o admin não grava mais a base antiga", () => {
+    const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
+    expect(read("src/features/staff-panel/CommissionSection.tsx")).toContain("% da taxa que cada venda paga da carteira gera");
+    expect(read("src/pages/admin/tabs/StaffManagementTab.tsx")).toContain("Comissão (% da taxa de cada venda)");
+    const admin = read("src/pages/admin/tabs/AdminStaffCommissionsTab.tsx");
+    expect(admin).toContain('base: "fee_amount"');
+    expect(admin).not.toContain('base: "net_amount"');
+    for (const p of ["src/features/staff-panel/CommissionSection.tsx", "src/features/staff-panel/PortfolioSection.tsx", "src/pages/admin/tabs/AdminStaffCommissionsTab.tsx"]) {
+      expect(read(p)).not.toMatch(/% (do|sobre o) (valor )?líquido/);
+    }
+  });
+});

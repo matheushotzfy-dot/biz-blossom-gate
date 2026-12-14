@@ -213,7 +213,7 @@ export default function AdminStaffCommissionsTab({ profiles }: Props) {
       <AdminPageHeader
         eyebrow="Operações · Comissões"
         title="Comissões dos gerentes"
-        subtitle="Só gerente ganha comissão: uma porcentagem do valor líquido das vendas dos sellers da carteira dele. Reembolsos e MEDs descontam automaticamente do saldo. Funcionário não tem comissão."
+        subtitle="Só gerente ganha comissão: uma parte da taxa que cada venda dos sellers da carteira dele gera (taxa de R$ 6,99 com 20% dá R$ 1,40). Reembolsos e MEDs descontam automaticamente do saldo. Funcionário não tem comissão."
         status={{ tone: "neutral", label: `${rows.length} ${rows.length === 1 ? "conta" : "contas"}`, pulse: false }}
         actions={
           <button onClick={exportCSV} className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-[11px] font-bold text-foreground transition-all duration-200 hover:border-primary hover:text-primary active:scale-[0.98]">
@@ -377,7 +377,7 @@ function StaffCommissionPanel({ selected, onClose, onChanged, profiles, onCopy }
     if (v === null) { toast.error("Informe uma % entre 0 e 100, com até 2 casas decimais."); return; }
     void guarded("base", async () => {
       const { error } = await supabase.from("staff_commission_config").upsert({
-        user_id: selected.user_id, base_pct: v, base: "net_amount", is_active: true,
+        user_id: selected.user_id, base_pct: v, base: "fee_amount", is_active: true,
       });
       if (error) { toast.error(friendlyError(error)); return; }
       toast.success("Percentual padrão atualizado");
@@ -500,7 +500,7 @@ function StaffCommissionPanel({ selected, onClose, onChanged, profiles, onCopy }
         <div className="flex flex-col gap-3 border-b border-border p-4 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/20 p-2">
             <Label htmlFor="commission-base-pct" className="ml-1 text-[13px] font-medium text-muted-foreground">
-              Comissão padrão (% do líquido)
+              Comissão (% da taxa de cada venda)
             </Label>
             <Input id="commission-base-pct" value={newPct} onChange={(e) => setNewPct(e.target.value)} type="number" step="0.01" min="0" max="100"
               className="h-8 w-24 shrink-0 text-sm tabular-nums" />
@@ -540,7 +540,7 @@ function StaffCommissionPanel({ selected, onClose, onChanged, profiles, onCopy }
                     <tr>
                       <th className={premiumTable.th}>Quando</th>
                       <th className={premiumTable.th}>Tipo</th>
-                      <th className={cn(premiumTable.th, "text-right")}>Base</th>
+                      <th className={cn(premiumTable.th, "text-right")}>Taxa da venda</th>
                       <th className={cn(premiumTable.th, "text-right")}>%</th>
                       <th className={cn(premiumTable.th, "text-right")}>Valor</th>
                       <th className={cn(premiumTable.th, "text-right")}>Saldo após</th>

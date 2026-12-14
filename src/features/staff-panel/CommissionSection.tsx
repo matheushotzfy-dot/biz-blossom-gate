@@ -66,7 +66,7 @@ export default function CommissionSection({ data, range }: { data: Portfolio; ra
   return (
     <div className="space-y-5 animate-fade-in">
       <AdminPageHeader title="Comissão"
-        subtitle={data.commissionPct !== null ? `Você recebe ${data.commissionPct.toLocaleString("pt-BR")}% do líquido de cada venda paga da carteira. Reembolso e chargeback estornam a comissão daquela venda.` : "O dono ainda não definiu o seu percentual de comissão."} />
+        subtitle={data.commissionPct !== null ? `Você recebe ${data.commissionPct.toLocaleString("pt-BR")}% da taxa que cada venda paga da carteira gera. Reembolso e chargeback estornam a comissão daquela venda.` : "O dono ainda não definiu o seu percentual de comissão."} />
 
       <PremiumMetricGrid cols={4}>
         <PremiumMetric icon={Wallet} label="Saldo" value={money(m.commissionBalance)} sub="comissão acumulada menos o já pago" />

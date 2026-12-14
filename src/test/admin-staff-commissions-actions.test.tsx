@@ -77,7 +77,7 @@ const goTo = async (dialog: HTMLElement, name: RegExp) => {
 describe("Painel de comissão do staff", () => {
   it("salva a % padrão (o campo numérico entrega ponto decimal) e barra valor fora de 0–100 ou com 3 casas", async () => {
     const dialog = await openPanel();
-    const input = within(dialog).getByLabelText(/Comissão padrão/);
+    const input = within(dialog).getByLabelText("Comissão (% da taxa de cada venda)");
     const save = () => fireEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
 
     for (const bad of ["101", "-1", "12.345", ""]) {

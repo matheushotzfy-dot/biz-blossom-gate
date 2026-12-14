@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
     const rawPerms: unknown[] = Array.isArray(body?.permissions) ? body.permissions : [];
     if (rawPerms.some(p => typeof p !== "string" || !ALLOWED_PERMISSIONS.has(p))) return new Response(JSON.stringify({ error: "Permissão inválida." }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     const permissions = Array.from(new Set(rawPerms as string[]));
-    const commission_pct = Number(body?.commission_pct ?? 0.1);
+    const commission_pct = Number(body?.commission_pct ?? 0);
     const limits = body?.fee_limits ?? { min_transaction_percentage: 2, min_transaction_fixed: 1, min_withdrawal_fee: 3 };
     const percentage = Number(limits.min_transaction_percentage), fixed = Number(limits.min_transaction_fixed), withdrawal = Number(limits.min_withdrawal_fee);
     if (![commission_pct,percentage,fixed,withdrawal].every(Number.isFinite) || commission_pct<0 || commission_pct>50 || percentage<0 || percentage>100 || fixed<0 || fixed>1000000 || withdrawal<0 || withdrawal>1000000 || (role === "partner" && permissions.length)) return new Response(JSON.stringify({ error: "Limites ou permissões inválidos." }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });

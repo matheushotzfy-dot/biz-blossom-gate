@@ -95,7 +95,7 @@ export function PortfolioSection({ data, loading, range, onOpenSeller, onGo, nam
       </div>
 
       {data?.role === "manager" && (
-        <PremiumPanel title="Sua comissão" icon={Coins} description={data.commissionPct !== null ? `${data.commissionPct.toLocaleString("pt-BR")}% sobre o líquido das vendas pagas da carteira.` : "O dono ainda não definiu o seu percentual de comissão."}
+        <PremiumPanel title="Sua comissão" icon={Coins} description={data.commissionPct !== null ? `${data.commissionPct.toLocaleString("pt-BR")}% da taxa das vendas pagas da carteira.` : "O dono ainda não definiu o seu percentual de comissão."}
           action={<button type="button" onClick={() => onGo("comissao")} className="inline-flex items-center gap-1 text-[13px] font-semibold text-primary hover:underline">Abrir</button>}>
           <dl className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-3">
             <div><dt className="text-[12.5px] text-muted-foreground">Disponível</dt><dd className="mt-1 text-[22px] font-semibold tabular-nums text-foreground">{money(data.metrics.commissionBalance)}</dd></div>

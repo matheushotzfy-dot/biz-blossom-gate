@@ -262,7 +262,7 @@ export default function StaffManagementTab({ profiles, onReload, role }: Props) 
       <PremiumMetricGrid cols={isManager ? 4 : 3}>
         <PremiumMetric label="Ativas" value={String(activeCount)} sub="contas operacionais" icon={Activity} tone="success" />
         <PremiumMetric label="Congeladas" value={String(frozenCount)} sub="acesso suspenso" icon={Snowflake} tone="info" />
-        {isManager && <PremiumMetric label="Comissão média" value={`${avgPct.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`} sub="sobre o valor líquido das vendas" icon={Percent} tone="primary" />}
+        {isManager && <PremiumMetric label="Comissão média" value={`${avgPct.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`} sub="da taxa de cada venda da carteira" icon={Percent} tone="primary" />}
         {!isManager && <PremiumMetric label="Permissões" value={String(STAFF_PERMISSIONS.length)} sub="ações que você liga conta a conta" icon={Shield} tone="primary" />}
         {isManager && (
           <PremiumMetric label="Sellers" value={String(totalAssigned)} sub="atribuídos no total" icon={UsersRound} tone="warning" />
@@ -487,7 +487,7 @@ function CreateStaffDialog({ open, onOpenChange, role, onCreated }: {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState(generateStaffPassword());
-  const [pct, setPct] = useState(role === "manager" ? 0.20 : 0);
+  const [pct, setPct] = useState(role === "manager" ? 20 : 0);
   const [showPw, setShowPw] = useState(false);
   const [perms, setPerms] = useState<Set<string>>(new Set());
   const [limits, setLimits] = useState<StaffFeeLimits>(DEFAULT_STAFF_LIMITS);
@@ -496,7 +496,7 @@ function CreateStaffDialog({ open, onOpenChange, role, onCreated }: {
   useEffect(() => {
     if (open) {
       setEmail(""); setName(""); setPassword(generateStaffPassword()); setSubmitting(false);
-      setPct(role === "manager" ? 0.20 : 0);
+      setPct(role === "manager" ? 20 : 0);
       setPerms(new Set()); setLimits(DEFAULT_STAFF_LIMITS);
     }
   }, [open, role]);
@@ -582,11 +582,11 @@ function CreateStaffDialog({ open, onOpenChange, role, onCreated }: {
                 <p className="text-xs text-muted-foreground">Mínimo de 8 caracteres. Envie à pessoa por um canal seguro.</p>
               </div>
               {role === "manager" && <div className="space-y-1">
-                <Label htmlFor="staff-new-pct">Comissão (% do líquido das vendas)</Label>
+                <Label htmlFor="staff-new-pct">Comissão (% da taxa de cada venda)</Label>
                 <Input id="staff-new-pct" type="number" step="0.01" min="0" max="50" value={pct}
                   onChange={(e) => setPct(parseFloat(e.target.value) || 0)}
                   className="h-10 text-sm tabular-nums" />
-                <p className="text-xs text-muted-foreground">De 0 a 50%, sobre as vendas pagas dos sellers da carteira dele.</p>
+                <p className="text-xs text-muted-foreground">De 0 a 50% da taxa que cada venda paga da carteira gera. Com 20%, uma venda que gerou R$ 6,99 de taxa paga R$ 1,40 ao gerente.</p>
               </div>}
             </div>
           </section>
