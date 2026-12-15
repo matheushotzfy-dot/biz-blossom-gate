@@ -1380,6 +1380,108 @@ export type Database = {
           },
         ]
       }
+      crypto_quotes: {
+        Row: {
+          created_at: string
+          expires_at: string
+          fee_pct: number
+          id: string
+          market_price: number
+          rate: number
+          source: string
+          used_at: string | null
+          user_id: string
+          withdrawal_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          expires_at: string
+          fee_pct: number
+          id?: string
+          market_price: number
+          rate: number
+          source: string
+          used_at?: string | null
+          user_id: string
+          withdrawal_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          fee_pct?: number
+          id?: string
+          market_price?: number
+          rate?: number
+          source?: string
+          used_at?: string | null
+          user_id?: string
+          withdrawal_id?: string | null
+        }
+        Relationships: []
+      }
+      crypto_withdraw_access: {
+        Row: {
+          enabled: boolean
+          reason: string | null
+          updated_at: string
+          updated_by: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          enabled?: boolean
+          reason?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          user_id: string
+        }
+        Update: {
+          enabled?: boolean
+          reason?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      crypto_withdraw_settings: {
+        Row: {
+          daily_limit: number
+          fee_pct: number
+          first_limit: number
+          id: boolean
+          min_usdt: number
+          quote_seconds: number
+          spread: number
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          daily_limit?: number
+          fee_pct?: number
+          first_limit?: number
+          id?: boolean
+          min_usdt?: number
+          quote_seconds?: number
+          spread?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          daily_limit?: number
+          fee_pct?: number
+          first_limit?: number
+          id?: boolean
+          min_usdt?: number
+          quote_seconds?: number
+          spread?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       custom_user_fees: {
         Row: {
           admin_user_id: string
@@ -5978,6 +6080,10 @@ export type Database = {
         Args: { _reason: string; _user_id: string }
         Returns: Json
       }
+      admin_complete_crypto_withdrawal: {
+        Args: { _id: string; _tx_hash: string }
+        Returns: Json
+      }
       admin_configure_staff: {
         Args: {
           _commission: number
@@ -6054,6 +6160,11 @@ export type Database = {
         Args: { _freeze: boolean; _reason?: string; _user_id: string }
         Returns: undefined
       }
+      admin_get_crypto_terms: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      admin_get_crypto_withdraw: { Args: { _user_id: string }; Returns: Json }
       admin_get_seller_balances: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -6281,6 +6392,14 @@ export type Database = {
       }
       admin_set_course_hold: {
         Args: { _hold: boolean; _id: string; _reason: string }
+        Returns: Json
+      }
+      admin_set_crypto_terms: {
+        Args: { _reason: string; _terms: Json }
+        Returns: Json
+      }
+      admin_set_crypto_withdraw: {
+        Args: { _enabled: boolean; _reason: string; _user_id: string }
         Returns: Json
       }
       admin_set_dispute_fee_policy: {
@@ -6525,6 +6644,10 @@ export type Database = {
           _withdrawal: number
         }
         Returns: undefined
+      }
+      create_crypto_quote: {
+        Args: { _market_price: number; _source: string; _user: string }
+        Returns: Json
       }
       current_user_email: { Args: Record<PropertyKey, never>; Returns: string }
       current_user_has_role: {
@@ -6954,6 +7077,10 @@ export type Database = {
       get_my_card_release_days: {
         Args: Record<PropertyKey, never>
         Returns: number
+      }
+      get_my_crypto_withdraw: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
       }
       get_my_goal_progress: { Args: { _goal_id: string }; Returns: number }
       get_my_lifetime_revenue: {
