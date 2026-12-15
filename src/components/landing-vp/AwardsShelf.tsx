@@ -48,6 +48,7 @@ export function AwardsShelf() {
     <section id="premiacoes" className="lp-stagebg lp-awards" aria-labelledby="premiacoes-t">
       <div className="lp-wrap lp-awards-head">
         <div>
+          <p className="lp-eyebrow">Sua trajetória, em peças</p>
           <h2 id="premiacoes-t" className="lp-h2">Premiações por faturamento</h2>
           <p className="lp-body">
             Sete peças, liberadas conforme o total de vendas pagas, pelo valor líquido. O resgate é pedido no painel,

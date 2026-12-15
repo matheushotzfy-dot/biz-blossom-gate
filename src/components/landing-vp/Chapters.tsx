@@ -19,6 +19,7 @@ function ChapterBlock({ id, n, data, piece, float, children }: { id: string; n: 
       <div className="lp-wrap">
         <div className="lp-chapter-grid">
           <div className="lp-chapter-text">
+            <p className="lp-eyebrow">{["", "Cobrança", "Entrega do conteúdo", "Parcerias", "Gestão financeira", "Conexões"][n]}</p>
             <h2 id={`${id}-t`} className="lp-h2"><span className="lp-n" aria-hidden="true">{n}</span>{data.title}</h2>
             <p className="lp-body">{data.lead}</p>
             <dl className="lp-rows">
@@ -67,6 +68,16 @@ function EventList() {
 export function Chapters() {
   return (
     <>
+      <div className="lp-resource-nav">
+        <div className="lp-wrap">
+          <p>Da página de pagamento ao seu saldo.</p>
+          <nav aria-label="Conheça os recursos">
+            {[["checkout", "Checkout"], ["membros", "Área de membros"], ["divisao", "Divisão da venda"], ["saque", "Saldo e saque"], ["integracoes", "Integrações"]].map(([id, label], i) => (
+              <a href={`#${id}`} key={id}><span aria-hidden="true">0{i + 1}</span>{label}<b aria-hidden="true">↗</b></a>
+            ))}
+          </nav>
+        </div>
+      </div>
       <ChapterBlock id="checkout" n={1} data={CHAPTERS.checkout} piece={<CheckoutPiece />}
         float={<Float icon={<BadgePercent />} title="Cupom BLACK20" note="20% de desconto, 38 de 100 usos" />} />
       <ChapterBlock id="membros" n={2} data={CHAPTERS.members} piece={<MembersPiece />}

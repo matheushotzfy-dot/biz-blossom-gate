@@ -13,23 +13,29 @@ export function HeroSection({ onSignup, onLogin }: { onSignup: () => void; onLog
       <div className="lp-wrap">
         <div className="lp-hero-grid">
           <div className="lp-hero-copy">
-            <h1 className="lp-h1">Gateway de pagamentos para produtos digitais</h1>
+            <p className="lp-eyebrow">Vemprapay / Pagamentos digitais</p>
+            <h1 className="lp-h1">Gateway de pagamentos para <span>produtos digitais</span></h1>
             <p className="lp-lead">
-              Checkout com Pix, cartão e boleto, área de membros liberada pelo pagamento, divisão com coprodutor e
-              afiliado e saque por Pix. A cobrança é por venda aprovada e por saque, sem mensalidade.
+              Checkout, entrega do conteúdo e gestão das vendas. Receba com Pix, cartão e boleto,
+              acompanhe o saldo e divida a venda com seus parceiros.
             </p>
             <div className="lp-actions">
               <button type="button" onClick={onSignup} className="lp-btn lp-btn-lg">Abrir conta</button>
               <button type="button" onClick={onLogin} className="lp-btn lp-btn-ghost lp-btn-lg">Entrar</button>
             </div>
+            <p className="lp-hero-note">Sem mensalidade. Cobrança por venda aprovada e por saque.</p>
           </div>
-          <LogoStage />
+          <div className="lp-hero-object">
+            <LogoStage />
+            <span className="lp-object-note" aria-hidden="true">A marca da sua operação</span>
+          </div>
         </div>
         <dl className="lp-facts" aria-label="Condições da conta">
           {HERO_FACTS.map(([k, v]) => (
             <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
           ))}
         </dl>
+        <a href="#checkout" className="lp-explore">Conheça os recursos <span aria-hidden="true">↓</span></a>
       </div>
     </section>
   );

@@ -10,6 +10,7 @@ export function FaqSection() {
     <section id="duvidas" className="lp-chapter" aria-labelledby="duvidas-t">
       <div className="lp-wrap lp-faq-grid">
         <div>
+          <p className="lp-eyebrow">Antes de começar</p>
           <h2 id="duvidas-t" className="lp-h2">Perguntas frequentes</h2>
           <p className="lp-body">O que não estiver aqui, a equipe responde por chamado, dentro do painel.</p>
         </div>
@@ -58,6 +59,7 @@ export function Closing({ onSignup, onLogin }: { onSignup: () => void; onLogin: 
     <section id="comecar" className="lp-closing" aria-labelledby="comecar-t">
       <div className="lp-wrap lp-closing-grid">
         <div>
+          <p className="lp-eyebrow">Vemprapay</p>
           <h2 id="comecar-t" className="lp-h2">Conta grátis, sem mensalidade</h2>
           <p className="lp-body">
             O cadastro leva poucos minutos. Criar produto e sacar dependem da verificação de identidade, e cada

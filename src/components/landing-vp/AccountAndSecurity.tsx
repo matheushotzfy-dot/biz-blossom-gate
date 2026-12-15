@@ -7,6 +7,7 @@ export function AccountSection() {
     <section id="conta" className="lp-chapter lp-band" aria-labelledby="conta-t">
       <div className="lp-wrap">
         <div className="lp-head">
+          <p className="lp-eyebrow">Comece pela sua conta</p>
           <h2 id="conta-t" className="lp-h2">Abertura da conta</h2>
           <p className="lp-body">Quatro etapas, nesta ordem. Produto e saque dependem da verificação de identidade aprovada.</p>
         </div>
@@ -57,6 +58,7 @@ export function SecuritySection() {
       <div className="lp-wrap">
         <div className="lp-sheet lp-sh">
         <div className="lp-head">
+          <p className="lp-eyebrow">Controle e transparência</p>
           <h2 id="seguranca-t" className="lp-h2">Segurança</h2>
           <p className="lp-body">Controles que o painel aplica em toda conta. A última coluna diz onde você vê cada um funcionando.</p>
         </div>

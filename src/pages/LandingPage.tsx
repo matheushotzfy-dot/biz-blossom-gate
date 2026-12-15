@@ -8,6 +8,7 @@ import { useCallback, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Seo } from "@/components/Seo";
 import "@/components/landing-vp/landing.css";
+import "@/components/landing-vp/premium.css";
 import { SiteNav } from "@/components/landing-vp/SiteNav";
 import { Sky, useDepthScroll } from "@/components/landing-vp/Depth";
 import { HeroSection } from "@/components/landing-vp/HeroSection";
@@ -37,7 +38,7 @@ export default function LandingPage() {
   const goLogin = useCallback(() => navigate("/auth"), [navigate]);
 
   return (
-    <div id="topo" className="vp-site lp lp-world lp-on-green min-h-dvh">
+    <div id="topo" className="vp-site lp lp-world lp-on-green lp-premium min-h-dvh">
       <Sky />
       <Seo
         title="Vemprapay: gateway de pagamentos para produtos digitais"

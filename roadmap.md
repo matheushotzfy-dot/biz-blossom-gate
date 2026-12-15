@@ -1,3 +1,7 @@
+# Página inicial — 15/12/2026
+- [x] Aplicar direção escolhida: fintech clara e premium, topo verde e restante claro. Refinar topo, navegação entre recursos, demonstrações, contraste das seções e leitura no celular, preservando marca e regras.
+- [x] Conferir navegação, exemplos interativos, perguntas e visual no computador e celular: 26 testes aprovados; menu, Escape, premiações, FAQ e abertura de conta verificados no navegador.
+
 # Correções do monitoramento — 09/12/2026
 - [x] Revelação de chave Pix e conta bancária pelo admin: confirmada como já corrigida na migration `20261207070000_teste_diario_correcoes.sql` e nas funções atuais do banco.
 - [x] Cobrar via Pix no Início: sem adquirente, o popup mantém a falha fechada e oferece “Criar link de pagamento”; navegação verificada no navegador e 13 testes aprovados.
