@@ -3,6 +3,8 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { defaultShouldDehydrateQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
 import { BrowserRouter, Routes, Route, Navigate, useParams, useLocation } from "react-router-dom";
 import { Suspense, lazy } from "react";
@@ -87,13 +89,42 @@ const queryClient = new QueryClient({
   },
 });
 
+/**
+ * O que fica guardado no navegador entre recargas.
+ *
+ * Antes o cache inteiro ia para o `localStorage` por 24 horas, sem filtro: e-mails e CPFs de sellers, chaves Pix,
+ * fichas de verificação e tudo mais que o admin abrisse ficava em texto puro no aparelho, inclusive depois de a
+ * sessão cair por inatividade. Agora:
+ * - guarda no `sessionStorage` (morre com a aba);
+ * - nada que foi consultado dentro do admin, do painel da equipe ou do painel do sócio é guardado;
+ * - qualquer saída da conta (botão, inatividade, outra aba, sessão vencida) apaga o cache e o que estava guardado.
+ */
+const PRIVILEGED_PATHS = ["/admin-matheus", "/gerentes", "/socio"];
+const isPrivilegedPath = () => typeof window !== "undefined" && PRIVILEGED_PATHS.some((p) => window.location.pathname.startsWith(p));
+const privilegedQueries = new Set<string>();
+queryClient.getQueryCache().subscribe((event) => {
+  if (event.type === "added" && isPrivilegedPath()) privilegedQueries.add(event.query.queryHash);
+  if (event.type === "removed") privilegedQueries.delete(event.query.queryHash);
+});
+
 const persister = typeof window !== "undefined"
   ? createSyncStoragePersister({
-      storage: window.localStorage,
-      key: "venxpay-query-cache",
+      storage: window.sessionStorage,
+      key: "vp-query-cache",
       throttleTime: 1000,
     })
   : undefined;
+
+if (typeof window !== "undefined") {
+  // Sobra da versão antiga, que guardava tudo no localStorage.
+  try { window.localStorage.removeItem("venxpay-query-cache"); } catch { /* armazenamento bloqueado: nada a limpar */ }
+  supabase.auth.onAuthStateChange((event) => {
+    if (event !== "SIGNED_OUT") return;
+    queryClient.clear();
+    privilegedQueries.clear();
+    void persister?.removeClient();
+  });
+}
 
 /** Faixa de impersonação e aviso de cookies. A prévia do construtor de checkout (um iframe dentro do painel) não mostra nenhum dos dois. */
 function GlobalChrome() {
@@ -120,7 +151,10 @@ const App = () => (
       persistOptions={{
         persister: persister!,
         maxAge: 24 * 60 * 60 * 1000,
-        buster: "v1",
+        buster: "v2",
+        dehydrateOptions: {
+          shouldDehydrateQuery: (query) => defaultShouldDehydrateQuery(query) && !isPrivilegedPath() && !privilegedQueries.has(query.queryHash),
+        },
       }}
     >
       <BrowserRouter>

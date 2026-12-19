@@ -352,3 +352,23 @@ describe("comissão do gerente é uma parte da taxa da venda (2026-12-14)", () =
     }
   });
 });
+
+describe("o que o navegador guarda entre recargas (2026-12-19)", () => {
+  const app = readFileSync(join(ROOT, "src/App.tsx"), "utf8");
+
+  it("o cache de consultas vai para o sessionStorage, nunca para o localStorage", () => {
+    expect(app).toMatch(/createSyncStoragePersister\(\{\s*storage: window\.sessionStorage/);
+    expect(app).not.toMatch(/storage: window\.localStorage/);
+    expect(app).toContain('window.localStorage.removeItem("venxpay-query-cache")');
+  });
+
+  it("nada consultado no admin, no painel da equipe ou no do sócio é guardado", () => {
+    expect(app).toContain('const PRIVILEGED_PATHS = ["/admin-matheus", "/gerentes", "/socio"]');
+    expect(app).toMatch(/shouldDehydrateQuery: \(query\) => defaultShouldDehydrateQuery\(query\) && !isPrivilegedPath\(\) && !privilegedQueries\.has\(query\.queryHash\)/);
+  });
+
+  it("qualquer saída da conta apaga o cache e o que estava guardado", () => {
+    const block = app.slice(app.indexOf("supabase.auth.onAuthStateChange"));
+    expect(block.slice(0, 260)).toMatch(/event !== "SIGNED_OUT"[\s\S]*queryClient\.clear\(\);[\s\S]*persister\?\.removeClient\(\)/);
+  });
+});
