@@ -1,3 +1,4 @@
+import { useHtmlClass } from "@/lib/htmlSkin";
 import { useEffect, useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { AlertCircle, BarChart3, Eye, EyeOff, Loader2, Lock, LogOut, Moon, Send, Sun } from "lucide-react";
@@ -37,10 +38,7 @@ export default function PartnerPanel() {
     return () => { off = true; };
   }, [user]);
 
-  useEffect(() => {
-    document.documentElement.classList.add("vp-admin");
-    return () => document.documentElement.classList.remove("vp-admin");
-  }, []);
+  useHtmlClass("vp-admin");
 
   const signOut = async () => { await supabase.auth.signOut(); qc.clear(); };
 

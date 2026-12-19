@@ -1,3 +1,4 @@
+import { useHtmlClass } from "@/lib/htmlSkin";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -49,10 +50,7 @@ const PERIOD_SECTIONS = new Set<SectionId>(["carteira", "sellers", "vendas", "co
 export default function StaffPanel() {
   useSellerSkin();
   useIdleLogout(30, "/gerentes");
-  useEffect(() => {
-    document.documentElement.classList.add("vp-admin");
-    return () => document.documentElement.classList.remove("vp-admin");
-  }, []);
+  useHtmlClass("vp-admin");
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { theme, toggleTheme } = useTheme();

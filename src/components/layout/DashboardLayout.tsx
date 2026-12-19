@@ -1,3 +1,4 @@
+import { useSellerSkin } from "@/hooks/useSellerSkin";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { supabase } from "@/integrations/supabase/client";
 import { SellerTopbar } from "@/components/seller-shell/SellerTopbar";
@@ -53,12 +54,7 @@ function DashboardLayoutInner() {
  useEffect(() => { prefetchIdleRoutes(); }, []);
  // Identidade do seller: clara (a do cadastro) por padrão; escura só se o perfil escolher "escuro".
  // As classes ficam no <html> para que diálogos e menus em portal herdem os mesmos tokens.
- useEffect(() => {
-   const root = document.documentElement;
-   root.classList.add("vp-seller");
-   root.classList.toggle("vp-noir", theme === "dark");
-   return () => root.classList.remove("vp-seller", "vp-noir");
- }, [theme]);
+ useSellerSkin();
  const navigate = useNavigate();
 
   const { pathname, search } = useLocation();

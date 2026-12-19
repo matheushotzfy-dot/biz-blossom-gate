@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useHtmlClass } from "@/lib/htmlSkin";
 
 /**
  * A área do aluno é sempre escura ("noir"), qualquer que seja o tema do painel do vendedor.
@@ -6,10 +6,5 @@ import { useEffect } from "react";
  * diálogos e toasts em portal herdarem as mesmas cores.
  */
 export function useMemberSkin() {
-  useEffect(() => {
-    const root = document.documentElement;
-    const had = root.classList.contains("vp-noir");
-    root.classList.add("vp-noir");
-    return () => { if (!had) root.classList.remove("vp-noir"); };
-  }, []);
+  useHtmlClass("vp-noir");
 }

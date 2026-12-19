@@ -7,6 +7,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTheme } from "@/hooks/useTheme";
 import { useSellerSkin } from "@/hooks/useSellerSkin";
 import { useTableCards } from "@/hooks/useTableCards";
+import { useHtmlClass } from "@/lib/htmlSkin";
 import { useReason } from "@/components/seller-ui/confirm";
 import { useIdleLogout } from "@/hooks/useIdleLogout";
 import { useMinWidth } from "@/hooks/useMinWidth";
@@ -88,12 +89,7 @@ export default function AdminDashboard() {
   useSellerSkin();
   useTableCards();
   // Marca o <html> enquanto o admin está aberto: os popups ficam fora da casca e pegam o mesmo desenho por aqui.
-  useEffect(() => { document.documentElement.classList.add("vp-admin"); return () => document.documentElement.classList.remove("vp-admin"); }, []);
-  // Diálogos e menus saem da casca (portal); esta marca deixa o CSS do admin valer para eles também.
-  useEffect(() => {
-    document.documentElement.classList.add("vp-admin");
-    return () => document.documentElement.classList.remove("vp-admin");
-  }, []);
+  useHtmlClass("vp-admin");
   const { ask: askReason, dialog: reasonDialog } = useReason();
   const [transactions, setTransactions] = useState<Tables<"transactions">[]>([]);
   const [profiles, setProfiles] = useState<Tables<"profiles">[]>([]);
