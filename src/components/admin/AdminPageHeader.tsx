@@ -1,18 +1,16 @@
 import type { ReactNode } from "react";
+import { PageHeader, type Tone } from "@/features/admin-ui";
 
 type StatusTone = "success" | "warning" | "info" | "neutral" | "destructive";
+const TONE: Record<StatusTone, Tone> = { success: "good", warning: "warn", info: "info", neutral: "neutral", destructive: "bad" };
 
 /**
- * Cabeçalho de cada aba do admin: título, uma frase dizendo para que serve a tela, o estado atual (opcional) e as ações.
- * O estilo vive em `.ax-head` (src/index.css, bloco "Admin: padrão visual"); a seção da aba aparece no topo do painel.
- * `eyebrow` continua aceito para não quebrar quem já passa, mas não é desenhado: o menu e a barra do topo já dizem onde a pessoa está.
+ * LEGADO: use `AdminPage` (`src/features/admin-ui`), que já traz o cabeçalho.
+ * Mantido com a mesma API para as abas ainda não migradas: desenha o cabeçalho novo (caminho, título, etiqueta,
+ * frase; à direita o período e o "Atualizar" da casca e as ações da aba). Fora da casca do admin (painel da
+ * equipe) mostra só título, etiqueta, frase e ações. `eyebrow` continua aceito e não é desenhado.
  */
-export function AdminPageHeader({
-  title,
-  subtitle,
-  status,
-  actions,
-}: {
+export function AdminPageHeader({ title, subtitle, status, actions }: {
   eyebrow?: string;
   title: string;
   subtitle?: string;
@@ -20,19 +18,7 @@ export function AdminPageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="ax-head">
-      <div className="ax-head-main">
-        <div className="ax-head-title">
-          <h1>{title}</h1>
-          {status && (
-            <span className="ax-status" data-tone={status.tone} data-pulse={status.pulse ? "true" : undefined}>
-              {status.label}
-            </span>
-          )}
-        </div>
-        {subtitle && <p>{subtitle}</p>}
-      </div>
-      {actions && <div className="ax-head-actions">{actions}</div>}
-    </header>
+    <PageHeader legacy title={title} description={subtitle}
+      badge={status ? { tone: TONE[status.tone] ?? "neutral", label: status.label, pulse: status.pulse } : null} actions={actions} />
   );
 }

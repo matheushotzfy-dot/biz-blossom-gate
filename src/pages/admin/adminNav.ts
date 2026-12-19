@@ -8,15 +8,23 @@ import {
   RotateCcw, ShieldAlert, CreditCard, ArrowDownToLine, Tag, GraduationCap,
   Activity, Settings, Bell, MessageSquare, UserCog, Coins, Bug, UserX, ShieldCheck,
   Package2, BarChart3, Trophy, Target, Gauge, Clock, Link as LinkIcon, PackageCheck,
-  TrendingUp, Wrench, Flag, Repeat, Share2, Handshake, Undo2, IdCard,
+  TrendingUp, Wrench, Flag, Repeat, Share2, Handshake, Undo2, IdCard, Wallet, Inbox, ScrollText, ShieldQuestion, Award,
   type LucideIcon,
 } from "lucide-react";
 import { differenceInCalendarDays, endOfDay, startOfDay, subDays } from "date-fns";
 
-export interface NavItem { id: string; label: string; icon: LucideIcon; employeeAccess: boolean }
+export interface NavItem {
+  id: string;
+  /** O mesmo nome no menu, no caminho do cabeçalho e na barra de baixo. */
+  label: string;
+  icon: LucideIcon;
+  employeeAccess: boolean;
+  /** Outras palavras pelas quais a tela é procurada na busca ("kyc", "estorno", "taxa"). */
+  keywords?: string[];
+}
 export interface NavSection { id: string; label: string; items: NavItem[] }
 
-/** Abas que realmente usam o período do topo; nas outras a barra de período some (cada uma tem o seu filtro, quando precisa). */
+/** Abas que realmente usam o período global; nas outras o cabeçalho não mostra período (cada uma tem o seu filtro, quando precisa). */
 export const PERIOD_TABS: ReadonlySet<string> = new Set([
   "god-mode", "command-center", "analytics", "transactions", "sellers", "top-sellers", "top-products", "withdrawals", "tools",
 ]);
@@ -25,75 +33,83 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "core", label: "Operacional",
     items: [
-      { id: "god-mode", label: "Dashboard", icon: LayoutDashboard, employeeAccess: true },
-      { id: "command-center", label: "Centro de comando", icon: Gauge, employeeAccess: false },
-      { id: "analytics", label: "Analytics", icon: BarChart3, employeeAccess: false },
-      { id: "sellers", label: "Sellers", icon: Users, employeeAccess: true },
-      { id: "kyc", label: "Verificações", icon: IdCard, employeeAccess: false },
-      { id: "top-sellers", label: "Top Sellers", icon: Zap, employeeAccess: false },
-      { id: "inactive-sellers", label: "Inativos", icon: UserX, employeeAccess: false },
+      { id: "god-mode", label: "Visão geral", icon: LayoutDashboard, employeeAccess: true, keywords: ["dashboard", "inicio", "resumo"] },
+      { id: "command-center", label: "Centro de comando", icon: Gauge, employeeAccess: false, keywords: ["alertas", "saude da operacao", "webhooks"] },
+      { id: "analytics", label: "Análises", icon: BarChart3, employeeAccess: false, keywords: ["analytics", "relatorio", "clientes"] },
+      { id: "sellers", label: "Sellers", icon: Users, employeeAccess: true, keywords: ["contas", "vendedores", "cadastros"] },
+      { id: "kyc", label: "Verificações", icon: IdCard, employeeAccess: false, keywords: ["kyc", "documentos", "identidade"] },
+      { id: "top-sellers", label: "Ranking de sellers", icon: Zap, employeeAccess: false, keywords: ["top sellers", "melhores"] },
+      { id: "inactive-sellers", label: "Sellers inativos", icon: UserX, employeeAccess: false, keywords: ["inativos", "sem venda"] },
     ],
   },
   {
     id: "treasury", label: "Financeiro",
     items: [
-      { id: "fin-metrics", label: "Métricas", icon: TrendingUp, employeeAccess: false },
-      { id: "refund-approvals", label: "Pendentes de aprovação", icon: Clock, employeeAccess: false },
-      { id: "acquirers-panel", label: "Adquirentes", icon: Package2, employeeAccess: false },
-      { id: "withdrawals", label: "Saques", icon: ArrowDownToLine, employeeAccess: false },
-      { id: "transactions", label: "Transações", icon: CreditCard, employeeAccess: true },
-      { id: "payment-links", label: "Links de pagamento", icon: LinkIcon, employeeAccess: false },
-      { id: "checkout-deliveries", label: "Entregas", icon: PackageCheck, employeeAccess: false },
-      { id: "financial-audit", label: "Auditoria financeira", icon: Activity, employeeAccess: false },
+      { id: "fin-metrics", label: "Métricas financeiras", icon: TrendingUp, employeeAccess: false, keywords: ["metricas", "receita", "resultado"] },
+      { id: "refund-approvals", label: "Reembolsos a confirmar", icon: Clock, employeeAccess: false, keywords: ["pendentes de aprovacao", "estorno", "repasse"] },
+      { id: "acquirers-panel", label: "Adquirentes", icon: Package2, employeeAccess: false, keywords: ["roteamento", "gateway"] },
+      { id: "withdrawals", label: "Saques", icon: ArrowDownToLine, employeeAccess: false, keywords: ["retirada", "pix"] },
+      { id: "transactions", label: "Transações", icon: CreditCard, employeeAccess: true, keywords: ["vendas", "pagamentos", "pedidos"] },
+      { id: "payment-links", label: "Links de pagamento", icon: LinkIcon, employeeAccess: false, keywords: ["cobranca"] },
+      { id: "checkout-deliveries", label: "Entregas", icon: PackageCheck, employeeAccess: false, keywords: ["acesso ao curso", "entrega do checkout"] },
+      { id: "financial-audit", label: "Auditoria financeira", icon: Activity, employeeAccess: false, keywords: ["ajuste de saldo", "historico financeiro"] },
     ],
   },
   {
     id: "team", label: "Equipe",
     items: [
-      { id: "employees", label: "Funcionários", icon: UserCog, employeeAccess: false },
-      { id: "managers", label: "Gerentes", icon: Shield, employeeAccess: false },
+      { id: "employees", label: "Funcionários", icon: UserCog, employeeAccess: false, keywords: ["staff", "permissoes"] },
+      { id: "managers", label: "Gerentes", icon: Shield, employeeAccess: false, keywords: ["carteira"] },
       { id: "staff-commissions", label: "Comissões", icon: Coins, employeeAccess: false },
-      { id: "staff-requests", label: "Pedidos da Equipe", icon: UserCog, employeeAccess: false },
+      { id: "staff-requests", label: "Pedidos da equipe", icon: Inbox, employeeAccess: false, keywords: ["solicitacoes"] },
     ],
   },
   {
     id: "risk", label: "Risco",
     items: [
-      { id: "risk-compliance", label: "Anti-Fraude", icon: ShieldCheck, employeeAccess: false },
-      { id: "abuse-metrics", label: "Abuso & Auth", icon: ShieldAlert, employeeAccess: false },
-      { id: "medpix", label: "MED Pix", icon: AlertTriangle, employeeAccess: false },
-      { id: "chargeback", label: "Chargeback", icon: RotateCcw, employeeAccess: false },
-      { id: "refunds", label: "Reembolsos", icon: Undo2, employeeAccess: false },
-      { id: "premed", label: "Pré-MED", icon: ShieldAlert, employeeAccess: false },
+      { id: "risk-compliance", label: "Antifraude", icon: ShieldCheck, employeeAccess: false, keywords: ["anti-fraude", "blacklist", "bloqueio", "velocidade"] },
+      { id: "abuse-metrics", label: "Abuso e logins", icon: ShieldAlert, employeeAccess: false, keywords: ["tentativas de login", "ip", "auth"] },
+      { id: "medpix", label: "MED Pix", icon: AlertTriangle, employeeAccess: false, keywords: ["devolucao pix", "disputa"] },
+      { id: "chargeback", label: "Chargeback", icon: RotateCcw, employeeAccess: false, keywords: ["contestacao", "disputa", "cartao"] },
+      { id: "refunds", label: "Reembolsos", icon: Undo2, employeeAccess: false, keywords: ["estorno", "devolucao"] },
+      { id: "premed", label: "Pré-MED", icon: ShieldQuestion, employeeAccess: false, keywords: ["pre med", "disputa"] },
     ],
   },
   {
     id: "content", label: "Conteúdo",
     items: [
-      { id: "products", label: "Produtos", icon: Package, employeeAccess: true },
-      { id: "top-products", label: "Top Produtos", icon: Package2, employeeAccess: false },
-      { id: "courses", label: "Cursos", icon: GraduationCap, employeeAccess: false },
-      { id: "coupons", label: "Cupons", icon: Tag, employeeAccess: false },
-      { id: "affiliates", label: "Afiliados", icon: Handshake, employeeAccess: false },
-      { id: "subscriptions", label: "Assinaturas", icon: Repeat, employeeAccess: false },
-      { id: "referrals", label: "Indicações", icon: Share2, employeeAccess: false },
+      { id: "products", label: "Produtos", icon: Package, employeeAccess: true, keywords: ["curadoria", "catalogo"] },
+      { id: "top-products", label: "Ranking de produtos", icon: Award, employeeAccess: false, keywords: ["top produtos", "mais vendidos"] },
+      { id: "courses", label: "Cursos", icon: GraduationCap, employeeAccess: false, keywords: ["area de membros", "aulas"] },
+      { id: "coupons", label: "Cupons", icon: Tag, employeeAccess: false, keywords: ["desconto"] },
+      { id: "affiliates", label: "Afiliados", icon: Handshake, employeeAccess: false, keywords: ["afiliacao"] },
+      { id: "subscriptions", label: "Assinaturas", icon: Repeat, employeeAccess: false, keywords: ["planos", "recorrencia"] },
+      { id: "referrals", label: "Indicações", icon: Share2, employeeAccess: false, keywords: ["indique e ganhe"] },
     ],
   },
   {
     id: "system", label: "Sistema",
     items: [
-      { id: "settings", label: "Configurações", icon: Settings, employeeAccess: false },
-      { id: "error-logs", label: "Error Logs", icon: Bug, employeeAccess: false },
-      { id: "notifications", label: "Notificações", icon: Bell, employeeAccess: false },
-      { id: "support", label: "Suporte", icon: MessageSquare, employeeAccess: false },
-      { id: "rewards", label: "Premiações", icon: Trophy, employeeAccess: false },
-      { id: "corridas", label: "Corridas", icon: Flag, employeeAccess: false },
-      { id: "goals", label: "Metas", icon: Target, employeeAccess: false },
-      { id: "tools", label: "Ferramentas", icon: Wrench, employeeAccess: false },
-      { id: "audit", label: "Auditoria", icon: Activity, employeeAccess: false },
+      { id: "settings", label: "Configurações", icon: Settings, employeeAccess: false, keywords: ["taxa", "taxas", "limite por venda", "prazo do cartao", "retencao", "reserva"] },
+      { id: "error-logs", label: "Erros do site", icon: Bug, employeeAccess: false, keywords: ["erro", "error logs", "logs"] },
+      { id: "notifications", label: "Avisos aos sellers", icon: Bell, employeeAccess: false, keywords: ["notificacoes", "aviso", "comunicado"] },
+      { id: "support", label: "Suporte", icon: MessageSquare, employeeAccess: false, keywords: ["chamados", "tickets", "atendimento"] },
+      { id: "rewards", label: "Premiações", icon: Trophy, employeeAccess: false, keywords: ["premios", "placas", "resgates"] },
+      { id: "corridas", label: "Corridas", icon: Flag, employeeAccess: false, keywords: ["temporada", "corrida de faturamento"] },
+      { id: "goals", label: "Metas", icon: Target, employeeAccess: false, keywords: ["meta de faturamento"] },
+      { id: "tools", label: "Ferramentas", icon: Wrench, employeeAccess: false, keywords: ["pausar pagamentos", "manutencao"] },
+      { id: "audit", label: "Auditoria", icon: ScrollText, employeeAccess: false, keywords: ["quem fez", "registro de acoes"] },
     ],
   },
 ];
+
+/** Ícone de cada seção no menu lateral. */
+export const SECTION_ICONS: Record<string, LucideIcon> = { core: LayoutDashboard, treasury: Wallet, team: UserCog, risk: ShieldCheck, content: Package, system: Settings };
+
+/** Atalhos da barra de baixo (abaixo de 1280px). As outras telas abrem pelo "Menu". */
+export const TABBAR_IDS = ["god-mode", "withdrawals", "sellers", "transactions"] as const;
+/** Nome curto na barra de baixo, quando o do menu não cabe. */
+export const TABBAR_LABEL: Record<string, string> = { "god-mode": "Início" };
 
 export const ALL_TAB_IDS = new Set(NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.id)));
 export const EMPLOYEE_ALLOWED_TABS = new Set(NAV_SECTIONS.flatMap((s) => s.items.filter((i) => i.employeeAccess).map((i) => i.id)));
@@ -108,7 +124,7 @@ export function canOpenTab(tabId: string, { isEmployee, hasSupportPerm }: Access
   return EMPLOYEE_ALLOWED_TABS.has(tabId) || (tabId === "support" && hasSupportPerm);
 }
 
-/** Aba que de fato abre para o `?tab=` da URL: desconhecida ou proibida cai no Dashboard (liberado para todos). */
+/** Aba que de fato abre para o `?tab=` da URL: desconhecida ou proibida cai na Visão geral (liberada para todos). */
 export function resolveActiveTab(urlTab: string, access: Access): string {
   if (canOpenTab(urlTab, access)) return urlTab;
   return DEFAULT_TAB;
@@ -123,13 +139,29 @@ export function sectionsFor(access: Access): NavSection[] {
 
 const fold = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
-/** Filtro da busca do menu: ignora acento e caixa ("comissoes" acha "Comissões Staff"). */
+/** Filtro da busca do menu: ignora acento e caixa ("comissoes" acha "Comissões") e acha também pela seção e pelas palavras-chave ("kyc" acha Verificações). */
 export function searchSections(sections: NavSection[], query: string): NavSection[] {
   const q = fold(query);
   if (!q) return sections;
   return sections
-    .map((s) => ({ ...s, items: s.items.filter((i) => fold(i.label).includes(q) || fold(s.label).includes(q)) }))
+    .map((s) => ({ ...s, items: s.items.filter((i) => fold(i.label).includes(q) || fold(s.label).includes(q) || (i.keywords ?? []).some((k) => fold(k).includes(q))) }))
     .filter((s) => s.items.length > 0);
+}
+
+export interface TabHit { id: string; label: string; section: string; icon: LucideIcon }
+
+/** Resultados da busca de telas, na ordem do menu: primeiro as que batem no nome, depois as que batem por seção ou palavra-chave. */
+export function searchTabs(sections: NavSection[], query: string): TabHit[] {
+  const q = fold(query);
+  if (!q) return [];
+  const hits = searchSections(sections, query).flatMap((s) => s.items.map((i) => ({ id: i.id, label: i.label, section: s.label, icon: i.icon })));
+  return [...hits.filter((h) => fold(h.label).includes(q)), ...hits.filter((h) => !fold(h.label).includes(q))];
+}
+
+/** Seção e nome de uma tela, para o caminho do cabeçalho. */
+export function tabPlace(tabId: string): { section: string; label: string } | null {
+  for (const s of NAV_SECTIONS) { const item = s.items.find((i) => i.id === tabId); if (item) return { section: s.label, label: item.label }; }
+  return null;
 }
 
 /* ───────────── Período ───────────── */

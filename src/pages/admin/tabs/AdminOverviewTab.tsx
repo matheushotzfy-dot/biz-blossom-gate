@@ -1,533 +1,209 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
-import React from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Inbox, Receipt } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { uniqueChannelName } from "@/lib/realtime";
-import {
-  Users, CheckCircle2, XCircle, CreditCard, Package, Percent, ShieldAlert, Radio, AlertCircle, Wallet, ArrowUpRight, RefreshCw,
-  type LucideIcon,
-} from "lucide-react";
 import type { Tables } from "@/integrations/supabase/types";
-import { cn, isApprovedTransaction } from "@/lib/utils";
-import { TransactionDetailPanel } from "@/components/transactions/TransactionDetailPanel";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { PremiumPanel, PremiumMetric, PremiumMetricGrid, premiumTable } from "./AdminPremium";
-import { AdminOverviewMetrics } from "@/features/admin-finance/AdminOverviewMetrics";
+import {
+  AdminButton, AdminPage, DataTable, DetailSheet, EmptyState, IdentityCell, MoneyCell, Notice, Section, SkeletonRows, StatusBadge, ViewTabs,
+  count, money, type Column,
+} from "@/features/admin-ui";
+import { useAdminQueues, type QueueRow } from "@/features/admin-ui/adminQueues";
+import { AdminOverviewMetrics, PaymentMethods, useOverviewMetrics } from "@/features/admin-finance/AdminOverviewMetrics";
+import { VolumeChart } from "@/features/admin-finance/OverviewCharts";
+import { waitingLabel } from "@/features/admin-finance/format";
 import { AdminAlertsBanner } from "@/components/admin/AdminAlertsBanner";
+import { txCardMeta, txColumns, txRowLabel } from "@/features/admin-transactions/TransactionRows";
+import { TransactionSheet } from "@/features/admin-transactions/TransactionSheet";
+import { friendlyError } from "@/lib/friendlyError";
 
-interface Dispute {
-  id: string; type: string; status: string; seller_user_id: string;
-  amount: number; created_at: string; transaction_id: string | null;
-}
+type Tx = Tables<"transactions">;
+type Withdrawal = Tables<"withdrawals">;
 
 interface Props {
-  transactions: Tables<"transactions">[];
+  transactions: Tx[];
   profiles: Tables<"profiles">[];
   products: Tables<"products">[];
-  withdrawals: Tables<"withdrawals">[];
+  withdrawals: Withdrawal[];
   onWithdrawalAction: (id: string, action: "approved" | "rejected") => void;
-  fmtCurrency: (v: number) => string;
-  isEmployee?: boolean;
   dateRange?: { from: Date; to: Date };
   onNavigate?: (tabId: string) => void;
-  financialOverview?: AdminFinancialOverview | null;
+  /** A carga da casca falhou antes de trazer qualquer dado: listas vazias NÃO querem dizer "nenhum". */
+  loadFailed?: boolean;
 }
 
-export interface AdminFinancialOverview {
-  summary?: { gross_volume?: number; net_volume?: number; platform_fees?: number; acquirer_fees?: number; profit?: number; total_count?: number; approved_count?: number; pending_count?: number; chargeback_count?: number; refunded_amount?: number; retained_amount?: number; simulated_count?: number; active_sellers?: number };
-  month?: { gross_volume?: number; approved_count?: number; platform_fees?: number; profit?: number };
-  operations?: { pending_withdrawals_count?: number; pending_withdrawals_amount?: number; open_disputes_count?: number; open_disputes_amount?: number };
+type View = "waiting" | "sales";
+const LIVE_ROWS = 10;
+/** Saque a partir deste valor ganha a etiqueta "Valor alto". */
+export const HIGH_WITHDRAWAL = 5000;
+
+const WD_TYPE: Record<string, string> = { pix: "Pix", pix_copy_paste: "Pix copia e cola", crypto: "Cripto" };
+export function withdrawalType(w: Withdrawal): string {
+  const raw = String((w as { withdrawal_type?: string | null }).withdrawal_type ?? "pix");
+  if (raw === "crypto") {
+    const c = w as { crypto_currency?: string | null; crypto_network?: string | null };
+    return [c.crypto_currency || "Cripto", c.crypto_network].filter(Boolean).join(" na rede ");
+  }
+  return WD_TYPE[raw] ?? "Pix";
 }
+const isCrypto = (w: Withdrawal) => (w as { withdrawal_type?: string | null }).withdrawal_type === "crypto";
 
-type Tone = "primary" | "success" | "warning" | "destructive" | "info" | "neutral";
+/**
+ * Visão geral: o dinheiro do período e a fila do que espera decisão. Números, alertas, "Esperando você" (contado no
+ * servidor, o mesmo número do menu) e "Últimas vendas" (abre a ficha da venda), um gráfico e as formas de pagamento.
+ */
+export default function AdminOverviewTab({ transactions, profiles, products, withdrawals, onWithdrawalAction, dateRange, onNavigate, loadFailed }: Props) {
+  const [view, setView] = useState<View>("waiting");
+  const [selected, setSelected] = useState<Tx | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [live, setLive] = useState<Tx[]>([]);
+  const metrics = useOverviewMetrics(dateRange);
+  const queues = useAdminQueues(true);
 
-/* ═════════════════════════════════════════════════════════════
-   PREMIUM KIT — soft surfaces, generous radius, semantic tokens
-   Inspired by AdminTopSellersTab. Works in light + dark via the
-   admin-shell token cascade.
-   ═════════════════════════════════════════════════════════════ */
-
-const TONE_TEXT: Record<Tone, string> = {
-  primary:     "text-primary",
-  success:     "text-success",
-  warning:     "text-warning",
-  destructive: "text-destructive",
-  info:        "text-info",
-  neutral:     "text-foreground",
-};
-const TONE_PILL: Record<Tone, string> = {
-  primary:     "bg-primary/10 text-primary border-primary/20",
-  success:     "bg-success/10 text-success border-success/20",
-  warning:     "bg-warning/10 text-warning border-warning/20",
-  destructive: "bg-destructive/10 text-destructive border-destructive/20",
-  info:        "bg-info/10 text-info border-info/20",
-  neutral:     "bg-muted/40 text-muted-foreground border-border/60",
-};
-
-function Pill({ tone = "neutral", children, className }: {
-  tone?: Tone; children: React.ReactNode; className?: string;
-}) {
-  return (
-    <span className={cn(
-      "inline-flex items-center gap-1 h-[22px] px-2 rounded-full border text-[11.5px] font-semibold",
-      TONE_PILL[tone], className,
-    )}>
-      {children}
-    </span>
-  );
-}
-
-/* ═════════════════════════════════════════════════════════════
-   COMPONENT
-   ═════════════════════════════════════════════════════════════ */
-
-export default function AdminOverviewTab({
-  transactions, profiles, products, withdrawals,
-  onWithdrawalAction, fmtCurrency,
-  isEmployee = false, dateRange, onNavigate, financialOverview,
-}: Props) {
-  const [disputes, setDisputes] = useState<Dispute[]>([]);
-  // MEDs abertos e bloqueios anti-fraude vêm de consultas próprias: "carregando" e "falhou" nunca podem aparecer como "nenhum".
-  const [extras, setExtras] = useState<{ disputes: "loading" | "ok" | "error"; fraud: "loading" | "ok" | "error" }>({ disputes: "loading", fraud: "loading" });
-  const [realtimeTx, setRealtimeTx] = useState<Tables<"transactions">[]>([]);
-  const [fraudLogs, setFraudLogs] = useState<Tables<"fraud_logs">[]>([]);
-  const [selectedTx, setSelectedTx] = useState<Tables<"transactions"> | null>(null);
-
-  const productsMap = useMemo(() => {
-    const m: Record<string, string> = {};
-    products.forEach(p => { m[p.id] = p.name; });
-    return m;
-  }, [products]);
-  const sellerFor = (uid: string) => {
-    const p = profiles.find(pr => pr.user_id === uid);
-    return p ? { full_name: p.full_name, email: p.email, nickname: p.nickname } : null;
-  };
-
-  const loadExtras = useCallback(async () => {
-    setExtras({ disputes: "loading", fraud: "loading" });
-    const [dRes, fRes] = await Promise.all([
-      supabase.from("disputes").select("id,type,status,seller_user_id,amount,created_at,transaction_id")
-        .in("type", ["medpix", "pre_med_pix"]).in("status", ["open", "in_review"]).order("created_at", { ascending: false }).limit(200),
-      supabase.from("fraud_logs").select("*").order("created_at", { ascending: false }).limit(20),
-    ]);
-    if (dRes.error) setExtras((e) => ({ ...e, disputes: "error" }));
-    else { setDisputes((dRes.data ?? []) as Dispute[]); setExtras((e) => ({ ...e, disputes: "ok" })); }
-    if (fRes.error) setExtras((e) => ({ ...e, fraud: "error" }));
-    else { setFraudLogs(fRes.data ?? []); setExtras((e) => ({ ...e, fraud: "ok" })); }
-  }, []);
-
-  useEffect(() => { void loadExtras(); }, [loadExtras]);
-
+  // Só escuta vendas novas quando o período chega até agora; com "Ontem", a lista é a do período e fica parada.
+  const listening = !dateRange || dateRange.to.getTime() >= Date.now() - 60_000;
+  useEffect(() => { setLive(transactions.slice(0, 25)); }, [transactions]);
   useEffect(() => {
-    setRealtimeTx(transactions.slice(0, 25));
-  }, [transactions]);
-
-  useEffect(() => {
+    if (!listening) return;
     const channel = supabase
       .channel(uniqueChannelName("admin-god-mode-tx"))
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "transactions" }, (payload) => {
-        const row = payload.new as Tables<"transactions">;
+        const row = payload.new as Tx;
         if (row.is_simulated) return; // a lista do painel nunca mostra venda simulada
-        setRealtimeTx(prev => [row, ...prev.filter(t => t.id !== row.id)].slice(0, 25));
+        setLive((prev) => [row, ...prev.filter((t) => t.id !== row.id)].slice(0, 25));
       })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "transactions" }, (payload) => {
-        const row = payload.new as Tables<"transactions">;
-        setRealtimeTx(prev => prev.map(t => t.id === row.id ? row : t));
+        const row = payload.new as Tx;
+        setLive((prev) => prev.map((t) => (t.id === row.id ? row : t)));
       })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, []);
+  }, [listening]);
 
-  /* ── Computations (preserved verbatim) ── */
-  const allTx = transactions;
-  const approved = useMemo(() => allTx.filter(t => isApprovedTransaction(t.status)), [allTx]);
-  const filteredTx = useMemo(() => {
-    if (!dateRange) return allTx;
-    return allTx.filter(t => { const d = new Date(t.created_at); return d >= dateRange.from && d <= dateRange.to; });
-  }, [allTx, dateRange]);
-  const filteredApproved = useMemo(() => filteredTx.filter(t => isApprovedTransaction(t.status)), [filteredTx]);
+  const profileOf = useMemo(() => new Map(profiles.map((p) => [p.user_id, p])), [profiles]);
+  const productName = useMemo(() => new Map(products.map((p) => [p.id, p.name])), [products]);
+  const nameOf = (id: string) => { const p = profileOf.get(id); return p?.full_name || p?.email || `Conta ${id.slice(0, 8)}`; };
+  const productOf = (id: string | null) => (id ? productName.get(id) ?? `Produto ${id.slice(0, 8)}` : "Sem produto");
 
-  const pendingWd = withdrawals.filter(w => w.status === "pending");
-  const pendingMeds = disputes;
-  const kycWaiting = profiles.filter(p => p.account_status === "pending_review").length;
-  const summaryTotalCount = Number(financialOverview?.summary?.total_count ?? filteredTx.length);
-  const summaryApprovedCount = Number(financialOverview?.summary?.approved_count ?? filteredApproved.length);
-  const conversionRate = summaryTotalCount > 0 ? (summaryApprovedCount / summaryTotalCount * 100).toFixed(1) : "0.0";
-  const sameDay = dateRange ? dateRange.from.toDateString() === dateRange.to.toDateString() : false;
-  const rangeLabel = dateRange ? (sameDay ? `em ${dateRange.from.toLocaleDateString("pt-BR")}` : `de ${dateRange.from.toLocaleDateString("pt-BR")} a ${dateRange.to.toLocaleDateString("pt-BR")}`) : "no período selecionado";
+  const pendingWd = useMemo(() => withdrawals.filter((w) => w.status === "pending").sort((a, b) => a.created_at.localeCompare(b.created_at)), [withdrawals]);
+  const rows = queues.data ?? [];
+  const waiting = rows.reduce((n, q) => n + q.count, 0);
+  const wdQueue = rows.find((q) => q.tabId === "withdrawals");
+  const wdCount = wdQueue?.count ?? pendingWd.length;
 
-  const statusLabelMap: Record<string, string> = {
-    completed: "Pago", approved: "Pago", paid: "Pago", pending: "Pendente", processing: "Processando", waiting_payment: "Aguardando",
-    failed: "Recusado", refused: "Recusado", expired: "Expirado", cancelled: "Cancelado", canceled: "Cancelado",
-    refunded: "Estornado", partially_refunded: "Estorno parcial", chargeback: "Chargeback",
-  };
-  const statusToneMap: Record<string, Tone> = {
-    completed: "success", approved: "success", paid: "success", pending: "warning", processing: "warning", waiting_payment: "warning",
-    failed: "destructive", refused: "destructive", expired: "neutral", cancelled: "neutral", canceled: "neutral",
-    refunded: "info", partially_refunded: "info", chargeback: "destructive",
-  };
-  const methodLabelMap: Record<string, string> = { pix: "PIX", credit_card: "Cartão", boleto: "Boleto" };
+  const queueColumns: Column<QueueRow>[] = [
+    { key: "label", header: "Fila", cell: (q) => <IdentityCell primary={<span style={q.count ? undefined : { color: "var(--au-soft)", fontWeight: 500 }}>{q.label}</span>} secondary={q.count && q.oldest ? `O mais antigo espera ${waitingLabel(q.oldest).replace(/^há /, "")}` : undefined} /> },
+    { key: "count", header: "Itens", align: "end", tabular: true, width: 96, card: "aside", cell: (q) => <MoneyCell value={count(q.count)} tone={q.count ? undefined : "soft"} /> },
+    { key: "amount", header: "Valor", align: "end", tabular: true, width: 160, card: (q) => (q.amount ? undefined : "hide"), cell: (q) => (q.amount ? <MoneyCell value={money(q.amount)} /> : <span style={{ color: "var(--au-soft)" }}>—</span>) },
+    { key: "act", header: "", align: "end", width: 120, card: (q) => (q.tabId === "withdrawals" && q.count > 0 ? undefined : "hide"), cell: (q) => (q.tabId === "withdrawals" && q.count > 0 ? <AdminButton size="sm" onClick={() => setQueueOpen(true)}>Ver fila</AdminButton> : null) },
+  ];
 
+  const salesColumns = txColumns({ nameOf, productOf });
+  const salesRows = live.slice(0, LIVE_ROWS);
 
-  /* ── Employee view ── */
-  if (isEmployee) {
-    return (
-      <div className="space-y-6 animate-fade-in">
-        <AdminPageHeader
-          title="Visão geral"
-          subtitle="Acesso restrito às operações que a sua função permite."
-        />
-        <PremiumMetricGrid cols={4}>
-          <PremiumMetric icon={Users} label="Sellers" value={String(profiles.length)} sub="Cadastrados" />
-          <PremiumMetric icon={Package} label="Produtos" value={String(products.length)} sub={`${products.filter(p => p.status === "active").length} ativos`} />
-          <PremiumMetric icon={CreditCard} label="Transações" value={String(allTx.length)} sub={`${approved.length} aprovadas`} />
-          <PremiumMetric icon={Percent} label="Conversão" value={`${conversionRate}%`} sub={`${summaryApprovedCount.toLocaleString("pt-BR")}/${summaryTotalCount.toLocaleString("pt-BR")}`} />
-        </PremiumMetricGrid>
-      </div>
-    );
-  }
-
-  /* ═════════════════════════════════════════════════════════════
-     ADMIN VIEW
-     ═════════════════════════════════════════════════════════════ */
   return (
-    <div className="space-y-6 animate-fade-in">
-      {/* ── Hero (matches seller Financeiro aesthetic) ── */}
-      <AdminPageHeader
-        title="Visão geral"
-        subtitle={`Como a operação foi ${rangeLabel}, e o que está esperando uma decisão sua.`}
-      />
+    <AdminPage
+      title="Visão geral"
+      description="Vendas do período e o que espera uma decisão sua."
+      actions={wdCount > 0 && onNavigate ? <AdminButton variant="primary" onClick={() => onNavigate("withdrawals")}>Revisar saques</AdminButton> : undefined}
+    >
+      <AdminOverviewMetrics query={metrics} onNavigate={onNavigate} />
+      <AdminAlertsBanner isAdmin />
 
-      {/* ── Alertas críticos abertos ── */}
-      <AdminAlertsBanner isAdmin={!isEmployee} />
-
-
-
-      {/* ── O que espera uma decisão ── */}
-      <nav aria-label="Esperando você" className="ov-queue">
-        {([
-          { tab: "withdrawals", icon: Wallet, label: "Saques em revisão", count: pendingWd.length, sub: pendingWd.length ? fmtCurrency(pendingWd.reduce((n, w) => n + Number(w.amount), 0)) : "Fila vazia", hot: pendingWd.length > 0 },
-          { tab: "kyc", icon: Users, label: "Verificações para analisar", count: kycWaiting, sub: kycWaiting ? "Cadastros com documentos enviados" : "Fila vazia", hot: kycWaiting > 0 },
-          { tab: "medpix", icon: AlertCircle, label: "MEDs em aberto", count: extras.disputes === "ok" ? pendingMeds.length : null, sub: extras.disputes === "ok" ? (pendingMeds.length ? fmtCurrency(pendingMeds.reduce((n, d) => n + Number(d.amount), 0)) : "Nenhum em aberto") : extras.disputes === "error" ? "Não carregou" : "Carregando", hot: pendingMeds.length > 0 },
-          { tab: "risk-compliance", icon: ShieldAlert, label: "Bloqueios anti-fraude", count: extras.fraud === "ok" ? fraudLogs.length : null, sub: extras.fraud === "ok" ? (fraudLogs.length ? "Os mais recentes" : "Nenhum recente") : extras.fraud === "error" ? "Não carregou" : "Carregando", hot: false },
-        ] as const).map(q => (
-          <button key={q.tab} type="button" className="ov-queue-item" data-hot={q.hot ? "true" : undefined} onClick={() => onNavigate?.(q.tab)}>
-            <span className="ov-queue-icon"><q.icon className="h-4 w-4" /></span>
-            <span className="ov-queue-text"><b>{q.label}</b><small>{q.sub}</small></span>
-            <span className="ov-queue-count">{q.count ?? "–"}</span>
-          </button>
-        ))}
-      </nav>
-
-      <AdminOverviewMetrics dateRange={dateRange} refreshSignal={financialOverview} onNavigate={onNavigate} />
-
-      {/* ── Atividade e filas, lado a lado no computador ── */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] xl:items-start">
-        <div>
-          <PremiumPanel
-            title="Atividade ao vivo"
-            icon={Radio}
-            eyebrow={`${realtimeTx.length} eventos em tempo real`}
-          >
-            <div className={premiumTable.wrapper}>
-              <table className={premiumTable.table}>
-                <thead>
-                  <tr className={premiumTable.headRow}>
-                    <th className={cn(premiumTable.th, "px-3 sm:px-5")}>Status</th>
-                    <th className={cn(premiumTable.th, "px-3 sm:px-5")}>Cliente</th>
-                    <th className={cn(premiumTable.th, "hidden px-3 sm:table-cell sm:px-5")}>Método</th>
-                    <th className={cn(premiumTable.th, "px-3 text-right sm:px-5")}>Valor</th>
-                    <th className={cn(premiumTable.th, "hidden px-3 text-right sm:table-cell sm:px-5")}>Hora</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {realtimeTx.length === 0 && (
-                    <tr><td colSpan={5} className="py-12 text-center text-xs font-bold text-muted-foreground">Nenhuma transação neste período. Novas vendas aparecem aqui na hora.</td></tr>
-                  )}
-                  {realtimeTx.slice(0, 8).map(t => {
-                    const tone = statusToneMap[t.status] || "neutral";
-                    return (
-                      <tr key={t.id} className={cn(premiumTable.row, "cursor-pointer")} onClick={() => setSelectedTx(t)}>
-                        <td className={cn(premiumTable.td, "px-3 sm:px-5")}><Pill tone={tone}>{statusLabelMap[t.status] || t.status}</Pill></td>
-                        <td className={cn(premiumTable.td, "max-w-[120px] truncate px-3 text-xs font-bold text-foreground sm:max-w-[180px] sm:px-5")}>
-                          {t.customer_name || "Anônimo"}
-                        </td>
-                        <td className={cn(premiumTable.td, "hidden text-[12.5px] text-muted-foreground sm:table-cell")}>
-                          {methodLabelMap[t.payment_method ?? ""] || t.payment_method || "—"}
-                        </td>
-                        <td className={cn(premiumTable.td, "px-3 text-right text-xs font-black text-foreground tabular-nums sm:px-5")}>
-                          {fmtCurrency(Number(t.amount))}
-                          <span className="block text-[10px] font-bold text-muted-foreground sm:hidden">
-                            {new Date(t.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
-                          </span>
-                        </td>
-                        <td className={cn(premiumTable.td, "hidden text-right text-[10.5px] font-bold text-muted-foreground tabular-nums sm:table-cell")}>
-                          {new Date(t.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </PremiumPanel>
-        </div>
-
-        <PremiumPanel
-          title={`Saques em revisão (${pendingWd.length})`}
-          icon={Wallet}
-          action={onNavigate && (
-            <button onClick={() => onNavigate("withdrawals")}
-                    className="ov-link">
-              Ver todos
-            </button>
-          )}
-        >
-          {pendingWd.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 py-10 text-muted-foreground">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border/60 bg-muted/30">
-                <CheckCircle2 className="h-5 w-5 opacity-50" />
-              </div>
-              <p className="text-xs font-bold">Nenhum saque pendente</p>
-            </div>
+      <div>
+        <ViewTabs<View> label="Listas da visão geral" value={view} onChange={setView} panelId="ov-lista"
+          tabs={[{ value: "waiting", label: "Esperando você", count: queues.data ? waiting : null }, { value: "sales", label: "Últimas vendas" }]} />
+        <div id="ov-lista" role="tabpanel" style={{ marginTop: 16 }}>
+          {view === "waiting" ? (
+            <DataTable<QueueRow>
+              caption="Filas que esperam decisão"
+              columns={queueColumns}
+              rows={[...rows].sort((a, b) => Number(b.count > 0) - Number(a.count > 0))}
+              rowKey={(q) => q.tabId}
+              onRowClick={onNavigate ? (q) => onNavigate(q.tabId) : undefined}
+              rowLabel={(q) => `Abrir ${q.label}`}
+              loading={queues.isPending}
+              error={queues.isError ? { title: "Não foi possível conferir as filas.", text: friendlyError(queues.error, "Tente de novo em instantes."), onRetry: () => void queues.refetch(), retrying: queues.isFetching } : null}
+              empty={<EmptyState icon={Inbox} title="Nada esperando decisão" />}
+            />
           ) : (
-            <div className="max-h-[340px] overflow-y-auto -mx-2">
-              {pendingWd.slice(0, 10).map(w => {
-                const sp = profiles.find(p => p.user_id === w.user_id);
-                const isNew = sp ? (Date.now() - new Date(sp.created_at).getTime()) / (1000 * 60 * 60 * 24) < 30 : false;
-                const isHigh = Number(w.amount) >= 5000;
+            <DataTable<Tx>
+              caption="Últimas vendas do período"
+              columns={salesColumns}
+              rows={loadFailed ? [] : salesRows}
+              rowKey={(t) => t.id}
+              onRowClick={setSelected}
+              rowLabel={txRowLabel}
+              cardMeta={txCardMeta}
+              error={loadFailed ? { title: "Não foi possível carregar as vendas.", text: "Use o \"Tentar de novo\" do aviso no topo." } : null}
+              empty={<EmptyState icon={Receipt} title="Nenhuma venda neste período" text={listening ? "Vendas novas aparecem aqui assim que chegam." : undefined} />}
+              footer={<>
+                <span className="au-pager-text">{listening ? "As mais recentes, atualizadas ao vivo" : "As mais recentes do período"}</span>
+                {onNavigate && <AdminButton size="sm" onClick={() => onNavigate("transactions")}>Abrir Transações</AdminButton>}
+              </>}
+            />
+          )}
+        </div>
+      </div>
+
+      <div className="au-split">
+        {metrics.data ? <VolumeChart data={metrics.data} /> : <Section boxed title="Volume do período"><SkeletonRows rows={4} /></Section>}
+        <Section boxed title="Formas de pagamento" description="Quantas cobranças de cada forma viraram venda paga.">
+          {metrics.data ? <PaymentMethods methods={metrics.data.methods} /> : metrics.isError ? <p className="au-empty-text">Não carregou.</p> : <SkeletonRows rows={2} />}
+        </Section>
+      </div>
+
+      <TransactionSheet tx={selected} onClose={() => setSelected(null)} productOf={productOf}
+        sellerOf={(id) => ({ name: nameOf(id), email: profileOf.get(id)?.email ?? null })} onNavigate={onNavigate} />
+
+      <WithdrawalQueue open={queueOpen} onClose={() => setQueueOpen(false)} rows={pendingWd} failed={!!loadFailed}
+        sellerOf={(id) => profileOf.get(id) ?? null} onReject={(id) => { setQueueOpen(false); onWithdrawalAction(id, "rejected"); }}
+        onOpenTab={onNavigate ? () => { setQueueOpen(false); onNavigate("withdrawals"); } : undefined} />
+    </AdminPage>
+  );
+}
+
+/** Fila de saques na ficha lateral: mais antigos primeiro, com o tipo, há quanto tempo espera e a ação possível. */
+function WithdrawalQueue({ open, onClose, rows, failed, sellerOf, onReject, onOpenTab }: {
+  open: boolean; onClose: () => void; rows: Withdrawal[]; failed: boolean;
+  sellerOf: (id: string) => Tables<"profiles"> | null;
+  onReject: (id: string) => void;
+  onOpenTab?: () => void;
+}) {
+  const total = rows.reduce((n, w) => n + Number(w.amount), 0);
+  return (
+    <DetailSheet open={open} onClose={onClose} title="Saques na fila" subtitle={rows.length ? `${rows.length === 1 ? "1 pedido" : `${count(rows.length)} pedidos`}, ${money(total)}` : undefined}
+      footer={onOpenTab ? <AdminButton variant="primary" onClick={onOpenTab}>Abrir Saques</AdminButton> : undefined}>
+      <div style={{ paddingTop: 16 }}>
+        <Notice tone="info">Saque por Pix só se aprova com uma adquirente configurada; recusar continua valendo. Saque em cripto se conclui em Saques, com "Informar envio".</Notice>
+      </div>
+      {failed ? <EmptyState title="Não foi possível carregar a fila" text={"Use o \"Tentar de novo\" do aviso no topo."} />
+        : rows.length === 0 ? <EmptyState title="Nenhum saque na fila" />
+          : (
+            <ul className="au-wdq">
+              {rows.map((w) => {
+                const seller = sellerOf(w.user_id);
+                const isNew = seller ? Date.now() - new Date(seller.created_at).getTime() < 30 * 86400000 : false;
                 return (
-                  <div key={w.id} className="flex items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-muted/30">
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-0.5 flex flex-wrap items-center gap-1.5">
-                        <span className="font-display text-sm font-black text-foreground tabular-nums">
-                          {fmtCurrency(Number(w.amount))}
-                        </span>
-                        {isHigh && <Pill tone="warning">Alto</Pill>}
-                        {isNew && <Pill tone="info">Novo</Pill>}
-                      </div>
-                      <p className="truncate text-[10.5px] font-bold text-muted-foreground">
-                        {sp?.full_name || "Sem nome"}{sp?.email ? ` (${sp.email})` : ""}
-                      </p>
+                  <li key={w.id}>
+                    <div className="au-wdq-main">
+                      <b>{money(Number(w.amount))}</b>
+                      <span>{seller?.full_name || seller?.email || `Conta ${w.user_id.slice(0, 8)}`}</span>
+                      <small>{withdrawalType(w)}, pedido {waitingLabel(w.created_at)}</small>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span title="Aprovar saque depende de uma adquirente configurada. Recusar continua disponível." className="hidden text-[10.5px] font-bold text-muted-foreground sm:inline">
-                        Aprovação indisponível
-                      </span>
-                      <button onClick={() => onWithdrawalAction(w.id, "rejected")}
-                              aria-label={`Recusar saque de ${fmtCurrency(Number(w.amount))}`}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 text-[10.5px] font-black text-destructive hover:bg-destructive/15">
-                        <XCircle className="h-3.5 w-3.5" /> Recusar
-                      </button>
+                    <div className="au-wdq-tags">
+                      {Number(w.amount) >= HIGH_WITHDRAWAL && <StatusBadge tone="warn">Valor alto</StatusBadge>}
+                      {isNew && <StatusBadge tone="info">Conta nova</StatusBadge>}
                     </div>
-                  </div>
+                    <div className="au-wdq-act">
+                      {isCrypto(w)
+                        ? (onOpenTab ? <AdminButton size="sm" onClick={onOpenTab}>Informar envio em Saques</AdminButton> : null)
+                        : <AdminButton size="sm" variant="danger" aria-label={`Recusar saque de ${money(Number(w.amount))}`} onClick={() => onReject(w.id)}>Recusar</AdminButton>}
+                    </div>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
-        </PremiumPanel>
-      </div>
-
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-2 xl:items-start">
-      {/* ── MEDs ── */}
-      <PremiumPanel
-        title={extras.disputes === "ok" ? `MEDs pendentes (${pendingMeds.length})` : "MEDs pendentes"}
-        icon={AlertCircle}
-        action={onNavigate && (
-          <button onClick={() => onNavigate("medpix")}
-                  className="ov-link">
-            Ver todos
-          </button>
-        )}
-      >
-        {extras.disputes === "loading" ? (
-          <p role="status" className="py-10 text-center text-xs font-bold text-muted-foreground">Carregando…</p>
-        ) : extras.disputes === "error" ? (
-          <ExtraError text="Não foi possível carregar os MEDs em aberto." onRetry={() => { void loadExtras(); }} />
-        ) : pendingMeds.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-10 text-muted-foreground">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border/60 bg-muted/30">
-              <CheckCircle2 className="h-5 w-5 opacity-50" />
-            </div>
-            <p className="text-xs font-bold">Nenhum MED em aberto</p>
-          </div>
-        ) : (
-          <div className={premiumTable.wrapper}>
-            <table className={premiumTable.table}>
-              <thead>
-                <tr className={premiumTable.headRow}>
-                  <th className={premiumTable.th}>Valor</th>
-                  <th className={premiumTable.th}>Tipo</th>
-                  <th className={premiumTable.th}>Status</th>
-                  <th className={premiumTable.th}>Seller</th>
-                  <th className={premiumTable.th}>TX</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pendingMeds.slice(0, 10).map(d => {
-                  const tx = transactions.find(t => t.id === d.transaction_id);
-                  const seller = profiles.find(p => p.user_id === d.seller_user_id);
-                  return (
-                    <tr key={d.id} className={cn(premiumTable.row, "cursor-pointer")}
-                        onClick={() => onNavigate?.("medpix")}>
-                      <td className={cn(premiumTable.td, "font-display text-sm font-black text-foreground tabular-nums")}>
-                        {fmtCurrency(Number(d.amount))}
-                      </td>
-                      <td className={premiumTable.td}>
-                        <Pill tone="destructive">{d.type === "medpix" ? "MED" : d.type === "pre_med_pix" ? "Pre-MED" : "Reemb"}</Pill>
-                      </td>
-                      <td className={premiumTable.td}>
-                        <Pill tone="warning">{d.status === "open" ? "Aberto" : "Em análise"}</Pill>
-                      </td>
-                      <td className={cn(premiumTable.td, "max-w-[200px] truncate text-xs font-bold text-foreground")}>
-                        {seller?.full_name || "—"}
-                      </td>
-                      <td className={cn(premiumTable.td, "font-mono text-[10.5px] text-muted-foreground")}>
-                        {d.transaction_id?.slice(0, 8) || "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </PremiumPanel>
-
-      {/* ── Fraud blocks ── */}
-      <PremiumPanel title="Bloqueios anti-fraude" icon={ShieldAlert}>
-        {extras.fraud === "loading" ? (
-          <p role="status" className="py-10 text-center text-xs font-bold text-muted-foreground">Carregando…</p>
-        ) : extras.fraud === "error" ? (
-          <ExtraError text="Não foi possível carregar os bloqueios anti-fraude." onRetry={() => { void loadExtras(); }} />
-        ) : fraudLogs.length > 0 ? (
-          <div className="grid max-h-[320px] grid-cols-1 gap-2.5 overflow-y-auto md:grid-cols-2">
-            {fraudLogs.slice(0, 20).map((f) => (
-              <div key={f.id} className="rounded-xl border border-destructive/20 bg-destructive/5 px-3.5 py-2.5">
-                <div className="mb-1.5 flex items-center gap-2">
-                  <span className="h-1.5 w-1.5 rounded-full bg-destructive" />
-                  <span className="truncate text-xs font-black text-destructive">
-                    {f.block_reason || "Blocked"}
-                  </span>
-                  <span className="ml-auto text-[10px] font-bold text-muted-foreground tabular-nums">
-                    {new Date(f.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {f.block_type && <Pill tone="destructive">{f.block_type}</Pill>}
-                  {f.matched_type && <Pill tone="warning">{f.matched_type}</Pill>}
-                  {f.customer_email && (
-                    <span className="truncate text-[10.5px] font-bold text-muted-foreground">
-                      {f.customer_email}
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="py-10 text-center text-xs font-bold text-muted-foreground">Nenhum bloqueio recente</p>
-        )}
-      </PremiumPanel>
-      </div>
-
-      <TransactionDetailPanel
-        tx={selectedTx}
-        products={productsMap}
-        onClose={() => setSelectedTx(null)}
-        variant="admin"
-        seller={selectedTx ? sellerFor(selectedTx.user_id) : null}
-      />
-    </div>
-  );
-}
-
-/* ─── Subcomponents ───────────────────────────────────────── */
-
-function ExtraError({ text, onRetry }: { text: string; onRetry: () => void }) {
-  return (
-    <div role="alert" className="flex flex-wrap items-center justify-center gap-3 py-8 text-center">
-      <p className="text-xs font-bold text-destructive">{text}</p>
-      <button onClick={onRetry} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-[11px] font-bold text-foreground hover:bg-muted">
-        <RefreshCw className="h-3 w-3" /> Tentar de novo
-      </button>
-    </div>
-  );
-}
-
-/* ═════════════════════════════════════════════════════════════
-   PUBLIC API — backward-compatible exports for other admin tabs.
-   Now rendered in the Premium aesthetic (soft borders, generous
-   radius, semantic tokens — works in light & dark).
-   ═════════════════════════════════════════════════════════════ */
-
-export function GlassPanel({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <div className={cn(
-      "admin-card overflow-hidden rounded-[24px] border border-border/60 bg-card p-5",
-      className,
-    )}>
-      {children}
-    </div>
-  );
-}
-
-export function GlassPanelTitle({ children, color, icon }: {
-  children: React.ReactNode; color: string; icon?: React.ReactNode;
-}) {
-  const colorMap: Record<string, string> = {
-    emerald: "hsl(var(--success))", green: "hsl(var(--success))", teal: "hsl(var(--info))",
-    blue: "hsl(var(--info))", cyan: "hsl(var(--info))", indigo: "hsl(var(--primary))",
-    violet: "hsl(var(--primary))", amber: "hsl(var(--warning))", red: "hsl(var(--destructive))",
-    zinc: "hsl(var(--muted-foreground))",
-  };
-  const c = colorMap[color] || "hsl(var(--primary))";
-  return (
-    <h3 className="mb-4 flex items-center gap-2 border-b border-border/40 pb-3 font-display text-sm font-black uppercase tracking-tight text-foreground">
-      <span className="h-4 w-[3px] rounded-full" style={{ background: c }} />
-      {icon && <span style={{ color: c }} className="[&_svg]:h-4 [&_svg]:w-4">{icon}</span>}
-      {children}
-    </h3>
-  );
-}
-
-export { GlassPanel as AdminPanel, GlassPanelTitle as PanelTitle };
-
-export function AdminKpi({ icon, label, value, sub, alert, highlight, gradient }: {
-  icon: React.ReactNode; label: string; value: string; sub?: string;
-  alert?: boolean; highlight?: boolean; iconColor?: string;
-  gradient?: string; glowColor?: string;
-}) {
-  const tone: Tone =
-    alert ? "destructive" :
-    highlight ? "warning" :
-    gradient?.includes("emerald") || gradient?.includes("green") ? "success" :
-    gradient?.includes("amber") || gradient?.includes("orange") || gradient?.includes("yellow") ? "warning" :
-    gradient?.includes("red") || gradient?.includes("rose") || gradient?.includes("pink") ? "destructive" :
-    gradient?.includes("blue") || gradient?.includes("cyan") || gradient?.includes("sky") || gradient?.includes("teal") ? "info" :
-    gradient?.includes("violet") || gradient?.includes("indigo") || gradient?.includes("purple") ? "primary" :
-    "neutral";
-  return (
-    <div className="admin-card group relative overflow-hidden rounded-[24px] border border-border/60 bg-card p-5 hover:border-primary/35">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[9.5px] font-black uppercase tracking-[0.22em] text-muted-foreground/70 leading-tight">
-            {label}
-          </p>
-          <p className={cn(
-            "mt-3 break-words font-display text-2xl font-black leading-none tracking-tight tabular-nums",
-            TONE_TEXT[tone],
-          )}>
-            {value}
-          </p>
-          {sub && <p className="mt-2 truncate text-[11px] font-bold text-muted-foreground/70">{sub}</p>}
-        </div>
-        <div className={cn(
-          "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border",
-          TONE_PILL[tone],
-        )}>
-          <span className="[&_svg]:h-5 [&_svg]:w-5">{icon}</span>
-        </div>
-      </div>
-    </div>
+    </DetailSheet>
   );
 }

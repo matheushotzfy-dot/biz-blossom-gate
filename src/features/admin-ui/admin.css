@@ -1,0 +1,735 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   ADMIN DA VEMPRAPAY: o único arquivo de estilo do painel admin
+   (o `index.css` guarda só o bloco "Admin: moldura comum" das telas de entrada).
+
+   Seções
+     1. Tokens
+     2. Regras globais antigas que caem no admin (neutralizadas aqui)
+     3. Casca: menu, área de trabalho, gaveta e barra de baixo
+     4. Página: cabeçalho e corpo
+     5. Peças do kit (au-*)
+     6. Abas ainda não migradas (.admin-shell)
+     7. Casca antiga do painel da equipe e do sócio
+     8. Portais: popups, fichas e menus (html.vp-admin)
+     9. Celular e toque
+
+   Como ler
+   - Toda classe nova começa com `au-`. Nenhum nome contém "border": a regra global
+     `[class*="border"]` repinta a cor da borda de qualquer elemento que tenha a palavra na classe.
+   - Este arquivo é carregado DEPOIS do `index.css` e das variantes do Tailwind (`xl:hidden`, `sm:flex`…).
+     Por isso uma classe `au-*` com `display` vence `hidden` e as variantes por largura: o que troca por
+     largura troca aqui, em `@media`, nunca por utilitário no JSX.
+   - `!important` só aparece onde uma regra global do `index.css` já usa `!important` (CLEAN PASS/FLAT PASS)
+     ou onde se desfaz um utilitário do Tailwind escrito nas abas antigas. Cada um tem o motivo ao lado.
+   - Sombra não existe fora de popup (a regra "superfícies planas" zera `box-shadow`): contorno e estado
+     ativo vão em `border` ou `outline`.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ───────────── 1. Tokens ─────────────
+   Os nomes são os do tema (shadcn). O admin muda poucos: um verde só, mais fundo (4,6:1 com branco), e as
+   cores de situação com contraste de texto. `html.vp-admin` existe enquanto um painel (admin, equipe, sócio)
+   está montado e vale também para os portais. A especificidade repete a do tema (`html.vp-seller:not(.vp-noir)`
+   e `html.vp-noir`) e ganha por vir depois. */
+html.vp-admin:not(.vp-noir) {
+  --primary: 158 100% 26%; --ring: 158 100% 26%;
+  --accent: 153 45% 94%; --accent-foreground: 158 100% 20%;
+  --success: 153 100% 22%; --warning: 30 100% 28%; --info: 217 85% 40%; --destructive: 0 72% 42%;
+  --au-side: 150 14% 97.4%;
+  --au-hover: 150 12% 95%;
+}
+html.vp-admin.vp-noir {
+  --success: 152 65% 58%; --warning: 38 92% 62%; --info: 213 95% 72%; --destructive: 0 88% 70%;
+  --au-side: 220 30% 5%;
+  --au-hover: 220 18% 11%;
+}
+html.vp-admin {
+  --au-r-box: 14px;     /* tabela, faixa de números, grupo, gráfico */
+  --au-r-field: 10px;   /* campo, seletor, segmentos */
+  --au-r-tag: 8px;      /* etiqueta de situação */
+  --au-h: 40px;         /* altura de todo controle da barra e do cabeçalho */
+  --au-pad: 32px;       /* respiro lateral da página */
+  --au-ink: hsl(var(--foreground));
+  --au-soft: hsl(var(--muted-foreground));
+  --au-line: hsl(var(--border));
+  --au-paper: hsl(var(--card));
+  --au-green: hsl(var(--primary));
+  --au-good: hsl(var(--success)); --au-warn: hsl(var(--warning)); --au-bad: hsl(var(--destructive)); --au-info: hsl(var(--info));
+}
+@media (max-width: 1023px) { html.vp-admin { --au-pad: 20px; } }
+@media (max-width: 639px) { html.vp-admin { --au-pad: 16px; } }
+
+/* ───────────── 2. Regras globais antigas que caem no admin ─────────────
+   Não podem ser mexidas no `index.css` (valem para o seller). Aqui são desfeitas só dentro do admin. */
+
+/* Foco: `*:focus-visible` tira o contorno e põe um anel em `box-shadow`, que a regra das superfícies planas zera.
+   Sem isto não há foco visível. */
+html.vp-admin :is(button, a, summary, [role="tab"], [role="button"], [role="menuitem"], [tabindex="0"]):focus-visible {
+  outline: 2px solid hsl(var(--primary)); outline-offset: 2px;
+}
+/* Menus e listas suspensas: uma regra global troca a fonte por Manrope e, no escuro, pinta de índigo, com !important. */
+html.vp-admin [data-radix-popper-content-wrapper] :is([role="listbox"], [role="menu"]),
+html.vp-admin [data-radix-select-content] {
+  font-family: inherit !important; background: hsl(var(--popover)) !important; border-color: hsl(var(--border)) !important; color: hsl(var(--popover-foreground)) !important;
+}
+/* `main` ganha 88px embaixo no celular (era para barra de baixo fixa; a do admin não é fixa). */
+html.vp-admin main.au-main { padding-bottom: 0 !important; }
+
+/* ───────────── 3. Casca ───────────── */
+.au-root { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.5; color: var(--au-ink); letter-spacing: 0; }
+.au-shell { display: flex; height: 100dvh; overflow: hidden; background: var(--au-paper); }
+.au-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Menu lateral: 248px, um tom abaixo da área de trabalho, separado por um fio. */
+.au-menu { display: flex; flex-direction: column; flex: none; width: 248px; height: 100%; background: hsl(var(--au-side)); border-right: 1px solid var(--au-line); }
+.au-menu-head { display: flex; align-items: center; gap: 10px; flex: none; height: 64px; padding: 0 16px 0 18px; }
+.au-wordmark { font-size: 18px; font-weight: 800; letter-spacing: -.04em; color: var(--au-ink); }
+.au-wordmark b { font-weight: 800; color: var(--au-green); }
+.au-menu-tag { padding: 2px 8px; border-radius: 6px; background: hsl(var(--foreground) / .07); color: var(--au-soft); font-size: 12px; font-weight: 600; }
+.au-menu-close { display: none; }
+
+.au-jump { position: relative; flex: none; margin: 2px 12px 10px; }
+.au-jump > svg { position: absolute; left: 11px; top: 11px; width: 16px; height: 16px; color: var(--au-soft); pointer-events: none; }
+/* !important + classe repetida: as regras globais de `input` fixam borda, fundo e raio com !important e especificidade 0,3,1. */
+.au-jump input.au-jump-input.au-jump-input.au-jump-input {
+  width: 100%; height: 38px; padding: 0 56px 0 34px; border: 1px solid var(--au-line) !important; border-radius: var(--au-r-field) !important;
+  background-color: var(--au-paper) !important; color: var(--au-ink); font-size: 13.5px; outline: none;
+}
+.au-jump input.au-jump-input.au-jump-input.au-jump-input:focus { border-color: hsl(var(--primary)) !important; outline: 2px solid hsl(var(--primary) / .22); outline-offset: 0; }
+.au-jump input.au-jump-input::placeholder { color: var(--au-soft) !important; }
+.au-kbd { position: absolute; right: 8px; top: 9px; padding: 1px 6px; border: 1px solid var(--au-line); border-radius: 6px; font-family: inherit; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--au-soft); pointer-events: none; }
+.au-jump-list { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--au-line); border-radius: 12px; background: hsl(var(--popover)); filter: drop-shadow(0 14px 22px hsl(222 47% 11% / .14)); }
+.au-jump-hit { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 10px; border-radius: 8px; background: transparent; color: var(--au-ink); font-size: 13.5px; font-weight: 500; text-align: left; cursor: pointer; }
+.au-jump-hit > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.au-jump-hit > small { flex: none; font-size: 12px; color: var(--au-soft); }
+.au-jump-hit[aria-selected="true"], .au-jump-hit:hover { background: hsl(var(--au-hover)); }
+.au-jump-none { margin: 0; padding: 10px; font-size: 13px; color: var(--au-soft); }
+
+.au-nav { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 12px; scrollbar-width: thin; }
+.au-nav ul { margin: 0; padding: 0; list-style: none; }
+.au-nav-sec + .au-nav-sec { margin-top: 2px; }
+/* !important nos raios: `button:not([class*="rounded-full"])` força 8px com !important. Aqui 8px é o desejado, então nada a desfazer. */
+.au-nav-sec-btn { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 8px; background: transparent; color: var(--au-ink); font-size: 13.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.au-nav-sec-btn:hover { background: hsl(var(--au-hover)); }
+.au-nav-sec-btn > svg:first-child { flex: none; width: 16px; height: 16px; color: var(--au-soft); }
+.au-nav-sec-btn > span:first-of-type { flex: 1; min-width: 0; }
+.au-nav-chev { flex: none; width: 14px; height: 14px; color: var(--au-soft); transition: transform .16s ease; }
+.au-nav-sec-btn[aria-expanded="true"] .au-nav-chev { transform: rotate(90deg); }
+.au-nav-items { padding: 2px 0 8px; }
+.au-nav-item { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 8px 0 34px; background: transparent; color: var(--au-soft); font-size: 13.5px; font-weight: 500; text-align: left; cursor: pointer; }
+.au-nav-item > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.au-nav-item:hover { background: hsl(var(--au-hover)); color: var(--au-ink); }
+/* A tela aberta: tinta, fundo e o fio verde de 2px à esquerda (o mesmo fio da aba ativa). */
+.au-nav-item[aria-current="page"] { background: hsl(var(--foreground) / .055); color: var(--au-ink); font-weight: 600; }
+.au-nav-item[aria-current="page"]::before { content: ""; position: absolute; left: 16px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--au-green); }
+.au-nav-count { flex: none; min-width: 20px; padding: 0 6px; border-radius: 6px; background: hsl(var(--warning) / .14); color: var(--au-warn); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+
+.au-menu-foot { flex: none; padding: 10px 12px 12px; border-top: 1px solid var(--au-line); }
+.au-me { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 2px 4px 8px; }
+.au-me-mark { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 999px; background: hsl(var(--foreground) / .08); color: var(--au-ink); font-size: 13px; font-weight: 700; }
+.au-me-text { min-width: 0; line-height: 1.25; }
+.au-me-text b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
+.au-me-text span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--au-soft); }
+.au-me-acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.au-me-act { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; height: 34px; padding: 0 6px; background: transparent; color: var(--au-soft); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.au-me-act:hover { background: hsl(var(--au-hover)); color: var(--au-ink); }
+.au-me-act > svg { flex: none; width: 15px; height: 15px; }
+.au-me-act > i { position: absolute; top: 5px; left: calc(50% - 22px); width: 7px; height: 7px; border-radius: 999px; background: var(--au-warn); }
+
+/* Avisos do menu (popover): o que espera decisão, cada linha leva à tela. */
+.au-inbox { width: 300px; padding: 6px; }
+.au-inbox h3 { margin: 0; padding: 8px 10px 6px; font-size: 13.5px; font-weight: 700; }
+.au-inbox-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 10px; border-radius: 8px; background: transparent; font-size: 13.5px; text-align: left; cursor: pointer; }
+.au-inbox-row:hover { background: hsl(var(--au-hover)); }
+.au-inbox-row > span:first-child { flex: 1; min-width: 0; }
+.au-inbox-row small { display: block; font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.au-inbox-none { margin: 0; padding: 6px 10px 12px; font-size: 13px; color: var(--au-soft); }
+
+/* Área de trabalho */
+.au-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.au-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.au-scrim { display: none; }
+.au-tabbar { display: none; }
+
+/* Carregando e erro de acesso (antes da casca) */
+.au-gate { display: grid; place-items: center; min-height: 100dvh; padding: 24px; background: var(--au-paper); }
+.au-gate-box { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 360px; text-align: center; }
+.au-gate-box h1 { margin: 0; font-size: 16px; font-weight: 700; }
+.au-gate-box p { margin: 0; font-size: 13.5px; color: var(--au-soft); }
+.au-spin { animation: au-spin .8s linear infinite; }
+@keyframes au-spin { to { transform: rotate(360deg); } }
+
+/* Abaixo de 1280px: o menu vira gaveta e entra a barra de baixo. */
+@media (max-width: 1279px) {
+  .au-menu { position: fixed; left: 0; top: 0; z-index: 70; width: min(300px, 86vw); transform: translateX(-100%); transition: transform .2s ease; }
+  .au-shell[data-menu="open"] .au-menu { transform: none; }
+  .au-shell[data-menu="open"] .au-scrim { display: block; position: fixed; inset: 0; z-index: 60; border: 0; background: hsl(222 47% 11% / .45); cursor: default; }
+  html.vp-noir .au-shell[data-menu="open"] .au-scrim { background: hsl(0 0% 0% / .6); }
+  .au-menu-close { display: grid; place-items: center; margin-left: auto; width: 36px; height: 36px; background: transparent; color: var(--au-soft); cursor: pointer; }
+  .au-kbd { display: none; }
+  .au-jump input.au-jump-input.au-jump-input.au-jump-input { height: 44px; padding-right: 12px; font-size: 16px; }
+  .au-jump > svg { top: 14px; }
+  .au-nav-sec-btn { height: 44px; font-size: 14.5px; }
+  .au-nav-item { min-height: 42px; font-size: 14.5px; }
+  .au-me-act { height: 42px; }
+  .au-tabbar { display: flex; flex: none; align-items: stretch; justify-content: space-around; gap: 2px; padding: 6px 6px max(env(safe-area-inset-bottom, 0px), 6px); background: var(--au-paper); border-top: 1px solid var(--au-line); }
+  .au-tabbar-item { position: relative; display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 48px; padding: 2px; background: transparent; color: var(--au-soft); cursor: pointer; }
+  .au-tabbar-item > svg { width: 20px; height: 20px; }
+  .au-tabbar-item > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; line-height: 1.1; }
+  .au-tabbar-item[data-active="true"] { color: var(--au-green); }
+  .au-tabbar-item[data-active="true"] > span { font-weight: 700; }
+  .au-tabbar-item > i { position: absolute; top: 2px; left: calc(50% + 4px); min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--au-warn); color: hsl(var(--card)); font-size: 12px; font-style: normal; font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+}
+@media (prefers-reduced-motion: reduce) { .au-menu, .au-nav-chev { transition: none; } .au-spin { animation-duration: 2s; } }
+
+/* ───────────── 4. Página ───────────── */
+.au-page { width: 100%; max-width: 1440px; margin: 0 auto; padding: 28px var(--au-pad) 56px; }
+.au-page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin-bottom: 24px; }
+.au-page-id { min-width: 0; flex: 1 1 320px; }
+.au-crumb { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 12.5px; font-weight: 500; color: var(--au-soft); }
+.au-crumb i { font-style: normal; opacity: .6; }
+.au-page-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+/* !important: o `h1` global tem peso e espaçamento próprios e, no celular, `.text-2xl` e afins encolhem com !important; aqui o título tem uma medida só. */
+.au-page-title h1 { margin: 0; font-size: 26px !important; line-height: 1.15 !important; font-weight: 800 !important; letter-spacing: -.03em !important; color: var(--au-ink); overflow-wrap: anywhere; }
+.au-page-desc { max-width: 72ch; margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--au-soft); }
+.au-page-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.au-sync { font-size: 12.5px; color: var(--au-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.au-page-body { display: flex; flex-direction: column; gap: 20px; }
+.au-page-body > * { min-width: 0; }
+.au-shell-notice { max-width: 1440px; margin: 0 auto; padding: 16px var(--au-pad) 0; }
+@media (max-width: 1279px) { .au-sync { display: none; } }
+@media (max-width: 639px) {
+  .au-page { padding-top: 18px; padding-bottom: 32px; }
+  .au-page-head { margin-bottom: 18px; gap: 12px; }
+  .au-page-title h1 { font-size: 22px !important; }
+  .au-page-desc { font-size: 13.5px; }
+  .au-page-actions { width: 100%; justify-content: flex-start; }
+  .au-crumb { display: none; }
+}
+
+/* ───────────── 5. Peças ───────────── */
+
+/* Botão. Um principal por tela (verde cheio); o resto é claro, discreto ou menu. */
+.au-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none; height: var(--au-h); padding: 0 16px; border: 1px solid var(--au-line); background: var(--au-paper); color: var(--au-ink); font-family: inherit; font-size: 13.5px; font-weight: 600; line-height: 1; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color .12s ease, border-color .12s ease, color .12s ease; }
+/* !important: `button:not([class*="rounded-full"])` força raio de 8px com !important. */
+.au-btn.au-btn { border-radius: 999px !important; }
+.au-btn > svg { flex: none; width: 16px; height: 16px; }
+.au-btn:hover { background: hsl(var(--au-hover)); }
+.au-btn[data-variant="primary"] { border-color: transparent; background: var(--au-green); color: hsl(var(--primary-foreground)); font-weight: 700; }
+.au-btn[data-variant="primary"]:hover { background: hsl(var(--primary) / .9); }
+.au-btn[data-variant="quiet"] { border-color: transparent; background: transparent; color: var(--au-soft); }
+.au-btn[data-variant="quiet"]:hover { background: hsl(var(--au-hover)); color: var(--au-ink); }
+.au-btn[data-variant="danger"] { border-color: hsl(var(--destructive) / .4); color: var(--au-bad); }
+.au-btn[data-variant="danger"]:hover { background: hsl(var(--destructive) / .08); }
+.au-btn[data-variant="danger-solid"] { border-color: transparent; background: var(--au-bad); color: hsl(var(--card)); font-weight: 700; }
+.au-btn[data-size="sm"] { height: 32px; padding: 0 12px; font-size: 13px; }
+.au-btn[data-square] { width: var(--au-h); padding: 0; }
+.au-btn[data-square][data-size="sm"] { width: 32px; }
+.au-btn:disabled { cursor: not-allowed; }
+
+/* Etiqueta de situação: ponto de 6px + texto. Cor = significado. */
+.au-badge { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: var(--au-r-tag); background: hsl(var(--foreground) / .06); color: var(--au-soft); font-size: 12.5px; font-weight: 600; line-height: 1; white-space: nowrap; vertical-align: middle; }
+.au-badge::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+.au-badge[data-tone="good"] { background: hsl(var(--success) / .11); color: var(--au-good); }
+.au-badge[data-tone="warn"] { background: hsl(var(--warning) / .13); color: var(--au-warn); }
+.au-badge[data-tone="bad"] { background: hsl(var(--destructive) / .1); color: var(--au-bad); }
+.au-badge[data-tone="info"] { background: hsl(var(--info) / .1); color: var(--au-info); }
+.au-badge[data-pulse="true"]::before { animation: au-pulse 2.4s ease-in-out infinite; }
+.au-badge[data-plain="true"]::before { content: none; }
+@keyframes au-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .au-badge[data-pulse="true"]::before { animation: none; } }
+
+/* Faixa de números: uma caixa só, células separadas por fio. */
+.au-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--au-line); border-radius: var(--au-r-box); background: var(--au-line); }
+.au-stat { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 16px 20px 18px; background: var(--au-paper); color: var(--au-ink); text-align: left; font-family: inherit; }
+/* Número ímpar de células em duas colunas: a última ocupa a linha inteira (sem buraco cinza). */
+.au-stats > .au-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (min-width: 768px) {
+  .au-stats[data-cols="3"], .au-stats[data-cols="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .au-stats[data-cols="3"] > .au-stat:last-child:nth-child(odd), .au-stats[data-cols="6"] > .au-stat:last-child:nth-child(odd) { grid-column: auto; }
+}
+@media (min-width: 1100px) {
+  .au-stats[data-cols="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .au-stats[data-cols="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .au-stats[data-cols="6"] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .au-stats[data-cols="4"] > .au-stat:last-child:nth-child(odd), .au-stats[data-cols="5"] > .au-stat:last-child:nth-child(odd) { grid-column: auto; }
+}
+.au-stat-label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; line-height: 1.3; color: var(--au-soft); }
+.au-stat-label i { flex: none; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+.au-stat-value { font-size: 24px; font-weight: 800; line-height: 1.1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.au-stat-hint { font-size: 12.5px; line-height: 1.35; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.au-stat[data-tone="good"] .au-stat-value { color: var(--au-good); }
+.au-stat[data-tone="warn"] .au-stat-value, .au-stat[data-tone="warn"] .au-stat-label i { color: var(--au-warn); }
+.au-stat[data-tone="bad"] .au-stat-value, .au-stat[data-tone="bad"] .au-stat-label i { color: var(--au-bad); }
+/* !important: raio e peso de `button` são forçados pelas regras globais. */
+button.au-stat { border: 0; border-radius: 0 !important; font-weight: 400 !important; cursor: pointer; transition: background-color .12s ease; }
+button.au-stat:hover { background: hsl(var(--au-hover)); }
+button.au-stat:focus-visible { outline-offset: -3px !important; }
+@media (max-width: 639px) {
+  .au-stat { padding: 14px 14px 15px; gap: 4px; }
+  .au-stat-value { font-size: 20px; letter-spacing: -.035em; }
+}
+@media (min-width: 1100px) { .au-stats[data-cols="6"] .au-stat { padding: 14px 16px 16px; } .au-stats[data-cols="6"] .au-stat-value { font-size: 20px; } }
+
+/* Abas de visão: sublinhadas. Fio verde de 2px na ativa, contagem ao lado. */
+/* !important: `[role="tablist"]` e `[role="tab"]` têm raio, fundo e (no celular) rolagem impostos por regras globais. */
+.au-tabs { display: flex; gap: 24px; min-width: 0; margin: 0; padding: 0 !important; border: 0; border-bottom: 1px solid var(--au-line); border-radius: 0 !important; background: transparent !important; overflow-x: auto; scrollbar-width: none; }
+.au-tabs::-webkit-scrollbar { display: none; }
+.au-tab { display: inline-flex; align-items: center; gap: 7px; flex: none; height: var(--au-h); margin-bottom: -1px; padding: 0 1px; border: 0; border-bottom: 2px solid transparent; border-radius: 0 !important; background: transparent !important; color: var(--au-soft); font-family: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.au-tab:hover { color: var(--au-ink); }
+.au-tab[aria-selected="true"] { border-bottom-color: var(--au-green); color: var(--au-ink); }
+.au-tab-count { min-width: 20px; padding: 0 6px; border-radius: 6px; background: hsl(var(--foreground) / .06); font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; color: var(--au-soft); }
+.au-tab[aria-selected="true"] .au-tab-count { color: var(--au-ink); }
+
+/* Barra de filtros: busca à esquerda, seletores, contagem e ações secundárias à direita. Tudo com 40px. */
+.au-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.au-toolbar-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; flex: 1 1 420px; }
+.au-toolbar-end { display: flex; align-items: center; gap: 8px 12px; flex: none; margin-left: auto; }
+.au-toolbar-count { font-size: 13px; color: var(--au-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Campo (busca e campo simples). */
+.au-search { position: relative; display: block; flex: 1 1 260px; min-width: 200px; max-width: 420px; }
+.au-search > svg { position: absolute; left: 12px; top: 12px; width: 16px; height: 16px; color: var(--au-soft); pointer-events: none; }
+/* !important + classe repetida: as regras globais de `input` (borda, fundo, raio) têm !important e especificidade 0,3,1. */
+input.au-input.au-input.au-input, textarea.au-input.au-input.au-input {
+  display: block; width: 100%; height: var(--au-h); padding: 0 12px; border: 1px solid var(--au-line) !important; border-radius: var(--au-r-field) !important;
+  background-color: var(--au-paper) !important; color: var(--au-ink); font-family: inherit; font-size: 14px; letter-spacing: 0; outline: none;
+}
+textarea.au-input.au-input.au-input { height: auto; padding: 10px 12px; line-height: 1.5; }
+input.au-input.au-input.au-input:focus, textarea.au-input.au-input.au-input:focus { border-color: hsl(var(--primary)) !important; outline: 2px solid hsl(var(--primary) / .22); outline-offset: 0; }
+input.au-input.au-input.au-input::placeholder { color: var(--au-soft) !important; opacity: 1; }
+.au-search input.au-input.au-input.au-input { padding-left: 36px; padding-right: 36px; }
+.au-search-clear { position: absolute; right: 4px; top: 4px; display: grid; place-items: center; width: 32px; height: 32px; background: transparent; color: var(--au-soft); cursor: pointer; }
+.au-search-clear:hover { color: var(--au-ink); }
+.au-search-clear > svg { width: 15px; height: 15px; }
+
+/* Seletor compacto (gatilho do Select). */
+/* !important: o gatilho é um `button`; raio de botão é forçado a 8px e a borda repintada pelas regras globais. */
+button.au-select.au-select { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; width: auto; min-width: 150px; max-width: 100%; height: var(--au-h); padding: 0 12px; border: 1px solid var(--au-line) !important; border-radius: var(--au-r-field) !important; background: var(--au-paper); color: var(--au-ink); font-size: 13.5px; font-weight: 500; }
+button.au-select.au-select > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.au-select.au-select:hover { background: hsl(var(--au-hover)); }
+button.au-select.au-select[data-set="true"] { border-color: hsl(var(--foreground) / .35) !important; font-weight: 600; }
+
+/* Segmentos: no máximo um grupo por barra, para situação. */
+.au-seg { display: inline-flex; flex: none; gap: 2px; max-width: 100%; height: var(--au-h); padding: 3px; border-radius: var(--au-r-field); background: hsl(var(--foreground) / .06); overflow-x: auto; scrollbar-width: none; }
+.au-seg::-webkit-scrollbar { display: none; }
+.au-seg-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 34px; padding: 0 12px; border: 1px solid transparent; background: transparent; color: var(--au-soft); font-family: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.au-seg-btn:hover { color: var(--au-ink); }
+.au-seg-btn[aria-pressed="true"] { border-color: var(--au-line); background: var(--au-paper); color: var(--au-ink); }
+.au-seg-count { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; opacity: .75; }
+
+/* Pílula de escolha (legado: `Chip`). Contorno em `border`, nunca em sombra. */
+.au-chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 34px; padding: 0 12px; border: 1px solid var(--au-line); background: var(--au-paper); color: var(--au-soft); font-family: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.au-chip.au-chip { border-radius: 999px !important; } /* !important: raio de botão global */
+.au-chip:hover { color: var(--au-ink); }
+.au-chip[aria-pressed="true"] { border-color: hsl(var(--primary) / .45); background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+
+/* Tabela */
+.au-table-wrap { overflow: hidden; border: 1px solid var(--au-line); border-radius: var(--au-r-box); background: var(--au-paper); }
+.au-table-scroll { overflow-x: auto; }
+/* !important nas células: `thead th`, `tbody tr` e o hover de linha têm tamanho, cor, fio e fundo impostos com !important pelas regras globais de tabela. */
+.au-table { width: 100%; border-collapse: separate; border-spacing: 0; text-align: left; }
+.au-table thead th { height: 40px; padding: 0 16px; border-bottom: 1px solid var(--au-line) !important; background: transparent !important; color: var(--au-soft) !important; font-family: inherit; font-size: 12.5px !important; font-weight: 600 !important; letter-spacing: 0 !important; text-transform: none; white-space: nowrap; text-align: left; }
+.au-table tbody td { height: 52px; padding: 8px 16px; border-bottom: 0; font-size: 13.5px; line-height: 1.4; letter-spacing: 0; color: var(--au-ink); vertical-align: middle; }
+.au-table tbody tr { border-bottom: 0 !important; }
+.au-table tbody tr + tr > td { border-top: 1px solid hsl(var(--border) / .75); }
+.au-table tbody tr:hover { background-color: transparent !important; }
+.au-table tbody tr[data-clickable="true"] { cursor: pointer; }
+.au-table tbody tr[data-clickable="true"]:hover { background-color: hsl(var(--au-hover)) !important; }
+.au-table :is(th, td)[data-align="end"] { text-align: right; }
+.au-table td[data-tabular="true"] { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.au-table td[data-soft="true"] { color: var(--au-soft); }
+.au-table tbody tr[data-tone="bad"] > td:first-child { box-shadow: none; background-image: linear-gradient(var(--au-bad), var(--au-bad)); background-size: 2px 100%; background-repeat: no-repeat; }
+.au-table tbody tr[data-tone="warn"] > td:first-child { background-image: linear-gradient(var(--au-warn), var(--au-warn)); background-size: 2px 100%; background-repeat: no-repeat; }
+/* Tablet: menos respiro entre colunas para a tabela caber sem rolar de lado. */
+@media (max-width: 1099px) { .au-table thead th, .au-table tbody td { padding-left: 12px; padding-right: 12px; } .au-table :is(th, td):first-child { padding-left: 16px; } .au-table :is(th, td):last-child { padding-right: 16px; } }
+.au-table-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 52px; padding: 8px 16px; border-top: 1px solid var(--au-line); }
+.au-table-state { padding: 8px 16px; }
+/* Linha clicável: o nome da primeira coluna é o botão que abre a ficha (teclado e leitor de tela). */
+.au-row-open { display: block; max-width: 100%; padding: 0; border: 0; background: transparent !important; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.au-card-meta { display: none; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.au-row-acts { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+
+.au-ident { display: flex; flex-direction: column; min-width: 0; max-width: 280px; }
+.au-ident-main { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--au-ink); }
+.au-ident-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--au-soft); }
+.au-money { display: inline-flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.au-money b { font-weight: 600; }
+.au-money small { font-size: 12.5px; color: var(--au-soft); }
+.au-money[data-tone="good"] b { color: var(--au-good); }
+.au-money[data-tone="bad"] b { color: var(--au-bad); }
+.au-money[data-tone="soft"] b { color: var(--au-soft); font-weight: 500; }
+
+.au-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; width: 100%; }
+.au-pager-text { font-size: 13px; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.au-pager-acts { display: flex; gap: 8px; }
+
+/* Seção: título com ação à direita. Sem caixa; `data-boxed` só para objeto (gráfico, grupo). */
+.au-section { min-width: 0; }
+.au-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
+.au-section-head > div:first-child { min-width: 0; }
+/* !important: `h2` global e os neutralizadores das abas antigas mexem em peso e espaçamento. */
+.au-section-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px !important; font-weight: 700 !important; line-height: 1.3 !important; letter-spacing: -.01em !important; color: var(--au-ink); }
+.au-section-head p { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--au-soft); }
+.au-section-count { padding: 0 7px; border-radius: 6px; background: hsl(var(--foreground) / .06); font-size: 12.5px; font-weight: 600; line-height: 22px; color: var(--au-soft); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.au-section-action { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.au-section[data-boxed="true"] { padding: 18px 20px 20px; border: 1px solid var(--au-line); border-radius: var(--au-r-box); background: var(--au-paper); }
+/* Tabela sozinha dentro da caixa: sem moldura dupla. */
+.au-section[data-boxed="true"]:has(> .au-section-body > .au-table-wrap:only-child) { padding: 0; }
+.au-section[data-boxed="true"]:has(> .au-section-body > .au-table-wrap:only-child) > .au-section-head { margin: 0; padding: 16px 20px 12px; }
+.au-section[data-boxed="true"] > .au-section-body > .au-table-wrap:only-child { border: 0; border-radius: 0; }
+@media (max-width: 639px) { .au-section[data-boxed="true"] { padding: 14px 14px 16px; } .au-section-action { width: 100%; } }
+
+/* Aviso de uma linha. */
+.au-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; border: 1px solid hsl(var(--info) / .25); border-radius: var(--au-r-field); background: hsl(var(--info) / .06); font-size: 13.5px; line-height: 1.45; color: var(--au-ink); }
+.au-notice > svg { flex: none; width: 16px; height: 16px; color: var(--au-info); }
+.au-notice-text { flex: 1 1 240px; min-width: 0; margin: 0; }
+.au-notice-acts { display: flex; align-items: center; gap: 4px 12px; flex: none; }
+.au-notice[data-tone="warn"] { border-color: hsl(var(--warning) / .3); background: hsl(var(--warning) / .08); }
+.au-notice[data-tone="warn"] > svg { color: var(--au-warn); }
+.au-notice[data-tone="bad"] { border-color: hsl(var(--destructive) / .3); background: hsl(var(--destructive) / .06); }
+.au-notice[data-tone="bad"] > svg { color: var(--au-bad); }
+.au-notice[data-tone="good"] { border-color: hsl(var(--success) / .3); background: hsl(var(--success) / .07); }
+.au-notice[data-tone="good"] > svg { color: var(--au-good); }
+.au-notice-more { flex: 1 1 100%; margin: 0; padding-left: 28px; font-size: 13px; color: var(--au-soft); }
+.au-link { padding: 0; border: 0; background: transparent !important; color: var(--au-ink); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.au-link:hover { color: var(--au-green); }
+
+/* Vazio, erro e carregando. */
+.au-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 44px 24px; text-align: center; }
+.au-empty > svg { width: 22px; height: 22px; margin-bottom: 8px; color: var(--au-soft); }
+.au-empty-title { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--au-ink); }
+.au-empty-text { max-width: 48ch; margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--au-soft); }
+.au-empty-acts { display: flex; gap: 8px; margin-top: 12px; }
+.au-empty[data-tone="bad"] > svg { color: var(--au-bad); }
+.au-skel { display: flex; flex-direction: column; }
+.au-skel-row { display: flex; align-items: center; gap: 16px; height: 52px; padding: 0 16px; }
+.au-skel-row + .au-skel-row { border-top: 1px solid hsl(var(--border) / .75); }
+.au-skel-bar { height: 10px; border-radius: 6px; background: hsl(var(--foreground) / .08); animation: au-skel 1.4s ease-in-out infinite; }
+@keyframes au-skel { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .au-skel-bar { animation: none; } }
+
+/* Configurações: à esquerda nome e uma frase, à direita o controle; salvar por grupo. */
+.au-set { border: 1px solid var(--au-line); border-radius: var(--au-r-box); background: var(--au-paper); }
+.au-set-head { padding: 16px 20px 12px; }
+.au-set-head h2 { margin: 0; font-size: 15px !important; font-weight: 700 !important; line-height: 1.3 !important; letter-spacing: -.01em !important; }
+.au-set-head p { margin: 2px 0 0; font-size: 13px; color: var(--au-soft); }
+.au-set-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; padding: 14px 20px; border-top: 1px solid hsl(var(--border) / .75); }
+.au-set-text { flex: 1 1 280px; min-width: 0; }
+.au-set-label { margin: 0; font-size: 14px; font-weight: 600; }
+.au-set-hint { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--au-soft); }
+.au-set-control { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 1 auto; max-width: 100%; }
+.au-set-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px 20px; border-top: 1px solid var(--au-line); }
+
+/* Período (botão do cabeçalho e atalhos em linha do painel da equipe). */
+.au-period-btn { max-width: 100%; }
+.au-period-btn > span { max-width: 190px; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.au-period { display: flex; align-items: center; gap: 2px; height: var(--au-h); padding: 3px; border-radius: var(--au-r-field); background: hsl(var(--foreground) / .06); }
+.au-period > button { display: flex; align-items: center; gap: 6px; flex: none; height: 34px; padding: 0 10px; border: 1px solid transparent; background: transparent; color: var(--au-soft); font-family: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.au-period > button:hover { color: var(--au-ink); }
+.au-period > button[aria-pressed="true"], .au-period > button[data-on="true"] { border-color: var(--au-line); background: var(--au-paper); color: var(--au-ink); }
+
+/* Gráfico: legenda com a cor ao lado do nome. */
+.au-chart { height: 260px; min-width: 0; }
+.au-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 8px; padding: 0; list-style: none; font-size: 12.5px; color: var(--au-soft); }
+.au-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.au-legend i { width: 10px; height: 2px; border-radius: 2px; background: currentColor; }
+.au-tip { padding: 10px 12px; border: 1px solid var(--au-line); border-radius: 10px; background: hsl(var(--popover)); color: hsl(var(--popover-foreground)); font-size: 12.5px; }
+.au-tip p { margin: 0; }
+.au-tip p:first-child { margin-bottom: 6px; font-weight: 700; }
+.au-tip p + p { display: flex; justify-content: space-between; gap: 20px; padding: 2px 0; }
+.au-tip b { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Barras de aprovação por forma de pagamento. */
+.au-bars { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.au-bars li { display: grid; grid-template-columns: 64px minmax(80px, 1fr) 56px; align-items: center; gap: 4px 14px; font-size: 13.5px; }
+.au-bars-name { font-weight: 600; }
+.au-bars-track { height: 6px; overflow: hidden; border-radius: 999px; background: hsl(var(--foreground) / .07); }
+.au-bars-track i { display: block; height: 100%; border-radius: inherit; background: var(--au-ink); }
+.au-bars-rate { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.au-bars-note { grid-column: 2 / -1; display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.au-bars-note > span:last-child { color: var(--au-ink); font-weight: 600; }
+/* As cinco colunas só entram quando a caixa é larga (em qualquer tela): conta a largura do bloco, não a da janela. */
+.au-bars-box { container-type: inline-size; }
+@container (min-width: 620px) {
+  .au-bars li { grid-template-columns: 64px minmax(120px, 1fr) 56px 150px 130px; }
+  .au-bars-note { display: contents; }
+  .au-bars-note > span { text-align: right; }
+  .au-bars-note > span:last-child { font-size: 13.5px; }
+}
+
+/* Grade de dois blocos lado a lado (gráfico + lista). */
+.au-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: stretch; }
+@media (min-width: 1280px) { .au-split { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); } }
+
+/* ───────────── 6. Abas ainda não migradas (.admin-shell) ─────────────
+   A casca embrulha em `.admin-shell` toda aba que ainda não foi refeita no kit. As peças antigas
+   (`PremiumPanel`, `PremiumMetric`…) já desenham as novas; estas regras cuidam do que as abas escreveram à mão
+   com utilitários do Tailwind e componentes do shadcn, para chegarem perto do desenho novo.
+   Os `!important` daqui desfazem utilitários escritos no JSX das abas (`uppercase`, `text-[10px]`, `font-black`,
+   `rounded-xl`…) ou regras globais que já são `!important`. A seção inteira sai quando a última aba migrar. */
+.admin-shell { font-size: 14px; line-height: 1.5; letter-spacing: 0; color: var(--au-ink); }
+.admin-shell .uppercase { text-transform: none !important; }
+.admin-shell [class*="tracking-w"], .admin-shell [class*="tracking-["]:not([class*="tracking-[-"]) { letter-spacing: 0 !important; }
+.admin-shell :is(.font-black, .font-extrabold) { font-weight: 700 !important; }
+.admin-shell .font-bold { font-weight: 600 !important; }
+.admin-shell :is([class*="text-[9px]"], [class*="text-[9.5px]"], [class*="text-[10px]"], [class*="text-[10.5px]"], [class*="text-[11px]"], [class*="text-[11.5px]"]) { font-size: 12px !important; }
+.admin-shell .font-mono:not(.break-all) { font-family: inherit !important; font-variant-numeric: tabular-nums; }
+.admin-shell :is(.animate-fade-in, [class*="stagger-"]) { animation: none !important; opacity: 1 !important; }
+.admin-shell :is(.rounded-xl, .rounded-2xl, .rounded-3xl) { border-radius: var(--au-r-box) !important; }
+.admin-shell .rounded-lg { border-radius: var(--au-r-field) !important; }
+.admin-shell .rounded-md { border-radius: 8px !important; }
+.admin-shell :is(h2, h3) { letter-spacing: -.01em; }
+.admin-shell .text-primary:not(button *) { color: hsl(var(--vp-green-ink, var(--primary))); }
+/* Botões: o `Button` do kit (`group/btn`) com texto é pílula de 40px; os de ícone ficam com canto de 10px. */
+.admin-shell button:not(.au-btn):not(.au-chip):not(.au-tab):not(.au-stat):not(.au-seg-btn):not(.au-row-open):not(.au-link):not([role="tab"]):not([role="switch"]):not([role="checkbox"]):not([role="radio"]):not([class*="rounded-full"]) { border-radius: var(--au-r-field) !important; }
+.admin-shell button[class*="group/btn"]:not([class*="underline-offset"]):not([class*="p-0"]):not([class*="w-7"]):not([class*="w-8"]):not([class*="w-9"]):not([class*="w-10"]):not([class*="w-11"]) { border-radius: 999px !important; padding-left: 16px; padding-right: 16px; font-size: 13.5px; }
+.admin-shell button.border.bg-background, .admin-shell button[class*="group/btn"].border { border-color: var(--au-line) !important; background: var(--au-paper); }
+.admin-shell :is(button[role="switch"], a.rounded-full) { border-radius: 999px !important; }
+.admin-shell button[role="checkbox"] { border-radius: 5px !important; }
+/* Campos: 40px, canto de 10px, foco verde. */
+.admin-shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(.au-input):not(.vp-field),
+.admin-shell select, .admin-shell [role="combobox"]:not(.au-select) { min-height: var(--au-h); border-radius: var(--au-r-field) !important; border-color: var(--au-line) !important; background-color: var(--au-paper) !important; font-size: 14px; }
+.admin-shell textarea:not(.au-input):not(.vp-field) { border-radius: var(--au-r-field) !important; border-color: var(--au-line) !important; background-color: var(--au-paper) !important; font-size: 14px; }
+.admin-shell :is(input, textarea, [role="combobox"]):not(.au-input):not(.au-select):focus-visible { border-color: hsl(var(--primary)) !important; outline: 2px solid hsl(var(--primary) / .22) !important; outline-offset: 0 !important; }
+.admin-shell select { appearance: none; -webkit-appearance: none; padding-right: 34px !important; background-repeat: no-repeat !important; background-position: right 12px center !important; background-size: 14px !important; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23748091' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>") !important; }
+/* Abas do shadcn dentro de uma aba antiga: sublinhadas, como `ViewTabs`. */
+.admin-shell [role="tablist"]:not(.au-tabs) { display: flex; gap: 22px; height: auto; padding: 0 !important; border: 0; border-bottom: 1px solid var(--au-line); border-radius: 0 !important; background: transparent !important; overflow-x: auto; scrollbar-width: none; }
+.admin-shell [role="tablist"]:not(.au-tabs) > [role="tab"] { flex: none; min-height: var(--au-h); margin-bottom: -1px; padding: 0 1px !important; border-bottom: 2px solid transparent; border-radius: 0 !important; background: transparent !important; color: var(--au-soft) !important; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.admin-shell [role="tablist"]:not(.au-tabs) > [role="tab"][data-state="active"] { border-bottom-color: var(--au-green); color: var(--au-ink) !important; }
+/* Tabelas escritas à mão: mesmo cabeçalho, respiro e fio da `DataTable`. */
+.admin-shell table:not(.au-table) thead, .admin-shell table:not(.au-table) thead tr { background-color: transparent !important; }
+.admin-shell table:not(.au-table) thead th { padding: 11px 16px !important; border-bottom: 1px solid var(--au-line) !important; color: var(--au-soft) !important; font-family: inherit !important; font-size: 12.5px !important; font-weight: 600 !important; letter-spacing: 0 !important; text-transform: none; white-space: nowrap; }
+.admin-shell table:not(.au-table) tbody td { padding: 12px 16px !important; font-size: 13.5px !important; vertical-align: middle; }
+.admin-shell table:not(.au-table) tbody tr { border-bottom: 0 !important; }
+.admin-shell table:not(.au-table) tbody tr + tr > td { border-top: 1px solid hsl(var(--border) / .75); }
+.admin-shell table:not(.au-table) tbody tr:hover { background-color: hsl(var(--au-hover)) !important; }
+/* Classes antigas ainda escritas à mão em algumas abas. */
+.ax-tag, .ax-status { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: var(--au-r-tag, 8px); background: hsl(var(--foreground) / .06); color: hsl(var(--muted-foreground)); font-size: 12.5px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.ax-status::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+:is(.ax-tag, .ax-status)[data-tone="success"] { background: hsl(var(--success) / .11); color: hsl(var(--success)); }
+:is(.ax-tag, .ax-status)[data-tone="warning"] { background: hsl(var(--warning) / .13); color: hsl(var(--warning)); }
+:is(.ax-tag, .ax-status)[data-tone="destructive"] { background: hsl(var(--destructive) / .1); color: hsl(var(--destructive)); }
+:is(.ax-tag, .ax-status)[data-tone="info"] { background: hsl(var(--info) / .1); color: hsl(var(--info)); }
+.ax-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
+.ax-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: hsl(var(--foreground) / .07); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+/* Não lidas (lista de chamados): esta é a contagem que chama atenção. */
+.ax-count[data-unread="true"], .admin-shell li .ax-count { background: hsl(var(--warning) / .16); color: hsl(var(--warning)); }
+.ax-table-wrap { overflow-x: auto; border: 1px solid var(--au-line); border-radius: var(--au-r-box); background: var(--au-paper); }
+.ax-table { width: 100%; text-align: left; }
+.admin-shell button.ov-link { padding: 0; border: 0; background: transparent; color: var(--au-ink); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+/* Lista de sellers no celular (tabela de dez colunas vira ficha de duas linhas). */
+@media (max-width: 767px) {
+  .admin-shell table.sd-list { display: block; width: 100% !important; min-width: 0 !important; }
+  .admin-shell table.sd-list thead { display: none; }
+  .admin-shell table.sd-list tbody { display: block; }
+  .admin-shell table.sd-list tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; min-height: 68px; padding: 12px 16px; }
+  .admin-shell table.sd-list td { display: block; height: auto !important; min-width: 0; padding: 0 !important; border: 0 !important; }
+  .admin-shell table.sd-list td:nth-child(n+3) { display: none; }
+  .admin-shell table.sd-list td[colspan] { display: block; grid-column: 1 / -1; padding: 28px 0 !important; }
+  .admin-shell table.sd-list td:first-child > div > div { min-width: 0 !important; }
+}
+@media (max-width: 640px) {
+  .admin-shell button:not([role="switch"]):not([role="checkbox"]):not([role="tab"]):not(.au-stat):not(.au-row-open):not(.au-link) { min-height: 36px; min-width: 36px; }
+}
+
+/* ───────────── 7. Casca antiga: painel da equipe e do sócio ─────────────
+   `StaffPanel` e `PartnerPanel` ainda montam a própria casca (menu com `vp-nav` e barra do topo). Estas regras
+   mantêm essa casca de pé até os dois passarem para `AdminShell`. */
+.admin-frame.adm-frame { background: hsl(var(--card)); }
+.admin-frame .adm-rail { flex-direction: column; flex: none; width: 272px; height: 100dvh; background: hsl(var(--card)); border-right: 1px solid hsl(var(--border)); }
+.admin-frame .adm-rail .vp-nav { border-width: 0 !important; border-radius: 15px !important; }
+.admin-frame .adm-rail-tag { margin-left: -4px; padding: 2px 8px; border-radius: 6px; background: hsl(var(--foreground) / .07); color: hsl(var(--muted-foreground)); font-size: 12px; font-weight: 600; }
+.admin-frame .adm-rail-count { flex: none; margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 6px; background: hsl(var(--warning) / .14); color: hsl(var(--warning)); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+.admin-frame .adm-top { display: flex; align-items: center; gap: 12px; flex: none; height: 68px; padding: 0 16px; }
+@media (min-width: 1280px) { .admin-frame .adm-top { height: 84px; padding: 0 32px; } }
+.admin-frame .adm-top-title { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 800; letter-spacing: -.02em; color: hsl(var(--foreground)); }
+.admin-frame .adm-me { align-items: center; gap: 10px; margin-left: 4px; padding-right: 2px; }
+.admin-frame .adm-me-avatar { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 999px; background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+.admin-frame .ax-nav-item { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 0 12px; border: 0; background: transparent; color: var(--as-muted); font-size: 14px; font-weight: 600; text-align: left; }
+.admin-frame .ax-nav-item svg { flex: none; width: 16px; height: 16px; }
+.admin-frame .ax-nav-item:hover { background: var(--as-surface-2); color: var(--as-text); }
+.admin-frame .ax-nav-item[data-active="true"] { background: hsl(var(--foreground) / .06); color: var(--as-text); }
+.admin-frame .ax-refresh { align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 1px solid var(--as-border); background: var(--as-surface); color: var(--as-text); font-size: 13px; font-weight: 600; }
+.admin-frame button.ax-refresh { border-radius: 999px !important; } /* !important: raio de botão global */
+.admin-frame .ax-refresh:hover:not(:disabled) { background: var(--as-surface-2); }
+/* A casca antiga tem `.admin-shell` no elemento que rola: o respiro e o fundo continuam os dela. */
+.admin-frame > div > main.admin-shell, .admin-frame > main.admin-shell { background: hsl(var(--card)); }
+
+/* ───────────── 8. Portais: popups, fichas e menus ─────────────
+   Ficam fora da casca. `html.vp-admin` existe só com um painel aberto. Os popups usam o kit do seller
+   (`dialogBox`, `vp-field`, `vp-cta`); aqui só se acerta o que é do admin. */
+/* !important em toda a seção: as mesmas regras globais de raio, borda, tabela e aba também valem dentro de popup. */
+html.vp-admin [role="dialog"][class*="left-[50%]"], html.vp-admin [role="alertdialog"][class*="left-[50%]"] { border-radius: 20px !important; border-color: hsl(var(--border)) !important; background: hsl(var(--card)); }
+html.vp-admin [role="dialog"][class*="inset-y-0"] { border-color: hsl(var(--border)) !important; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) h2 { font-size: 18px; font-weight: 800; letter-spacing: -.02em; line-height: 1.25; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) :is(h3, h4) { font-weight: 700; letter-spacing: -.01em; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) .uppercase { text-transform: none !important; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) :is([class*="tracking-w"], [class*="tracking-["]):not([class*="tracking-[-"]) { letter-spacing: 0 !important; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) :is(.font-black, .font-extrabold) { font-weight: 700 !important; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) .font-bold { font-weight: 600 !important; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) :is([class*="text-[9px]"], [class*="text-[9.5px]"], [class*="text-[10px]"], [class*="text-[10.5px]"], [class*="text-[11px]"], [class*="text-[11.5px]"]) { font-size: 12px !important; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) .font-mono:not(.break-all) { font-family: inherit !important; font-variant-numeric: tabular-nums; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) .text-primary { color: hsl(var(--vp-green-ink, var(--primary))); }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) button:not(.au-btn):not(.au-chip):not(.au-tab):not(.au-seg-btn):not(.au-link):not(.vp-pill):not(.vp-cta):not(.vp-ghost):not([role="tab"]):not([role="switch"]):not([role="checkbox"]):not([role="radio"]):not([class*="rounded-full"]):not(.sd-nav-item):not(.sd-copy) { border-radius: 10px !important; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) button[class*="group/btn"]:not([class*="underline-offset"]):not([class*="p-0"]):not([class*="w-7"]):not([class*="w-8"]):not([class*="w-9"]):not([class*="w-10"]):not([class*="w-11"]) { min-height: 42px; border-radius: 999px !important; padding-left: 18px; padding-right: 18px; font-size: 14px; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(.vp-field):not(.au-input),
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) [role="combobox"]:not(.vp-r16):not(.au-select) { min-height: 44px; border-radius: 12px !important; border-color: hsl(var(--border)) !important; background-color: hsl(var(--card)) !important; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) textarea:not(.vp-field):not(.au-input) { border-radius: 12px !important; border-color: hsl(var(--border)) !important; background-color: hsl(var(--card)) !important; }
+html.vp-admin :is([role="dialog"], [role="alertdialog"]) :is(input, textarea, [role="combobox"]):not(.au-input):not(.au-select):focus-visible { border-color: hsl(var(--primary)) !important; outline: 2px solid hsl(var(--primary) / .22) !important; outline-offset: 0 !important; }
+html.vp-admin [role="dialog"] [role="tablist"]:not(.sd-nav):not(.sd-pills):not(.au-tabs) { display: flex; gap: 22px; height: auto; padding: 0 !important; border: 0 !important; border-bottom: 1px solid hsl(var(--border)) !important; border-radius: 0 !important; background: transparent !important; }
+html.vp-admin [role="dialog"] [role="tablist"]:not(.sd-nav):not(.sd-pills):not(.au-tabs) > [role="tab"] { min-height: 40px; margin-bottom: -1px; padding: 0 1px; border-bottom: 2px solid transparent; border-radius: 0 !important; background: transparent !important; font-size: 14px; font-weight: 600; color: hsl(var(--muted-foreground)); }
+html.vp-admin [role="dialog"] [role="tablist"]:not(.sd-nav):not(.sd-pills):not(.au-tabs) > [role="tab"][data-state="active"] { border-bottom-color: hsl(var(--primary)); color: hsl(var(--foreground)); }
+html.vp-admin [role="dialog"] table:not(.au-table) thead, html.vp-admin [role="dialog"] table:not(.au-table) thead tr { background: transparent !important; }
+html.vp-admin [role="dialog"] table:not(.au-table) thead th { border-bottom: 1px solid hsl(var(--border)) !important; color: hsl(var(--muted-foreground)) !important; font-family: inherit; font-size: 12.5px !important; font-weight: 600 !important; letter-spacing: 0 !important; text-transform: none; white-space: nowrap; }
+html.vp-admin [role="dialog"] table:not(.au-table) tbody tr + tr > td { border-top: 1px solid hsl(var(--border) / .75); }
+html.vp-admin [role="dialog"] :is(.rounded-xl, .rounded-lg).border { border-radius: 14px !important; border-color: hsl(var(--border)) !important; }
+html.vp-admin [role="menu"] { border-radius: 12px !important; padding: 4px !important; }
+html.vp-admin [role="menu"] [role="menuitem"] { min-height: 36px; border-radius: 8px !important; font-size: 13.5px; }
+html.vp-admin [role="listbox"] { border-radius: 12px !important; padding: 4px; }
+html.vp-admin [role="listbox"] [role="option"] { min-height: 36px; border-radius: 8px !important; }
+html.vp-admin [role="dialog"][class*="left-[50%]"] > .flex.flex-col.space-y-1\.5:first-child { padding-bottom: 14px; border-bottom: 1px solid hsl(var(--border)); }
+html.vp-admin [role="dialog"] button[class*="absolute"][class*="right-4"][class*="top-4"] { width: 34px; height: 34px; border-radius: 999px !important; }
+
+/* Ficha lateral do kit (`DetailSheet`): 560px (720px com `data-wide`), cabeçalho, corpo que rola e rodapé fixo. */
+.au-sheet-scrim { position: fixed; inset: 0; z-index: 50; background: hsl(222 47% 11% / .4); animation: au-fade .2s ease-out both; }
+html.vp-noir .au-sheet-scrim { background: hsl(0 0% 0% / .6); }
+.au-sheet-scrim[data-state="closed"] { animation: au-fade-out .16s ease-in both; }
+/* !important: `[role="dialog"]` recebe raio e (no celular) canto arredondado só em cima com !important. */
+.au-sheet.au-sheet { position: fixed; top: 0; right: 0; bottom: 0; z-index: 50; display: flex; flex-direction: column; width: min(560px, 100vw); border-left: 1px solid var(--au-line); border-radius: 0 !important; background: var(--au-paper); color: var(--au-ink); font-family: 'Plus Jakarta Sans', system-ui, sans-serif; font-size: 14px; outline: none; animation: au-slide-in .26s cubic-bezier(.2, .8, .2, 1) both; }
+.au-sheet.au-sheet[data-wide="true"] { width: min(720px, 100vw); }
+.au-sheet.au-sheet[data-state="closed"] { animation: au-slide-out .18s ease-in both; }
+@keyframes au-slide-in { from { transform: translateX(32px); opacity: 0; } }
+@keyframes au-slide-out { to { transform: translateX(32px); opacity: 0; } }
+@keyframes au-fade { from { opacity: 0; } }
+@keyframes au-fade-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .au-sheet.au-sheet, .au-sheet-scrim { animation: none !important; } }
+.au-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex: none; padding: 20px 20px 16px 24px; border-bottom: 1px solid var(--au-line); }
+.au-sheet-id { min-width: 0; }
+.au-sheet-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.au-sheet-title h2 { margin: 0; font-size: 18px !important; font-weight: 800 !important; letter-spacing: -.02em !important; line-height: 1.25 !important; overflow-wrap: anywhere; }
+.au-sheet-sub { margin: 4px 0 0; font-size: 13px; color: var(--au-soft); }
+.au-sheet-tools { display: flex; align-items: center; gap: 4px; flex: none; }
+.au-sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 24px 24px; }
+.au-sheet-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; flex: none; padding: 12px 24px max(env(safe-area-inset-bottom, 0px), 12px); border-top: 1px solid var(--au-line); }
+.au-sheet-foot > .au-sheet-foot-lead { margin-right: auto; }
+.au-sheet-sec { padding: 20px 0 0; }
+.au-sheet-sec + .au-sheet-sec { margin-top: 20px; border-top: 1px solid var(--au-line); }
+.au-sheet-sec > h3 { margin: 0 0 10px; font-size: 13px !important; font-weight: 700 !important; letter-spacing: 0 !important; color: var(--au-ink); }
+.au-sheet-sec > p { margin: 0 0 10px; font-size: 13px; color: var(--au-soft); }
+.au-sheet-hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; padding-top: 20px; }
+.au-sheet-hero p { margin: 0; font-size: 13px; color: var(--au-soft); }
+.au-sheet-hero b { display: block; font-size: 30px; font-weight: 800; line-height: 1.1; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+
+/* Lista rótulo/valor da ficha. */
+.au-info { margin: 0; }
+.au-info > div { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 12px; align-items: start; padding: 8px 0; }
+.au-info > div + div { border-top: 1px solid hsl(var(--border) / .6); }
+.au-info dt { font-size: 13px; color: var(--au-soft); }
+.au-info dd { display: flex; align-items: flex-start; justify-content: flex-end; gap: 6px; min-width: 0; margin: 0; font-size: 13.5px; font-weight: 500; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.au-info dd[data-tone="good"] { color: var(--au-good); } .au-info dd[data-tone="warn"] { color: var(--au-warn); } .au-info dd[data-tone="bad"] { color: var(--au-bad); }
+.au-info dd[data-strong="true"] { font-weight: 700; }
+.au-copy { display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin: -2px -4px -2px 0; border: 0; background: transparent !important; color: var(--au-soft); cursor: pointer; }
+.au-copy:hover { color: var(--au-ink); }
+.au-copy > svg { width: 14px; height: 14px; }
+.au-pre { max-height: 320px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--au-line); border-radius: var(--au-r-field); background: hsl(var(--foreground) / .03); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Rodapé dos popups do kit no celular: botões em duas colunas (o principal por último, na linha inteira quando sobra um). */
+@media (max-width: 639px) {
+  html.vp-admin .vp-foot-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html.vp-admin .vp-foot-actions > * { width: 100%; min-width: 0; white-space: normal; text-align: center; line-height: 1.2; font-size: 14px !important; padding-inline: 10px !important; }
+  html.vp-admin .vp-foot-actions > *:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
+/* ───────────── 9. Celular e toque ───────────── */
+@media (hover: none) and (pointer: coarse) {
+  html.vp-admin { -webkit-tap-highlight-color: transparent; }
+  html.vp-admin :is(a, button, [role="button"], [role="tab"], [role="menuitem"], summary, label) { touch-action: manipulation; }
+}
+@media (max-width: 767px) {
+  /* Campo com 16px: abaixo disso o Safari do iPhone amplia a tela ao focar. */
+  input.au-input.au-input.au-input, textarea.au-input.au-input.au-input { font-size: 16px; }
+  .au-search { flex: 1 1 100%; max-width: none; }
+  /* Filtros numa linha que desliza. */
+  .au-toolbar-main { flex-wrap: nowrap; flex: 1 1 100%; margin: 0 calc(var(--au-pad) * -1); padding: 0 var(--au-pad); overflow-x: auto; scrollbar-width: none; }
+  .au-toolbar-main::-webkit-scrollbar { display: none; }
+  .au-toolbar-main > .au-search { flex: 0 0 min(78vw, 320px); }
+  .au-toolbar-end { width: 100%; justify-content: space-between; margin-left: 0; }
+  /* A regra global do celular põe `scroll-snap` em toda lista de abas: a primeira aba grudava na borda da tela, por cima do respiro. */
+  .au-tabs { gap: 20px; margin: 0 calc(var(--au-pad) * -1); padding: 0 var(--au-pad) !important; scroll-snap-type: none; scroll-padding-inline: var(--au-pad); }
+  .au-tab { height: 44px; }
+  .au-sheet.au-sheet, .au-sheet.au-sheet[data-wide="true"] { width: 100vw; border-left: 0; }
+  .au-sheet-head { padding: 16px 12px 14px 16px; }
+  .au-sheet-body { padding: 0 16px 20px; }
+  .au-sheet-foot { padding-left: 16px; padding-right: 16px; }
+  .au-sheet-foot > .au-btn { flex: 1 1 0; }
+  .au-info > div { grid-template-columns: 112px minmax(0, 1fr); }
+  .au-sheet-hero b { font-size: 26px; }
+  .au-table-foot { justify-content: center; }
+
+  /* Tabela vira ficha: `useTableCards` põe `data-cards` na tabela e o nome da coluna em `data-label` de cada célula.
+     A primeira célula é o título; as outras mostram "rótulo ... valor". Vale para `DataTable` e para tabela antiga. */
+  html.vp-admin table[data-cards] { display: block; width: 100% !important; min-width: 0 !important; }
+  html.vp-admin table[data-cards] > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  html.vp-admin table[data-cards] > tbody { display: block; }
+  /* !important no fio: `.au-table tbody tr` e a regra global de tabela zeram a borda da linha com !important. */
+  html.vp-admin table[data-cards] > tbody > tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 8px; padding: 14px 16px; border-bottom: 1px solid hsl(var(--border) / .8) !important; }
+  html.vp-admin table[data-cards] > tbody > tr:last-child { border-bottom: 0 !important; }
+  html.vp-admin table[data-cards] > tbody > tr > td { grid-column: 1 / -1; }
+  html.vp-admin table[data-cards] > tbody > tr + tr > td { border-top: 0 !important; }
+  /* `card: "aside"`: a célula sobe para o canto de cima, ao lado do título (o valor da linha). */
+  html.vp-admin table[data-cards] > tbody > tr > td[data-card="aside"] { display: block; grid-column: 2; grid-row: 1; align-self: baseline; padding: 0 !important; }
+  html.vp-admin table[data-cards] > tbody > tr > td[data-card="aside"]::before { content: none; }
+  /* !important: vence as regras de baixo que mostram a célula de ações (`data-label=""`) e a célula sem rótulo. */
+  html.vp-admin table[data-cards] > tbody > tr > td[data-card="hide"] { display: none !important; }
+  html.vp-admin table[data-cards] > tbody > tr > td:first-child { grid-column: 1; grid-row: 1; }
+  html.vp-admin table[data-cards] > tbody > tr:not(:has(> td[data-card="aside"])) > td:first-child { grid-column: 1 / -1; }
+  html.vp-admin table[data-cards] .au-card-meta { display: flex; }
+  /* Grade de duas colunas: o rótulo à esquerda e tudo o que a célula tem empilhado à direita. */
+  html.vp-admin table[data-cards] > tbody > tr > td { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); column-gap: 16px; row-gap: 2px; align-items: baseline; justify-items: end; height: auto; min-width: 0; max-width: none; padding: 0 !important; border: 0 !important; text-align: right; white-space: normal; overflow-wrap: anywhere; background-image: none !important; }
+  html.vp-admin table[data-cards] > tbody > tr > td::before { content: attr(data-label); grid-column: 1; grid-row: 1; justify-self: start; color: hsl(var(--muted-foreground)); font-size: 12.5px; font-weight: 500; line-height: 1.35; text-align: left; white-space: normal; overflow-wrap: normal; }
+  html.vp-admin table[data-cards] > tbody > tr > td > * { grid-column: 2; min-width: 0; max-width: 100%; }
+  /* `justify-items` também vale para bloco nos navegadores novos; sem voltar para `start` o título ia para a direita. */
+  html.vp-admin table[data-cards] > tbody > tr > td:first-child { display: block; justify-items: start; align-self: baseline; padding: 0 0 2px !important; text-align: left; }
+  html.vp-admin table[data-cards] > tbody > tr > td:first-child::before,
+  html.vp-admin table[data-cards] > tbody > tr > td[data-label=""]::before,
+  html.vp-admin table[data-cards] > tbody > tr > td:not([data-label])::before { content: none; }
+  html.vp-admin table[data-cards] > tbody > tr > td[data-label=""]:not(:first-child) { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px !important; }
+  html.vp-admin table[data-cards] > tbody > tr > td:not([data-label]) { display: block; justify-items: center; text-align: center; }
+  html.vp-admin table[data-cards] > tbody > tr > td:empty { display: none; }
+  html.vp-admin table[data-cards] > tfoot { display: block; }
+  html.vp-admin table[data-cards] > tfoot > tr { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; padding: 12px 16px; }
+  html.vp-admin table[data-cards] > tfoot > tr > td { display: block; padding: 0 !important; border: 0 !important; }
+  html.vp-admin table[data-cards] > tfoot > tr > td:empty { display: none; }
+  html.vp-admin table[data-cards] .au-ident { max-width: none; }
+  html.vp-admin table[data-cards] > tbody > tr > td:first-child .au-ident-main { font-size: 14.5px; white-space: normal; }
+  html.vp-admin table[data-cards] .au-money { align-items: flex-end; }
+}
+
+/* Miudezas da casca e do cabeçalho */
+.au-nav-item[data-last="true"] { color: var(--au-ink); }
+@media (max-width: 639px) {
+  /* "Atualizar" vira um botão quadrado (o nome continua no `aria-label`): sobra espaço para o período e a ação principal. */
+  .au-refresh-btn > span { display: none; }
+  .au-refresh-btn.au-btn { width: var(--au-h); padding: 0; }
+}
+
+/* ───────────── Peças da Visão geral ───────────── */
+@media (min-width: 1280px) { .au-split[data-even="true"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+/* Lista de alertas na ficha. */
+.au-alerts { margin: 0; padding: 0; list-style: none; }
+.au-alerts > li { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 0; }
+.au-alerts > li + li { border-top: 1px solid var(--au-line); }
+.au-alerts-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; font-weight: 600; }
+.au-alerts-head time { margin-left: auto; font-size: 12.5px; font-weight: 500; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.au-alerts > li > p { margin: 0; font-size: 14px; line-height: 1.5; }
+/* Fila de saques na ficha: valor e seller à esquerda, etiquetas, ação à direita. */
+.au-wdq { margin: 8px 0 0; padding: 0; list-style: none; }
+.au-wdq > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; padding: 14px 0; }
+.au-wdq > li + li { border-top: 1px solid var(--au-line); }
+.au-wdq-main { display: flex; flex-direction: column; min-width: 0; }
+.au-wdq-main b { font-size: 16px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.au-wdq-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
+.au-wdq-main small { font-size: 12.5px; color: var(--au-soft); }
+.au-wdq-tags { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1; }
+.au-wdq-tags:empty { display: none; }
+.au-wdq-act { grid-column: 2; grid-row: 1; }

@@ -39,9 +39,10 @@ describe("tabelas do admin viram fichas no celular", () => {
   });
 
   it("o desenho de ficha só vale abaixo de 768px e só no admin", () => {
-    const css = readFileSync("src/index.css", "utf8");
-    const block = css.slice(css.indexOf("/* 5) Tabelas do admin no celular"));
-    expect(block).toMatch(/@media \(max-width: 767px\) \{\s*html\.vp-admin table\[data-cards\]/);
+    // O desenho mora no CSS do kit do admin (o `index.css` não tem mais regra de tabela do admin).
+    const css = readFileSync("src/features/admin-ui/admin.css", "utf8");
+    const block = css.slice(css.indexOf("/* ───────────── 9. Celular e toque"));
+    expect(block).toMatch(/@media \(max-width: 767px\) \{[^}]*\}[\s\S]*html\.vp-admin table\[data-cards\]/);
     expect(block).toContain("content: attr(data-label)");
     expect(readFileSync("src/pages/admin/AdminDashboard.tsx", "utf8")).toContain("useTableCards();");
   });

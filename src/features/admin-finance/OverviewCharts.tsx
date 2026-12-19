@@ -1,62 +1,108 @@
 import { useState } from "react";
-import { AreaChart, Area, BarChart, Bar, Brush, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Section, Segmented, count, money } from "@/features/admin-ui";
 import type { OverviewMetrics } from "./overviewModel";
 
-const money = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const compact = (value: number) => value.toLocaleString("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+/**
+ * Gráficos do período no desenho do kit: uma série por gráfico em tinta (o verde fica para ação e resultado),
+ * linha de 2px, grade discreta, balão ao passar o mouse. Com um dia só o gráfico é por hora (uma área de um
+ * ponto não desenha nada).
+ */
 type Metric = "gross" | "sales" | "profit";
-const names: Record<string, string> = { gross: "Movimentado", sales: "Vendas", profit: "Resultado após adquirente", fees: "Taxas arrecadadas", acquirer: "Custo da adquirente" };
-interface ChartTipProps { active?: boolean; label?: string | number; payload?: Array<{ dataKey?: string; value?: number; payload?: Record<string, unknown> }>; hourly?: boolean }
-function ChartTip({ active, payload, label, hourly }: ChartTipProps) {
+const METRICS: { value: Metric; label: string }[] = [{ value: "gross", label: "Volume" }, { value: "sales", label: "Vendas" }, { value: "profit", label: "Resultado" }];
+const NAMES: Record<string, string> = { gross: "Volume pago", sales: "Vendas pagas", profit: "Resultado de taxas", fees: "Taxas arrecadadas", acquirer: "Custo da adquirente" };
+const compact = (v: number) => v.toLocaleString("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+const fmt = (key: string, v: unknown) => (key === "sales" ? count(Number(v ?? 0)) : money(Number(v ?? 0)));
+
+const INK = "hsl(var(--foreground))";
+const SOFT = "hsl(var(--muted-foreground))";
+const GRID = "hsl(var(--border))";
+const GOOD = "hsl(var(--success))";
+const AXIS = { fontSize: 12, stroke: SOFT, tickLine: false, axisLine: false } as const;
+
+interface TipProps { active?: boolean; label?: string | number; payload?: Array<{ dataKey?: string | number; payload?: Record<string, unknown> }>; keys: string[]; hourly?: boolean }
+function Tip({ active, payload, label, keys, hourly }: TipProps) {
   if (!active || !payload?.length) return null;
-  const row = payload[0].payload;
-  const keys = hourly ? ["gross", "sales", "profit"] : payload.map(p => p.dataKey ?? "gross");
-  return <div className="rounded-lg border border-border bg-popover p-3 text-xs text-popover-foreground">
-    <p className="mb-2 font-semibold">{hourly ? `${label}h` : label}</p>
-    {keys.map(key => <p key={key} className="flex justify-between gap-6 py-1"><span>{names[key]}</span><strong className="tabular-nums">{key === "sales" ? Number(row?.[key] ?? 0).toLocaleString("pt-BR") : money(Number(row?.[key] ?? 0))}</strong></p>)}
-  </div>;
-}
-function MetricSwitch({ value, onChange }: { value: Metric; onChange: (value: Metric) => void }) {
-  return <div className="flex flex-wrap gap-1">{(["gross", "sales", "profit"] as const).map(key => <Button key={key} size="sm" variant={value === key ? "secondary" : "ghost"} onClick={() => onChange(key)} className="h-8 text-xs">{key === "profit" ? "Resultado" : names[key]}</Button>)}</div>;
-}
-export function OverviewCharts({ data }: { data: OverviewMetrics }) {
-  const [pulseMetric, setPulseMetric] = useState<Metric>("gross");
-  const [hourMetric, setHourMetric] = useState<Metric>("gross");
-  const daily = data.daily.map(row => ({ ...row, label: `${row.day.slice(8, 10)}/${row.day.slice(5, 7)}` }));
-  return <div className="space-y-5">
-    <PremiumPanel title="Pulso de volume" eyebrow={`${data.from.split("-").reverse().join("/")} — ${data.to.split("-").reverse().join("/")}`} action={<MetricSwitch value={pulseMetric} onChange={setPulseMetric} />}>
-      <div className="h-[280px] min-w-0"><ResponsiveContainer width="100%" height="100%"><AreaChart data={daily} margin={{ left: 0, right: 12, top: 12 }}>
-        <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-        <XAxis dataKey="label" minTickGap={32} fontSize={12} stroke="hsl(var(--muted-foreground))" />
-        <YAxis width={55} tickFormatter={compact} allowDecimals={pulseMetric !== "sales"} fontSize={12} stroke="hsl(var(--muted-foreground))" />
-        <Tooltip content={<ChartTip />} />
-        <Area type="monotone" dataKey={pulseMetric} stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.12} strokeWidth={2} isAnimationActive={false} />
-        {daily.length > 14 && <Brush dataKey="label" height={25} stroke="hsl(var(--primary))" fill="hsl(var(--card))" travellerWidth={8} />}
-      </AreaChart></ResponsiveContainer></div>
-    </PremiumPanel>
-    <div className="grid gap-5 xl:grid-cols-2">
-      <PremiumPanel title="Volume por horário" eyebrow="Horários de Brasília · soma do período" action={<MetricSwitch value={hourMetric} onChange={setHourMetric} />}>
-        <div className="h-[250px] min-w-0"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.hourly} margin={{ left: 0, right: 8 }}>
-          <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-          <XAxis dataKey="hour" tickFormatter={h => `${h}h`} interval={2} fontSize={12} stroke="hsl(var(--muted-foreground))" />
-          <YAxis width={55} tickFormatter={compact} allowDecimals={hourMetric !== "sales"} fontSize={12} stroke="hsl(var(--muted-foreground))" />
-          <Tooltip content={<ChartTip hourly />} cursor={false} />
-          <Bar dataKey={hourMetric} fill="hsl(var(--primary))" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-        </BarChart></ResponsiveContainer></div>
-      </PremiumPanel>
-      <PremiumPanel title="Taxas e custo da operação" eyebrow="Taxas arrecadadas − adquirente = resultado">
-        <div className="flex flex-wrap gap-4 pb-3 text-xs text-muted-foreground">{["fees", "acquirer", "profit"].map(key => <span key={key} className={cn(key === "profit" && "text-success")}>{names[key]}</span>)}</div>
-        <div className="h-[225px] min-w-0"><ResponsiveContainer width="100%" height="100%"><AreaChart data={daily} margin={{ left: 0, right: 8 }}>
-          <CartesianGrid vertical={false} stroke="hsl(var(--border))" /><XAxis dataKey="label" minTickGap={35} fontSize={12} stroke="hsl(var(--muted-foreground))" /><YAxis width={55} tickFormatter={compact} fontSize={12} stroke="hsl(var(--muted-foreground))" />
-          <Tooltip content={<ChartTip />} />
-          <Area dataKey="fees" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.08} isAnimationActive={false} />
-          <Area dataKey="acquirer" stroke="hsl(var(--warning))" fillOpacity={0} isAnimationActive={false} />
-          <Area dataKey="profit" stroke="hsl(var(--success))" fillOpacity={0} strokeWidth={2} isAnimationActive={false} />
-        </AreaChart></ResponsiveContainer></div>
-      </PremiumPanel>
+  const row = payload[0].payload ?? {};
+  return (
+    <div className="au-tip">
+      <p>{hourly ? `${label}h às ${label}h59` : String(row.full ?? label)}</p>
+      {keys.map((k) => <p key={k}><span>{NAMES[k]}</span><b>{fmt(k, row[k])}</b></p>)}
     </div>
-  </div>;
+  );
+}
+
+const dayRows = (data: OverviewMetrics) => data.daily.map((r) => ({ ...r, label: `${r.day.slice(8, 10)}/${r.day.slice(5, 7)}`, full: r.day.split("-").reverse().join("/") }));
+
+/** Um gráfico com troca de medida: por dia, ou por hora quando o período é de um dia só. */
+export function VolumeChart({ data, title }: { data: OverviewMetrics; title?: string }) {
+  const [metric, setMetric] = useState<Metric>("gross");
+  const daily = dayRows(data);
+  const hourly = daily.length <= 1;
+  const empty = (hourly ? data.hourly : daily).every((r) => Number(r[metric]) === 0);
+  return (
+    <Section boxed title={title ?? (hourly ? "Volume por hora" : "Volume por dia")}
+      description={hourly ? "Horário de Brasília." : `${daily[0]?.full ?? ""} a ${daily[daily.length - 1]?.full ?? ""}.`}
+      action={<Segmented<Metric> label="Medida do gráfico" value={metric} onChange={setMetric} options={METRICS} />}>
+      <div className="au-chart" role="img" aria-label={`${NAMES[metric]} ${hourly ? "por hora" : "por dia"}${empty ? ", sem movimento" : ""}`}>
+        <ResponsiveContainer width="100%" height="100%">
+          {hourly ? (
+            <BarChart data={data.hourly} margin={{ left: 0, right: 4, top: 8, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke={GRID} strokeDasharray="0" />
+              <XAxis dataKey="hour" tickFormatter={(h) => `${h}h`} interval={2} {...AXIS} />
+              <YAxis width={48} tickFormatter={compact} allowDecimals={metric !== "sales"} {...AXIS} />
+              <Tooltip content={<Tip keys={["gross", "sales", "profit"]} hourly />} cursor={{ fill: "hsl(var(--foreground) / .05)" }} />
+              <Bar dataKey={metric} fill={INK} fillOpacity={0.85} radius={[4, 4, 0, 0]} maxBarSize={18} isAnimationActive={false} />
+            </BarChart>
+          ) : (
+            <AreaChart data={daily} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke={GRID} />
+              <XAxis dataKey="label" minTickGap={28} {...AXIS} />
+              <YAxis width={48} tickFormatter={compact} allowDecimals={metric !== "sales"} {...AXIS} />
+              <Tooltip content={<Tip keys={["gross", "sales", "profit"]} />} cursor={{ stroke: SOFT, strokeDasharray: "3 3" }} />
+              <Area type="monotone" dataKey={metric} stroke={INK} strokeWidth={2} fill={INK} fillOpacity={0.06} dot={daily.length <= 3 ? { r: 4, fill: INK, strokeWidth: 0 } : false}
+                activeDot={{ r: 5, fill: INK, stroke: "hsl(var(--card))", strokeWidth: 2 }} isAnimationActive={false} />
+            </AreaChart>
+          )}
+        </ResponsiveContainer>
+      </div>
+    </Section>
+  );
+}
+
+/** Taxas, custo da adquirente e resultado por dia: três linhas, legenda com a cor ao lado de cada nome. */
+export function FeesChart({ data }: { data: OverviewMetrics }) {
+  const daily = dayRows(data);
+  const lines = [
+    { key: "fees", color: INK, dash: undefined },
+    { key: "acquirer", color: SOFT, dash: "4 4" },
+    { key: "profit", color: GOOD, dash: undefined },
+  ];
+  return (
+    <Section boxed title="Taxas e custo da operação" description="Taxas arrecadadas menos o custo da adquirente dão o resultado.">
+      <ul className="au-legend">{lines.map((l) => <li key={l.key}><i style={{ background: l.color }} />{NAMES[l.key]}</li>)}</ul>
+      <div className="au-chart" style={{ height: 220 }} role="img" aria-label="Taxas, custo da adquirente e resultado por dia">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={daily} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+            <CartesianGrid vertical={false} stroke={GRID} />
+            <XAxis dataKey="label" minTickGap={28} {...AXIS} />
+            <YAxis width={48} tickFormatter={compact} {...AXIS} />
+            <Tooltip content={<Tip keys={["fees", "acquirer", "profit"]} />} cursor={{ stroke: SOFT, strokeDasharray: "3 3" }} />
+            {lines.map((l) => <Line key={l.key} type="monotone" dataKey={l.key} stroke={l.color} strokeWidth={2} strokeDasharray={l.dash} dot={daily.length <= 3 ? { r: 4, fill: l.color, strokeWidth: 0 } : false} isAnimationActive={false} />)}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </Section>
+  );
+}
+
+/** Usado pelo Analytics: o pulso (por dia ou por hora) e, com mais de um dia, taxas e custo. */
+export function OverviewCharts({ data }: { data: OverviewMetrics }) {
+  const multiDay = data.daily.length > 1;
+  return (
+    <div className="au-split" data-even={multiDay ? "true" : undefined}>
+      <VolumeChart data={data} />
+      {multiDay ? <FeesChart data={data} /> : null}
+    </div>
+  );
 }

@@ -13,7 +13,9 @@ describe("resumo vindo do banco", () => {
   });
   it("taxa de aprovação e de chargeback", () => {
     const s = parseSummary({ total: 10, approved: 4, chargeback: 1 });
-    expect(approvalRate(s)).toBe(40);
+    // Venda paga que virou chargeback (ou reembolso) continua contando como paga: 5 pagas de 10 tentativas.
+    expect(approvalRate(s)).toBe(50);
+    expect(approvalRate(parseSummary({ total: 10, approved: 4, refunded: 2 }))).toBe(60);
     expect(chargebackRate(s)).toBe(20);
     expect(chargebackRate(parseSummary({}))).toBe(0);
     expect(pct(1.234, 2)).toBe("1,23%");

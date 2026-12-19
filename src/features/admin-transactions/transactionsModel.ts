@@ -33,19 +33,74 @@ export function parsePage(raw: unknown): TxPage {
   return { items: r.items as Tx[], total: num(r.total), summary: parseSummary(r.summary ?? r.totals) };
 }
 
-export const approvalRate = (s: TxSummary): number => (s.total ? (s.approved / s.total) * 100 : 0);
+/** Tudo o que foi pago em algum momento: as que continuam aprovadas, as devolvidas e as que viraram chargeback. */
+export const paidCount = (s: TxSummary): number => s.approved + s.refunded + s.chargeback;
+/**
+ * Aprovação = pagas ÷ tentativas. Uma venda reembolsada ou contestada depois de paga continua contando como paga:
+ * antes ela saía do numerador e a aprovação caía a cada reembolso.
+ */
+export const approvalRate = (s: TxSummary): number => (s.total ? (paidCount(s) / s.total) * 100 : 0);
 /** Chargebacks sobre (aprovadas + chargebacks): é a conta que as bandeiras acompanham. */
 export const chargebackRate = (s: TxSummary): number => (s.approved + s.chargeback ? (s.chargeback / (s.approved + s.chargeback)) * 100 : 0);
 export const pct = (v: number, digits = 1): string => `${v.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
 
-export const METHOD_LABEL: Record<string, string> = { pix: "Pix", credit_card: "Cartão", boleto: "Boleto" };
+export const METHOD_LABEL: Record<string, string> = { pix: "Pix", credit_card: "Cartão", card: "Cartão", boleto: "Boleto" };
 export const methodLabel = (m: string | null | undefined): string => (m ? METHOD_LABEL[m] ?? m : "—");
 
-const SITUATION: Record<string, string> = { approved: "Aprovada", pending: "Pendente", expired: "Expirada", error: "Recusada", cancelled: "Cancelada", refunded: "Estornada", chargeback: "Chargeback", med: "MED Pix em análise", med_lost: "MED Pix perdido" };
-export const situationLabel = (t: Pick<Tx, "status" | "payment_method" | "created_at" | "pix_expires_at">): string => {
-  const s = deriveTransactionStatus(t);
-  return SITUATION[s] ?? s;
-};
+type StatusInput = Pick<Tx, "status" | "payment_method" | "created_at" | "pix_expires_at">;
+export type TxTone = "neutral" | "good" | "warn" | "bad" | "info";
+
+const DISPUTED = new Set(["disputed", "dispute", "med", "mediation", "in_protest"]);
+const isPix = (t: Pick<Tx, "payment_method">) => String(t.payment_method ?? "").toLowerCase() === "pix";
+
+/**
+ * Situação de uma venda, um vocabulário só para a lista, a ficha e o CSV.
+ * Venda com disputa aberta aparece como "Em disputa" (no Pix, "MED em análise"): antes saía como "Chargeback" no
+ * cartão e "Erro" no boleto, sem olhar o tipo da disputa.
+ */
+export function txSituation(t: StatusInput): { label: string; tone: TxTone } {
+  const raw = String(t.status ?? "").trim().toLowerCase();
+  if (DISPUTED.has(raw)) return isPix(t) ? { label: "MED em análise", tone: "warn" } : { label: "Em disputa", tone: "warn" };
+  if (raw === "partially_refunded") return { label: "Reembolso parcial", tone: "info" };
+  switch (deriveTransactionStatus(t)) {
+    case "approved": return { label: "Aprovada", tone: "good" };
+    case "pending": return { label: "Pendente", tone: "warn" };
+    case "expired": return { label: "Expirada", tone: "neutral" };
+    case "cancelled": return { label: "Cancelada", tone: "neutral" };
+    case "refunded": return { label: "Reembolsada", tone: "info" };
+    case "chargeback": return { label: "Chargeback", tone: "bad" };
+    case "med_lost": return { label: "MED Pix perdido", tone: "bad" };
+    case "med": return { label: "MED em análise", tone: "warn" };
+    case "error": return { label: "Recusada", tone: "bad" };
+    default: return { label: raw || "Sem situação", tone: "neutral" };
+  }
+}
+export const situationLabel = (t: StatusInput): string => txSituation(t).label;
+
+/** A linha pede atenção? Dinheiro perdido (vermelho) ou disputa em andamento (âmbar). */
+export function txRowTone(t: StatusInput): "bad" | "warn" | undefined {
+  const tone = txSituation(t).tone;
+  if (tone === "bad" && deriveTransactionStatus(t) !== "error") return "bad";
+  return DISPUTED.has(String(t.status ?? "").toLowerCase()) ? "warn" : undefined;
+}
+
+/**
+ * Tela onde a venda se resolve: disputa e chargeback de Pix ficam em MED Pix, de cartão em Chargeback;
+ * venda paga ou já reembolsada, em Reembolsos. O que não foi pago não tem para onde ir.
+ */
+export function disputeTabFor(t: StatusInput): { tab: "medpix" | "chargeback" | "refunds"; label: string } | null {
+  const raw = String(t.status ?? "").trim().toLowerCase();
+  const lost = raw === "chargeback" || raw === "chargedback" || raw === "charged_back";
+  if (lost || DISPUTED.has(raw)) return isPix(t) ? { tab: "medpix", label: "Abrir MED Pix" } : { tab: "chargeback", label: "Abrir Chargeback" };
+  if (raw === "approved" || raw === "paid" || raw === "completed" || raw === "refunded" || raw === "partially_refunded") return { tab: "refunds", label: "Abrir Reembolsos" };
+  return null;
+}
+
+/** Junta as páginas sem repetir venda: com `OFFSET`, uma venda nova empurra a lista e a página seguinte repete as últimas da anterior. */
+export function uniqueById<T extends { id: string }>(rows: T[]): T[] {
+  const seen = new Set<string>();
+  return rows.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+}
 
 export function exportPlan(total: number): { count: number; pages: number; truncated: boolean } {
   const count = Math.min(Math.max(0, total), EXPORT_CAP);

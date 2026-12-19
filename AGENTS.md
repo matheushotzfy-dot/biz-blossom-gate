@@ -299,3 +299,215 @@ Testes da área: `dialog-kit.test.tsx`, `payment-link-dialog.test.tsx`, `payment
 - As exigências da análise (foto, página, suporte, descrição de 50) só existem na tela: o banco aceita `draft → pending_review` com qualquer dado.
 - "Quando liberar o acesso" (`email_timing`) continua sem efeito; a tela diz isso.
 - No modo vitrine do preview (`show=1`, que o `foto` sempre liga) o rascunho de exemplo (p6) aparece ativo, então o painel "Rascunho" com a lista do que falta não sai nas capturas novas (está em `produto-avancado-rascunho.png`, da rodada anterior).
+- **Admin novo, casca e kit (2026-12-19; testes em `admin-ui-kit.test.tsx`, `admin-shell-kit.test.tsx`). Substitui os bullets "Casca do admin, revisão de 2026-12-04", "Admin, miolo e popups no desenho do seller" e "Painel admin, casca" no que diz respeito ao desenho.** O guia completo para migrar uma aba está abaixo; siga-o ao pé da letra.
+
+# Kit do admin (`src/features/admin-ui`): guia para reconstruir uma aba
+
+Leia inteiro antes de mexer. Referências prontas para copiar: **Transações** (`src/pages/admin/tabs/AdminTransactionsTab.tsx` + `src/features/admin-transactions/`) e **Visão geral** (`src/pages/admin/tabs/AdminOverviewTab.tsx`). Direção de desenho: `/home/claude/revisao/DIRECAO-ADMIN.md`.
+
+## 1. Como a casca funciona (o que você NÃO faz na aba)
+
+- `AdminDashboard.tsx` monta `AdminShell` (menu de 248px a partir de 1280px; abaixo, gaveta + barra de baixo) e põe `html.vp-admin` no `<html>`. **Não existe barra do topo**: o cabeçalho é da página.
+- A casca entrega por contexto (`useAdminShell()`): caminho do menu (`crumb`), período global (só nas abas de `PERIOD_TABS` em `adminNav.ts`), "Atualizar" (refaz a carga da casca **e todas as consultas react-query abertas**, então a sua consulta já é relida sem você fazer nada) e `navigate(tabId)`.
+- A aba é remontada a cada troca (`key={activeTab}`) e a rolagem volta ao topo.
+- **Ao terminar a aba no kit, ponha o id dela em `MIGRATED_TABS` (`AdminDashboard.tsx`)**. Aba fora dessa lista é embrulhada em `<div class="admin-shell au-page">`, que aplica as correções de legado (seção 6 do `admin.css`). Aba migrada NÃO pode depender dessas correções: ela usa `AdminPage`, que já traz largura e respiro.
+- Contagens do menu e do sino: `useAdminQueues` (`admin-ui/adminQueues.ts`, RPC `get_admin_command_center` + `staff_action_requests` pendentes). Se a sua aba resolve uma fila, depois de decidir chame `queryClient.invalidateQueries({ queryKey: ["admin-queues"] })`.
+
+## 2. Esqueleto de uma aba
+
+```tsx
+import { useState } from "react";
+import { Inbox } from "lucide-react";
+import {
+  AdminButton, AdminPage, DataTable, DetailSheet, EmptyState, FilterSelect, IdentityCell, InfoList, MoneyCell,
+  Pager, ResultCount, RowMenu, SearchInput, SheetSection, Stat, StatRow, StatusBadge, Toolbar, ViewTabs,
+  count, money, useLastValue, type Column,
+} from "@/features/admin-ui";
+import { friendlyError } from "@/lib/friendlyError";
+
+type View = "pending" | "done";
+
+export default function ExemploCenter({ onNavigate }: { onNavigate?: (tab: string) => void }) {
+  const [view, setView] = useState<View>("pending");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [open, setOpen] = useState<Row | null>(null);
+  const q = useExemploPage({ view, search, page });          // react-query, RPC paginada {items,total,summary}
+  const s = q.data?.summary;
+
+  const columns: Column<Row>[] = [
+    { key: "who", header: "Seller", cell: (r) => <IdentityCell primary={r.name} secondary={r.email} /> },
+    { key: "status", header: "Situação", card: "hide", cell: (r) => <StatusBadge tone={toneOf(r)}>{labelOf(r)}</StatusBadge> },
+    { key: "amount", header: "Valor", align: "end", card: "aside", cell: (r) => <MoneyCell value={money(r.amount)} /> },
+    { key: "act", header: "", align: "end", cell: (r) => <AdminButton size="sm" onClick={() => setOpen(r)}>Analisar</AdminButton> },
+  ];
+
+  return (
+    <AdminPage
+      title="Saques"                                           // o MESMO nome do menu (adminNav.ts)
+      description="Pedidos dos sellers esperando decisão."      // uma linha, no máximo
+      badge={s && s.late > 0 ? { tone: "warn", label: `${s.late} atrasados` } : null}
+      actions={<AdminButton variant="primary" onClick={exportCsv}>Exportar CSV</AdminButton>}  // UMA principal
+    >
+      <StatRow cols={4}>
+        <Stat label="Na fila" value={s ? money(s.amount) : "—"} hint={s ? `${count(s.count)} pedidos` : "Carregando"} />
+        {/* … até 4 (no máximo 6) */}
+      </StatRow>
+
+      <ViewTabs<View> label="Situação" value={view} onChange={(v) => { setView(v); setPage(1); }} panelId="ex-lista"
+        tabs={[{ value: "pending", label: "Pendentes", count: s?.pending }, { value: "done", label: "Decididos", count: s?.done }]} />
+
+      <Toolbar end={<ResultCount>{count(q.data?.total ?? 0)} pedidos</ResultCount>}>
+        <SearchInput label="Buscar pedido" placeholder="Seller, e-mail ou código" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
+        <FilterSelect label="Filtrar por tipo" value={type} onChange={setType} options={TYPES} />
+      </Toolbar>
+
+      <div id="ex-lista" role="tabpanel">
+        <DataTable<Row>
+          caption="Pedidos de saque"
+          columns={columns}
+          rows={q.data?.items ?? []}
+          rowKey={(r) => r.id}
+          onRowClick={setOpen}
+          rowLabel={(r) => `Abrir pedido de ${r.name}`}
+          loading={q.isPending}
+          stale={q.isPlaceholderData}
+          error={q.isError ? { title: "Não foi possível carregar os pedidos.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch() } : null}
+          empty={<EmptyState icon={Inbox} title="Nenhum pedido aqui" text="Pedidos novos aparecem assim que chegam." />}
+          footer={<Pager page={page} pageSize={25} total={q.data?.total ?? 0} onPage={setPage} busy={q.isFetching} />}
+        />
+      </div>
+
+      <ExemploSheet row={open} onClose={() => setOpen(null)} />
+    </AdminPage>
+  );
+}
+
+function ExemploSheet({ row, onClose }: { row: Row | null; onClose: () => void }) {
+  const r = useLastValue(row);                 // mantém o conteúdo enquanto a ficha desliza para fora
+  if (!r) return null;
+  return (
+    <DetailSheet open={!!row} onClose={onClose} title={money(r.amount)} subtitle={r.name} badge={{ tone: "warn", label: "Pendente" }}
+      menu={<RowMenu label="Mais ações do pedido" items={[{ label: "Copiar código", onSelect: copy }, { label: "Banir conta", danger: true, separatorBefore: true, onSelect: ban }]} />}
+      footer={<><AdminButton variant="danger" onClick={reject}>Recusar</AdminButton><AdminButton variant="primary" onClick={approve}>Aprovar</AdminButton></>}>
+      <SheetSection title="Destino"><InfoList items={[{ label: "Chave Pix", value: r.key, copy: r.key }, { label: "Tipo", value: "Pix" }]} /></SheetSection>
+      <SheetSection title="Histórico">…</SheetSection>
+    </DetailSheet>
+  );
+}
+```
+
+Ordem fixa de cima para baixo: **cabeçalho → números → aviso (se houver) → abas → barra de filtros → tabela → (gráfico/blocos)**. Tudo dentro de `AdminPage` já fica numa pilha com 20px entre os blocos e nas mesmas linhas verticais.
+
+## 3. As peças (importe tudo de `@/features/admin-ui`)
+
+| Peça | Props | Uso |
+|---|---|---|
+| `AdminPage` | `title`, `description?`, `badge?: {tone,label,pulse?}`, `period?: false`, `refresh?: {onRefresh?, busy?} \| false`, `actions?`, `children` | Toda tela. O período e o "Atualizar" aparecem sozinhos. `refresh={{ onRefresh, busy }}` só se a tela precisa refazer algo além das consultas react-query (raro). `refresh={false}` tira o botão. |
+| `PageHeader` | as mesmas, sem `children` | Só quando a página não pode usar `AdminPage` (ex.: painel da equipe). |
+| `AdminButton` | `variant: primary \| secondary (padrão) \| quiet \| danger \| danger-solid`, `size?: "sm"`, `icon?: LucideIcon`, `busy?`, `square?` (exige `aria-label`) | 40px (32 com `sm`), pílula. Um `primary` por tela e um por ficha. |
+| `StatRow` / `Stat` | `cols?: 2..6`, `label?`; `label`, `value`, `hint?`, `tone?: neutral\|good\|warn\|bad\|info`, `onClick?`, `actionLabel?` | Faixa numa caixa só. `tone` só quando o número SINALIZA (atraso, perda, risco). Total comum = `neutral`. Clicável = filtra a lista ou leva à tela onde o número nasce. |
+| `ViewTabs` | `value`, `onChange`, `tabs: {value,label,count?}[]`, `label`, `panelId?` | Trocar de visão dentro da página. Setas/Home/End. `count` nulo = ainda não sabe (não mostre 0). |
+| `Toolbar` | `children` (busca e seletores), `end?` (contagem e ações secundárias), `label?` | Uma por lista. No celular a linha desliza de lado. |
+| `SearchInput` | `value`, `onChange`, `placeholder`, `label`, `onSubmit?` | Esc limpa. Debounce é seu (300 ms, ver Transações). |
+| `FilterSelect` | `value`, `onChange`, `options: {value,label}[]` (a 1ª é "sem filtro"), `label`, `width?` | Fica escuro (`data-set`) quando há filtro. |
+| `SellerFilter` | `value: SellerHit \| null`, `onChange` | Seller como filtro, busca no servidor (`admin_search_sellers`). |
+| `Segmented` | `value`, `onChange`, `options: {value,label,count?,name?}[]`, `label` | No máximo UM grupo por barra (situação, medida do gráfico). Não use para navegar. |
+| `DataTable` | `caption`, `columns`, `rows`, `rowKey`, `onRowClick?`, `rowLabel?` (obrigatório com `onRowClick`), `rowTone?: row => "warn"\|"bad"`, `loading?`, `error?: {title,text?,onRetry?,retrying?}`, `empty?`, `footer?`, `stale?`, `cardMeta?: row => ReactNode` | Linha 52px, clique na linha inteira abre a ficha (botões, links e menus dentro da linha não disparam). Erro substitui a lista. |
+| `Column<T>` | `key`, `header`, `cell`, `align?: "end"` (número e ação), `width?`, `tabular?`, `soft?`, `card?: "aside" \| "hide" \| (row) => …` | `card` só muda o celular: `aside` = canto de cima à direita (o valor), `hide` = some (porque já está em `cardMeta`). |
+| `IdentityCell` | `primary`, `secondary?` | Nome em cima, e-mail/código/produto embaixo. |
+| `MoneyCell` | `value` (já formatado), `sub?`, `tone?: good\|bad\|soft` | Dinheiro à direita, tabular. `soft` = não somou (pendente, expirada). |
+| `StatusBadge` | `tone`, `pulse?`, `children` | Situação. Ponto + texto, 24px. É o ÚNICO desenho de situação. |
+| `RowMenu` | `items: {label,onSelect,icon?,danger?,disabled?,separatorBefore?}[]`, `label?` | "Mais ações". Cada item com nome do que faz. |
+| `RowActions` | `children` | Junta a ação escrita + `RowMenu` na célula da direita. |
+| `Pager` | `page` (de 1), `pageSize`, `total`, `onPage`, `busy?`, `noun?` | "1 a 25 de 130". Para "Carregar mais", veja o rodapé de Transações. |
+| `ResultCount` | `children` | "130 transações", no `end` da barra. |
+| `DetailSheet` | `open`, `onClose`, `title`, `subtitle?`, `badge?`, `wide?` (720px), `menu?`, `footer?`, `children` | TODO detalhe abre aqui. Use `useLastValue(item)` para o conteúdo não sumir na animação. No celular ocupa a tela. |
+| `SheetSection` | `title?`, `description?`, `children` | Blocos da ficha separados por fio. Para o valor grande no topo use `<div className="au-sheet-hero"><div><p>Valor</p><b>R$ 10</b></div></div>`. |
+| `InfoList` | `items: {label,value,copy?,tone?,strong?,hidden?}[]` | Rótulo à esquerda, valor à direita, botão de copiar com nome. `hidden` em vez de "—" quando o dado não vale a pena. |
+| `Section` | `title?`, `count?`, `description?`, `action?`, `boxed?`, `label?` | Título de bloco. `boxed` só para objeto (gráfico, grupo de formulário). Tabela sozinha dentro de `boxed` perde a moldura dupla sozinha. |
+| `SettingGroup` / `SettingRow` | `title`, `description?`, `footer?`; `label`, `hint?`, `control`, `htmlFor?` | Configurações: nome e frase à esquerda, controle à direita; salvar no pé do grupo. |
+| `Notice` | `tone?: info\|warn\|bad\|good`, `children`, `action?: {label,onClick,busy?}`, `details?` ("Entenda") | Aviso de UMA linha. Explicação longa vai em `details`. `warn`/`bad` são anunciados (`role="alert"`). |
+| `EmptyState` | `icon?`, `title`, `text?`, `action?` | Vazio que diz o que fazer. |
+| `ErrorState` | `title`, `text?`, `onRetry?`, `retrying?` | Falha de leitura. Nunca mostre "nenhum" quando a leitura falhou. |
+| `SkeletonRows` | `rows?`, `label?` | Carregando no formato de tabela. |
+| `PeriodControl` | `range`, `onChange`, `compact?` | Só se a tela tiver período PRÓPRIO (o global vem no cabeçalho). |
+| `money`, `percent`, `count` | | Formatadores únicos: "R$ 1.234,56" / "-R$ 1,20", "66,7%", "1.234". Não use `toFixed` em tela. |
+| `useAdminShell` | | `{ crumb, period, refresh, navigate }`. |
+
+Classes utilitárias do kit que podem ser usadas direto: `au-split` (dois blocos, 1,6 : 1 a partir de 1280px; `data-even="true"` para 1 : 1), `au-chart` (altura de gráfico 260px), `au-legend`, `au-tip` (balão do recharts), `au-bars` dentro de `au-bars-box` (barras de aprovação), `au-pre` (JSON), `au-link` (link em texto), `au-sr` (só leitor de tela).
+
+Gráficos: copie `VolumeChart` (`features/admin-finance/OverviewCharts.tsx`): série em tinta (`hsl(var(--foreground))`), linha de 2px, grade sem linhas verticais, eixos sem traço, balão `au-tip`, um gráfico por medida (troca por `Segmented`), sem dois eixos, com legenda colorida só quando há 2+ séries. Período de um dia vira gráfico por hora.
+
+## 4. Peça antiga → peça nova
+
+| Antiga | Nova | Observação |
+|---|---|---|
+| `AdminPageHeader` (`components/admin`) | `AdminPage` | `eyebrow` some; `subtitle` → `description`; `status` → `badge` (`success→good`, `warning→warn`, `destructive→bad`). Tire o botão "Atualizar" próprio: o da casca já relê as consultas. |
+| `PremiumMetricGrid` / `PremiumMetric` | `StatRow` / `Stat` | `sub` → `hint`; `tone="primary"/"success"` → nada (tinta); `warning` → `warn`; `destructive` → `bad`; `icon` sai. |
+| `PremiumSegmented` | `ViewTabs` (trocar de visão) ou `Segmented` (filtro) | O rótulo "Nome · 12" vira `{label:"Nome", count:12}`. |
+| `PremiumPanel` | `Section` (sem caixa) ou `Section boxed` | Título não repete o da página. Contagem em `count`. |
+| `PremiumEmpty` | `EmptyState` | `subtitle` → `text`. |
+| `premiumTable` + `<table>` à mão | `DataTable` | Linha clicável em vez de botão "Detalhes" em toda linha. |
+| `AdminPager` | `Pager` | `totalCount` → `total`, `onPageChange` → `onPage`, `loading` → `busy`. |
+| `Chip` (`admin-settings/Chip.tsx`) | `Segmented` (filtro) ou `ChoiceGrid`/`ChoiceChip` em popup | |
+| `ErrorBlock`, caixas vermelhas soltas | `ErrorState` (lista) ou `Notice tone="bad"` (bloco) | |
+| aviso grande fixo, parágrafos cinza | `Notice` de uma linha + `details` | |
+| popup só para ler (Dialog com dados) | `DetailSheet` | Popup continua só para confirmar ou preencher. |
+| linha que expande | `DetailSheet` | |
+| `AdminDateBar` | período da casca (nada a fazer) ou `PeriodControl` | |
+| `Pill`, `.ax-tag`, `.ax-status`, `Badge` do shadcn para situação | `StatusBadge` | |
+| `fmtCurrency` da casca, `toFixed`, `toLocaleString` solto | `money`, `percent`, `count` | |
+| `window.confirm/prompt`, `AlertDialog` | `useConfirm` / `useReason` (`seller-ui/confirm`), `ReasonDialog` + `useSensitiveConfirm` (dinheiro) | Sem mudança de API. |
+
+As peças antigas continuam exportadas com a mesma API e já desenham o kit novo (arquivo `AdminPremium.tsx`, `AdminPageHeader.tsx`, `AdminPager.tsx`, `Chip.tsx`). Não crie peça nova com o nome antigo.
+
+## 5. Regras
+
+Faça:
+- Um nome por tela, igual no menu, no caminho e no título (`adminNav.ts` é a fonte).
+- Toda leitura com três estados: carregando (`SkeletonRows`/"Carregando" no `hint`), erro (`ErrorState`/`Notice` com "Tentar de novo"), vazio (`EmptyState`). Lista vazia por erro NUNCA diz "nenhum".
+- Números do resumo vêm do servidor (RPC com `summary`), não da soma das linhas carregadas.
+- Uma ação escrita por linha (a principal daquele item) + `RowMenu`. Ação que mexe em dinheiro: motivo + `useSensitiveConfirm`, e a ação vai no rodapé da ficha.
+- Texto: frase normal, sem maiúsculas, botão diz o que acontece ("Recusar saque"), erro diz o que houve e o que fazer.
+- Teste por papel e nome: `getByRole("tab", { name: "Aprovadas 50" })` (a contagem entra no nome com um espaço), `getByRole("button", { name: "Abrir venda de Ana" })` (o `rowLabel`).
+
+Não faça:
+- Cabeçalho próprio, `h1` solto, "eyebrow", título que repete o da página dentro de painel.
+- Verde em número que não é resultado positivo nem ação; cor sem significado; emoji; " · " em texto; seta em botão; `uppercase`; texto < 12px; `font-mono` em número (use `tabular`).
+- Caixa dentro de caixa; fundo cinza com cartões brancos; `rounded-xl/2xl`, `shadow-*`, `border-*` à mão: o kit já tem as medidas.
+- Classe nova com a palavra "border" no nome (regra global `[class*="border"]` repinta a borda).
+- `hidden`/`xl:flex` em elemento `au-*` (o `admin.css` vem depois do Tailwind e vence): a troca por largura vai em `@media` no CSS do kit.
+- Botão só com ícone sem `aria-label` (use `square` + `aria-label`).
+- CSS da aba no `index.css`. Se precisar de CSS, crie um arquivo da sua área com prefixo próprio e use os tokens `--au-*`.
+
+## 6. Medidas e alinhamento
+
+- Conteúdo até 1440px; respiro lateral 32px (20px abaixo de 1024, 16px abaixo de 640). Topo da página 28px.
+- Cabeçalho: caminho 12,5px; título 26px/800, −0,03em (22px no celular); descrição 14px, até 72 caracteres por linha. À direita, alinhado ao pé do bloco: "Atualizado às", período, "Atualizar", ação principal.
+- Controles 40px (botão `sm` 32px). Campos e seletores com canto 10px; caixas 14px; etiqueta 8px; botões pílula. Sem sombra (só popups e fichas).
+- Números: rótulo 13px, valor 24px/800 tabular, apoio 12,5px; 2 colunas no celular, 3 a partir de 768px para 3/6, 4 a partir de 1100px.
+- Abas: 14px/600, 24px entre elas, fio verde de 2px na ativa.
+- Tabela: cabeçalho 12,5px/600 cinza; célula 13,5px, 52px de altura, 16px de lado (12px abaixo de 1100px); texto à esquerda, número e ação à direita; fio só entre linhas.
+- Ficha: 560px (720 com `wide`); cabeçalho 18px/800; seções 13px/700; rodapé fixo com a principal à direita.
+- Tokens (`admin.css`, seção 1): `--au-ink`, `--au-soft`, `--au-line`, `--au-paper`, `--au-green`, `--au-good`, `--au-warn`, `--au-bad`, `--au-info`, `--au-pad`, `--au-h`, `--au-r-box`, `--au-r-field`, `--au-r-tag`. Claro e escuro saem dos mesmos nomes; nunca cor fixa.
+
+## 7. Celular (abaixo de 768px, sem código extra)
+
+- `useTableCards` (já ligado na casca) transforma toda `<table>` com cabeçalho em fichas: 1ª coluna = título, as outras = "rótulo ... valor". No `DataTable` use `card: "aside"` no valor, `card: "hide"` no que for para `cardMeta` (situação, método, data numa linha só). Veja `txColumns` + `txCardMeta`.
+- Coluna de ação com `header: ""` vira a linha de botões no fim da ficha.
+- A barra de filtros desliza de lado; as abas rolam com respiro; campos com 16px (sem zoom no iPhone); alvos de 40px ou mais.
+- `DetailSheet` ocupa a tela inteira; o rodapé divide os botões.
+- Confira em 390px: `/home/claude/bin/foto "/admin-matheus/dashboard?tab=<id>" /home/claude/capturas/<area>-390.png --celular`, e também 820px (`--tablet`) e escuro (`--escuro`). Abra a captura e olhe.
+
+## 8. Como testar
+
+- Testes do kit: `src/test/admin-ui-kit.test.tsx`, casca `src/test/admin-shell-kit.test.tsx`, telas de referência `admin-overview-tab.test.tsx` e `admin-transactions-tab.test.tsx`. Copie o jeito de mockar o supabase e o `QueryClientProvider` de lá.
+- Rode: `/home/claude/bin/testes src/test/<sua>.test.tsx` e `/home/claude/bin/tipos`.
+
+## 9. Armadilhas conhecidas
+
+- `.admin-shell` (abas antigas) zera `uppercase`, `tracking`, `font-black`, `text-[10px]`, `rounded-xl` com `!important`: depois de migrar e pôr em `MIGRATED_TABS`, essas correções deixam de valer, então tire esses utilitários do JSX.
+- A regra global do celular põe `scroll-snap` em todo `[role="tablist"]`; o kit já desfaz em `.au-tabs`.
+- `button` global tem raio 8px com `!important`; `input` global tem borda/fundo com `!important` e especificidade alta: por isso `.au-btn.au-btn` e `input.au-input.au-input.au-input`. Use as classes do kit, não refaça.
+- `DetailSheet` usa o mesmo z-index dos popups (50): um `ReasonDialog`/`useConfirm` aberto a partir da ficha fica por cima dela (vale a ordem em que abriram). Na Visão geral a fila de saques fecha a ficha antes de pedir o motivo só para a pessoa ver a lista atualizada depois.

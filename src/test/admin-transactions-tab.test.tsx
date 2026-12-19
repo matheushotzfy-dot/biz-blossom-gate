@@ -63,8 +63,10 @@ describe("AdminTransactionsTab", () => {
     renderTab();
     await screen.findByRole("table");
     expect(screen.getByText(/12\.345,50/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Aprovadas \(100\)/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Chargebacks \(3\)/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Aprovadas 100" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Chargebacks 3" })).toBeTruthy();
+    // Total comum em tinta; só o chargeback acima do limite ganha cor.
+    expect(screen.getByText(/12\.345,50/).closest(".au-stat")?.getAttribute("data-tone")).toBe("neutral");
     expect(screen.getByText("Mostrando 2 de 130")).toBeTruthy();
     expect(within(table()).getAllByRole("row")).toHaveLength(3);
   });
@@ -72,7 +74,7 @@ describe("AdminTransactionsTab", () => {
   it("filtro de situação pede ao banco o grupo certo", async () => {
     renderTab();
     await screen.findByRole("table");
-    fireEvent.click(screen.getByRole("button", { name: /Recusadas e expiradas/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Recusadas e expiradas/ }));
     await waitFor(() => expect(lastArgs()._status).toBe("failed"));
     expect(lastArgs()._page).toBe(1);
   });
@@ -110,7 +112,7 @@ describe("AdminTransactionsTab", () => {
   it("sem resultados com filtro oferece limpar filtros", async () => {
     rpc.mockResolvedValue({ data: page([], 0, { ...summary, total: 0, approved: 0, pending: 0, failed: 0, refunded: 0, chargeback: 0 }), error: null });
     renderTab();
-    fireEvent.click(await screen.findByRole("button", { name: /Aprovadas/ }));
+    fireEvent.click(await screen.findByRole("tab", { name: /Aprovadas/ }));
     expect(await screen.findByText("Nenhuma transação bate com esses filtros neste período.")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
     expect(await screen.findByText("Ainda não houve transações neste período.")).toBeTruthy();
@@ -154,22 +156,37 @@ describe("AdminTransactionsTab", () => {
     expect(String(vi.mocked(toast.error).mock.calls[0][0])).toContain("Nada foi baixado");
   });
 
-  it("dossiê mostra os dados do cliente, avisa que estorno está indisponível e navega", async () => {
+  it("ficha da venda mostra o cliente e leva à tela certa copiando o código", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
     renderTab({ onNavigate: navigate });
     await screen.findByRole("table");
-    fireEvent.click(within(table()).getAllByRole("button", { name: /Ver detalhes/ })[0]);
-    expect(await screen.findByRole("dialog")).toBeTruthy();
-    expect(within(screen.getByRole("dialog")).getByText("c1@exemplo.com")).toBeTruthy();
-    expect(screen.getByText(/Estornar pagamento fica indisponível/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Abrir em Reembolsos" }));
+    fireEvent.click(within(table()).getByRole("button", { name: "Abrir venda de Cliente 1" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getAllByText("c1@exemplo.com").length).toBeGreaterThan(0);
+    expect(within(sheet).getByText("Seller recebe")).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Abrir Reembolsos" }));
     expect(navigate).toHaveBeenCalledWith("refunds");
+    expect(writeText).toHaveBeenCalledWith(tx(1).id);
   });
 
-  it("sem permissão para outras abas, o dossiê não mostra atalhos", async () => {
+  it("clicar em qualquer parte da linha abre a ficha; venda com disputa leva ao MED Pix", async () => {
+    rpc.mockResolvedValue({ data: page([tx(1, { status: "disputed" })], 1), error: null });
+    renderTab({ onNavigate: navigate });
+    await screen.findByRole("table");
+    fireEvent.click(within(table()).getByText("Marina Duarte"));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getAllByText("MED em análise").length).toBeGreaterThan(0);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Abrir MED Pix" }));
+    expect(navigate).toHaveBeenCalledWith("medpix");
+  });
+
+  it("sem permissão para outras telas, a ficha não mostra atalhos", async () => {
     renderTab();
     await screen.findByRole("table");
-    fireEvent.click(within(table()).getAllByRole("button", { name: /Ver detalhes/ })[0]);
-    await screen.findByRole("dialog");
-    expect(screen.queryByRole("button", { name: "Abrir em Reembolsos" })).toBeNull();
+    fireEvent.click(within(table()).getByRole("button", { name: "Abrir venda de Cliente 1" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).queryByRole("button", { name: "Abrir Reembolsos" })).toBeNull();
+    expect(within(sheet).getByRole("button", { name: "Copiar código da venda" })).toBeTruthy();
   });
 });

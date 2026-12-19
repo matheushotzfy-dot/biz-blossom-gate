@@ -5,6 +5,15 @@ import { toast } from "sonner";
 
 type Action = () => Promise<void>;
 
+/** Diz o que houve quando a senha não confirmou: senha errada, muitas tentativas ou rede (antes tudo virava "Senha incorreta"). */
+export function reauthErrorMessage(error: { message?: string; status?: number; code?: string } | null | undefined): string {
+  const msg = String(error?.message ?? "").toLowerCase();
+  if (error?.status === 429 || error?.code === "over_request_rate_limit" || /rate limit|too many/.test(msg)) return "Muitas tentativas seguidas. Espere um minuto e tente de novo.";
+  if (/fetch|network|failed to|timeout/.test(msg) || error?.status === 0) return "Sem conexão com o servidor. Confira a internet e tente de novo.";
+  if (/invalid login|invalid credentials|invalid_grant/.test(msg) || error?.status === 400) return "Senha incorreta";
+  return "Não foi possível confirmar a senha agora. Tente de novo.";
+}
+
 /**
  * Reinforced confirmation for sensitive money operations.
  * The admin re-enters the password (fresh session); the server rejects the
@@ -42,7 +51,7 @@ export function useSensitiveConfirm(title = "Confirme sua senha") {
       const email = u.user?.email;
       if (!email) { toast.error("Sessão inválida"); return; }
       const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) { toast.error("Senha incorreta"); return; }
+      if (error) { toast.error(reauthErrorMessage(error)); return; }
       setOpen(false);
       const action = pending.current;
       pending.current = null;
