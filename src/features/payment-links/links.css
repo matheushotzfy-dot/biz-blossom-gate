@@ -1,0 +1,69 @@
+/* Links de pagamento do seller (popup de criar e editar, folha de compartilhar). Prefixo `lk-`.
+   Nenhuma classe leva a palavra "border" (a regra antiga `[class*="border"]` repinta): fios e contornos vão em
+   `box-shadow`. Tudo aqui fica dentro de diálogos, onde `box-shadow` é permitido. */
+
+/* ── Popup em duas partes: formulário e prévia ── */
+.lk-split { display: flex; min-height: 0; flex: 1; }
+.lk-stage {
+  --lk-stage-bg: hsl(var(--muted));
+  --lk-stage-bg: color-mix(in srgb, hsl(var(--muted)) 62%, hsl(var(--card)));
+  background: var(--lk-stage-bg);
+}
+.lk-pane { display: none; }
+@media (min-width: 1024px) {
+  .lk-pane { display: block; flex: none; width: 356px; overflow-y: auto; overscroll-behavior: contain; padding: 26px 28px 28px; box-shadow: inset 1px 0 0 hsl(var(--border)); }
+  .lk-only-narrow { display: none !important; }
+}
+.lk-stage-narrow { border-radius: 22px; padding: 18px 16px 20px; }
+@media (max-width: 1023px) { .lk-hide-narrow { display: none; } }
+
+/* Alternador Preencher / Prévia (só abaixo de 1024px) */
+.lk-switch { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: hsl(var(--muted)); }
+.lk-switch > button { flex: 1; justify-content: center; height: 36px; }
+.lk-switch > button[aria-pressed="true"] { background: hsl(var(--card)); color: hsl(var(--foreground)); box-shadow: 0 1px 2px hsl(222 47% 11% / .12); }
+
+/* ── Prévia: o recibo que o comprador vê ── */
+.lk-slip { position: relative; border-radius: 20px; background: hsl(var(--card)); box-shadow: 0 0 0 1px hsl(var(--border)), 0 22px 40px -28px hsl(222 47% 11% / .45); }
+html.vp-noir .lk-slip { box-shadow: 0 0 0 1px hsl(var(--border)), 0 22px 40px -24px hsl(0 0% 0% / .8); }
+.lk-slip-part { padding: 16px; }
+.lk-thumb { display: grid; place-items: center; flex: none; width: 52px; height: 52px; overflow: hidden; border-radius: 15px; background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); font-size: 20px; font-weight: 800; }
+.lk-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.lk-ghost-text { color: hsl(var(--muted-foreground) / .75); }
+/* linha de corte do recibo, com um picote de cada lado */
+.lk-cut { position: relative; height: 0; margin: 0 16px; border-top: 2px dashed hsl(var(--border)); }
+.lk-cut::before, .lk-cut::after { content: ""; position: absolute; top: -10px; width: 18px; height: 18px; border-radius: 50%; background: var(--lk-stage-bg, hsl(var(--muted))); box-shadow: inset 0 0 0 1px hsl(var(--border)); }
+.lk-cut::before { left: -25px; clip-path: inset(0 0 0 50%); }
+.lk-cut::after { right: -25px; clip-path: inset(0 50% 0 0); }
+.lk-line { display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; }
+.lk-dots { flex: 1; min-width: 12px; height: 0; border-bottom: 1.5px dotted hsl(var(--muted-foreground) / .45); transform: translateY(-3px); }
+.lk-pay { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; border-radius: 999px; font-size: 14px; font-weight: 700; }
+.lk-pay[data-live="true"] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.lk-pay[data-live="false"] { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+.lk-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; font-size: 13px; }
+.lk-facts dt { color: hsl(var(--muted-foreground)); }
+.lk-facts dd { min-width: 0; font-weight: 600; color: hsl(var(--foreground)); overflow-wrap: anywhere; }
+
+/* ── Blocos que abrem (validade, capa, depois do pagamento) ── */
+.lk-folds { overflow: hidden; border-radius: 18px; background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--border)); }
+.lk-fold + .lk-fold { box-shadow: inset 0 1px 0 hsl(var(--border)); }
+html .lk-fold-head.lk-fold-head.lk-fold-head { display: flex; width: 100%; min-height: 64px; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 0 !important; background: transparent; text-align: left; transition: background-color .15s ease; }
+html .lk-fold-head.lk-fold-head.lk-fold-head:hover { background: hsl(var(--muted) / .55); }
+html .lk-fold-head.lk-fold-head.lk-fold-head:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: -2px; }
+.lk-fold-chev { flex: none; width: 18px; height: 18px; color: hsl(var(--muted-foreground)); transition: transform .18s ease; }
+.lk-fold[data-open="true"] .lk-fold-chev { transform: rotate(180deg); }
+.lk-fold-flag { flex: none; padding: 3px 9px; border-radius: 999px; background: hsl(var(--destructive) / .12); color: hsl(var(--destructive)); font-size: 12px; font-weight: 700; }
+.lk-fold-body { padding: 6px 16px 20px; }
+.lk-fold-body > * + * { margin-top: 20px; }
+
+/* ── Capa ── */
+.lk-cover { display: grid; place-items: center; flex: none; width: 72px; height: 72px; overflow: hidden; border-radius: 18px; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); box-shadow: inset 0 0 0 1px hsl(var(--border)); }
+.lk-cover img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ── Link pronto ── */
+.lk-qr { flex: none; padding: 10px; border-radius: 16px; background: #fff; box-shadow: inset 0 0 0 1px hsl(var(--border)); line-height: 0; }
+.lk-done-mark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+
+.lk-note { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 16px; background: hsl(var(--warning) / .12); color: hsl(var(--foreground)); font-size: 13px; line-height: 1.45; }
+.lk-note svg { flex: none; width: 17px; height: 17px; margin-top: 1px; color: hsl(var(--warning)); }
+
+@media (prefers-reduced-motion: reduce) { .lk-fold-chev, .lk-fold-head { transition: none !important; } }

@@ -1,8 +1,12 @@
-/** Campo de valor em reais: o usuário digita só números e a máscara vai empurrando os centavos ("1.234,56"). */
+/**
+ * Campo de valor em reais: o usuário digita só números e a máscara vai empurrando os centavos ("1.234,56").
+ * Zero vira campo vazio: sem isso, depois de chegar em "0,00" o Backspace nunca mais limpava o campo.
+ */
 export const maskBRL = (raw: string): string => {
   const digits = raw.replace(/\D/g, "").slice(0, 12);
-  if (!digits) return "";
-  return (Number(digits) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const cents = digits ? Number(digits) : 0;
+  if (!cents) return "";
+  return (cents / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
 /** Volta o texto mascarado para número (0 quando vazio). */

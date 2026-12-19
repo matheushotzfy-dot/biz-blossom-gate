@@ -1,12 +1,13 @@
-import { Archive, Check, Copy, ExternalLink, Link2, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Archive, ArchiveRestore, Check, Copy, ExternalLink, Link2, MoreHorizontal, Pencil, Share2, Trash2 } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import { Money } from "@/components/home/Money";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
-import { SellerMenuItem, sellerMenuContent } from "@/components/seller-ui/menu";
+import { SellerMenuItem, SellerMenuSeparator, sellerMenuContent } from "@/components/seller-ui/menu";
 import { StatusPill } from "@/components/seller-ui/tx";
 import type { TxTone } from "@/components/seller-ui/txMeta";
 import { cn } from "@/lib/utils";
+import { publicLinkPath } from "./linkModel";
 import type { PaymentLink } from "./types";
 
 interface PaymentLinkListProps {
@@ -15,7 +16,11 @@ interface PaymentLinkListProps {
   /** O vendedor já criou algum link? Define se o vazio é "comece aqui" ou "nada nesse filtro". */
   hasAny: boolean;
   copiedId: string | null;
+  /** Link com uma troca em andamento (pausar, ativar, arquivar…): o interruptor e o menu esperam. */
+  pendingId?: string | null;
   onCopy: (link: PaymentLink) => void;
+  onShare: (link: PaymentLink) => void;
+  onRestore: (link: PaymentLink) => void;
   onEdit: (link: PaymentLink) => void;
   onToggle: (link: PaymentLink) => void;
   onRemove: (link: PaymentLink) => void;
@@ -51,7 +56,7 @@ export function expiryNote(link: Pick<PaymentLink, "expires_at">, now = Date.now
 const pctText = (v: number) => `${v.toFixed(1).replace(".", ",").replace(",0", "")}%`;
 const COLS = "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1.15fr)_minmax(110px,auto)_auto]";
 
-export function PaymentLinkList({ links, loading, hasAny, copiedId, onCopy, onEdit, onToggle, onRemove, onCreate, onClearFilters }: PaymentLinkListProps) {
+export function PaymentLinkList({ links, loading, hasAny, copiedId, pendingId = null, onCopy, onShare, onRestore, onEdit, onToggle, onRemove, onCreate, onClearFilters }: PaymentLinkListProps) {
   if (loading && links.length === 0) return <div className="space-y-3 border-t border-border px-5 py-5 sm:px-7">{Array.from({ length: 4 }, (_, i) => <div key={i} className="vp-skel h-24" />)}</div>;
 
   if (links.length === 0) {
@@ -60,7 +65,7 @@ export function PaymentLinkList({ links, loading, hasAny, copiedId, onCopy, onEd
         {hasAny ? (
           <EmptyPanel icon={<Link2 className="h-7 w-7" />} title="Nenhum link encontrado" text="Troque o filtro ou o termo da busca para ver outros links." action={<button type="button" className="vp-ghost" onClick={onClearFilters}>Limpar filtros</button>} />
         ) : (
-          <EmptyPanel icon={<Link2 className="h-7 w-7" />} title="Cobre sem precisar de loja" text="Crie um link com valor e descrição, envie por WhatsApp ou redes sociais e receba por Pix ou cartão." action={<button type="button" className="vp-cta" onClick={onCreate}>Criar o primeiro link</button>} />
+          <EmptyPanel icon={<Link2 className="h-7 w-7" />} title="Cobre sem precisar de loja" text="Crie um link com o valor e o que está cobrando e envie por WhatsApp, e-mail ou redes sociais." action={<button type="button" className="vp-cta" onClick={onCreate}>Criar o primeiro link</button>} />
         )}
       </div>
     );
@@ -83,6 +88,7 @@ export function PaymentLinkList({ links, loading, hasAny, copiedId, onCopy, onEd
           const expiry = status.label === "Ativo" ? expiryNote(link) : null;
           const copied = copiedId === link.id;
           const archive = link.current_uses > 0;
+          const waiting = pendingId === link.id;
           return (
             <li key={link.id} className="border-t border-border px-5 py-5 first:border-t-0 sm:px-7">
               <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-y-4 lg:items-center lg:gap-x-6", COLS)}>
@@ -99,7 +105,7 @@ export function PaymentLinkList({ links, loading, hasAny, copiedId, onCopy, onEd
                     </div>
                     <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-[13px] text-muted-foreground">
                       <Money value={Number(link.amount)} className="text-[14px] font-bold text-foreground" centsClassName="opacity-70" />
-                      <span className="min-w-0 truncate">/pl/{link.slug}</span>
+                      <span className="min-w-0 truncate">{publicLinkPath(link.slug)}</span>
                     </p>
                     {expiry && <p className="mt-0.5 text-[12.5px] font-medium text-warning">{expiry}</p>}
                   </div>
@@ -123,23 +129,27 @@ export function PaymentLinkList({ links, loading, hasAny, copiedId, onCopy, onEd
                 </div>
 
                 <div className="flex items-center gap-2 lg:w-[226px] lg:justify-end">
-                  <button type="button" onClick={() => onCopy(link)} className="vp-ghost !h-10 flex-1 !px-4 text-[13.5px] lg:flex-none" aria-label={copied ? `Link de ${link.title} copiado` : `Copiar o link de ${link.title}`}>
+                  <button type="button" disabled={archived} onClick={() => onCopy(link)} className="vp-ghost !h-10 flex-1 !px-4 text-[13.5px] lg:flex-none" aria-label={copied ? `Link de ${link.title} copiado` : `Copiar o link de ${link.title}`}>
                     {copied ? <Check className="h-4 w-4 text-primary" /> : <Copy className="h-4 w-4" />}
                     {copied ? "Copiado" : "Copiar link"}
                   </button>
-                  <span className="grid h-10 place-items-center px-1"><Switch checked={link.is_active} disabled={locked} onCheckedChange={() => onToggle(link)} aria-label={link.is_active ? `Pausar ${link.title}` : `Ativar ${link.title}`} /></span>
+                  <span className="grid h-10 place-items-center px-1"><Switch checked={link.is_active} disabled={locked || waiting} onCheckedChange={() => onToggle(link)} aria-label={link.is_active ? `Pausar ${link.title}` : `Ativar ${link.title}`} /></span>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <button type="button" aria-label={`Mais ações de ${link.title}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:bg-muted data-[state=open]:text-foreground">
+                      <button type="button" disabled={waiting} aria-label={`Mais ações de ${link.title}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:bg-muted data-[state=open]:text-foreground">
                         <MoreHorizontal className="h-[18px] w-[18px]" />
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" collisionPadding={16} className={sellerMenuContent}>
-                      <SellerMenuItem icon={ExternalLink} label="Abrir a página" onSelect={() => window.open(`/pl/${link.slug}`, "_blank", "noopener,noreferrer")} />
-                      <SellerMenuItem icon={Pencil} label="Editar" disabled={archived} onSelect={() => onEdit(link)} />
-                      {!archived && (
+                      {archived ? (
+                        // arquivado não abre mais para ninguém: a única coisa a fazer é trazer de volta
+                        <SellerMenuItem icon={ArchiveRestore} label="Restaurar" hint="Volta pausado para a lista" onSelect={() => onRestore(link)} />
+                      ) : (
                         <>
-                          <DropdownMenuSeparator className="my-1.5" />
+                          <SellerMenuItem icon={Share2} label="Compartilhar" hint="Endereço, QR Code e WhatsApp" onSelect={() => onShare(link)} />
+                          <SellerMenuItem icon={ExternalLink} label="Abrir a página" onSelect={() => window.open(publicLinkPath(link.slug), "_blank", "noopener,noreferrer")} />
+                          <SellerMenuItem icon={Pencil} label="Editar" onSelect={() => onEdit(link)} />
+                          <SellerMenuSeparator />
                           <SellerMenuItem icon={archive ? Archive : Trash2} label={archive ? "Arquivar" : "Remover"} destructive onSelect={() => onRemove(link)} />
                         </>
                       )}

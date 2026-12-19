@@ -14,7 +14,10 @@ export interface PaymentLinkPermissions {
 export interface PaymentLinkPage {
   items: PaymentLink[];
   filtered_total: number;
+  /** Todos os links da conta, arquivados inclusive. */
   total: number;
+  /** Quantos estão arquivados. Só vem depois da migration `20261219051500`; antes disso fica indefinido. */
+  archived?: number;
   revenue: number;
   clicks: number;
   uses: number;

@@ -1,0 +1,89 @@
+/* Kit de popups do seller (form.tsx, confirm.tsx). Vale para todo popup com a classe `vp-dlg` (dialogShell / dialogBox),
+   no painel do seller, no admin e no painel da equipe. Classes novas usam o prefixo `vd-` e nunca levam a palavra
+   "border" no nome (a regra antiga `[class*="border"]` repinta a borda).
+   A folha de baixo do celular (posição, canto, puxador, animação) continua no fim do `index.css`; aqui ficam só
+   os acréscimos. A classe é repetida nos seletores (`.vp-dlg.vp-dlg`) para vencer as regras antigas sem depender
+   da ordem em que os arquivos de estilo carregam. */
+
+/* ── Sombra da caixa: mais funda e mais suave que a padrão de 12px ── */
+html [role="dialog"].vp-dlg.vp-dlg,
+html [role="alertdialog"].vp-dlg.vp-dlg {
+  box-shadow: 0 40px 80px -32px hsl(222 47% 11% / .42), 0 2px 8px hsl(222 47% 11% / .06) !important;
+}
+html.vp-noir [role="dialog"].vp-dlg.vp-dlg,
+html.vp-noir [role="alertdialog"].vp-dlg.vp-dlg {
+  box-shadow: 0 40px 90px -30px hsl(0 0% 0% / .85), 0 0 0 1px hsl(0 0% 100% / .04) !important;
+}
+
+/* ── X de fechar (a peça é a do ui/dialog.tsx): alvo de 40px, redondo, alinhado ao título ── */
+html [role="dialog"].vp-dlg.vp-dlg > button[class*="absolute"][class*="right-4"][class*="top-4"] {
+  top: 22px; right: 18px; z-index: 3; width: 40px; height: 40px; border-radius: 999px !important;
+  opacity: 1; color: hsl(var(--muted-foreground)); background: transparent;
+  transition: background-color .15s ease, color .15s ease;
+}
+html [role="dialog"].vp-dlg.vp-dlg > button[class*="absolute"][class*="right-4"][class*="top-4"]:hover { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
+html [role="dialog"].vp-dlg.vp-dlg > button[class*="absolute"][class*="right-4"][class*="top-4"]:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; box-shadow: none !important; }
+html [role="dialog"].vp-dlg.vp-dlg > button[class*="absolute"][class*="right-4"][class*="top-4"] svg { width: 18px; height: 18px; }
+
+/* ── Corpo: barra de rolagem fina e discreta ── */
+.vd-body { scrollbar-width: thin; scrollbar-color: hsl(var(--foreground) / .18) transparent; }
+.vd-body::-webkit-scrollbar { width: 10px; }
+.vd-body::-webkit-scrollbar-thumb { border-radius: 999px; background: hsl(var(--foreground) / .16); background-clip: padding-box; border: 3px solid transparent; }
+
+/* ── Escolha em cartões (ChoiceGrid) ── */
+.vd-choice { transition: background-color .15s ease, box-shadow .15s ease; }
+.vd-choice[aria-checked="false"]:not(:disabled):hover { box-shadow: inset 0 0 0 1px hsl(var(--primary) / .45); }
+.vd-choice:disabled { opacity: .5; cursor: not-allowed; }
+.vd-choice:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+
+/* ── Campo de copiar (CopyField) ── */
+.vd-copy { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 6px 6px 16px; border-radius: 16px; background: hsl(var(--muted) / .6); box-shadow: inset 0 0 0 1px hsl(var(--border)); }
+.vd-copy-value { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 600; line-height: 1.35; color: hsl(var(--foreground)); overflow-wrap: anywhere; user-select: all; }
+html .vd-copy-btn.vd-copy-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 16px; border-radius: 999px !important; background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--border)); font-size: 13.5px; font-weight: 700; color: hsl(var(--foreground)); transition: box-shadow .15s ease, color .15s ease; }
+html .vd-copy-btn.vd-copy-btn:hover { box-shadow: inset 0 0 0 1px hsl(var(--primary) / .55); }
+html .vd-copy-btn.vd-copy-btn:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+html .vd-copy-btn.vd-copy-btn[data-copied="true"] { color: hsl(var(--vp-green-ink, var(--primary))); box-shadow: inset 0 0 0 1px hsl(var(--primary) / .5); }
+.vd-copy-btn svg { width: 16px; height: 16px; }
+
+/* ── Celular: folha de baixo ── */
+@media (max-width: 639px) {
+  /* A folha sobe acima do teclado e encolhe para o cabeçalho e o botão principal continuarem à vista.
+     `--vp-kb` vem de keyboardInset.ts; sem teclado vale 0 e a regra é a mesma do index.css. */
+  html [role="dialog"].vp-dlg.vp-dlg,
+  html [role="alertdialog"].vp-dlg.vp-dlg {
+    bottom: var(--vp-kb, 0px) !important;
+    max-height: min(92dvh, calc(100dvh - 24px - var(--vp-kb, 0px))) !important;
+    box-shadow: 0 -24px 60px -28px hsl(222 47% 11% / .5) !important;
+  }
+  /* canto só em cima (a regra do canto de 28px do seller tem o mesmo peso da regra da folha) */
+  html [role="dialog"].vp-dlg.vp-dlg.vp-dlg,
+  html [role="alertdialog"].vp-dlg.vp-dlg.vp-dlg { border-radius: 26px 26px 0 0 !important; }
+  /* com o teclado aberto não existe barra do iPhone embaixo, e cada linha de texto a menos é um campo a mais */
+  html.vp-kb-open [role="dialog"].vp-dlg.vp-dlg,
+  html.vp-kb-open [role="alertdialog"].vp-dlg.vp-dlg { padding-bottom: 0 !important; }
+  html.vp-kb-open .vp-dlg :is(.vd-head-sub, .vd-foot-lead) { display: none; }
+  html.vp-kb-open .vp-dlg .vd-head.vd-head { padding-top: 16px !important; padding-bottom: 12px !important; }
+  html.vp-kb-open .vp-dlg .vd-foot { padding-top: 10px; padding-bottom: 10px; }
+
+  html [role="dialog"].vp-dlg.vp-dlg > button[class*="absolute"][class*="right-4"][class*="top-4"] { top: 22px; right: 12px; }
+  /* respiro entre o puxador da folha e o título: uma regra antiga do celular força `.py-5` a 12px com !important
+     e o título de duas linhas encostava no puxador */
+  html .vp-dlg .vd-head.vd-head { padding-top: 24px !important; padding-bottom: 16px !important; }
+
+  /* Rodapé: um botão ocupa a linha; dois ficam lado a lado (o secundário do tamanho do texto, o principal com o
+     resto); três ou mais formam duas colunas e o principal, que vem por último, fecha numa linha só dele. */
+  html .vp-foot-actions.vp-foot-actions.vp-foot-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  html .vp-foot-actions.vp-foot-actions.vp-foot-actions > * { width: 100%; min-width: 0; white-space: normal; text-align: center; line-height: 1.15; padding-left: 14px; padding-right: 14px; }
+  html .vp-foot-actions.vp-foot-actions.vp-foot-actions > :only-child,
+  html .vp-foot-actions.vp-foot-actions.vp-foot-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  html .vp-foot-actions.vp-foot-actions.vp-foot-actions:has(> :nth-child(2):last-child) { grid-template-columns: fit-content(46%) minmax(0, 1fr); }
+  html .vp-foot-actions.vp-foot-actions.vp-foot-actions:has(> :nth-child(2):last-child) > :first-child { min-width: 104px; }
+
+  /* Campo de valor grande: a regra antiga que põe 16px em todo input (contra o zoom do iPhone) encolhia o número
+     e deixava o "R$" maior que ele. */
+  html.vp-seller input.vp-field-lg.vp-field-lg:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { height: 62px; font-size: 26px !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vd-choice, .vd-copy-btn { transition: none !important; }
+}

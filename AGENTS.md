@@ -196,3 +196,76 @@ Sem `createOfferPayment` (ou com `available: false`) **nenhum botão de cobrar a
 - O relógio da oferta do seller (`checkout_timer_enabled`) chega a zero e nada muda. Decisão do dono.
 - Cartão na oferta pede o cartão de novo. Cobrar o cartão da compra sem digitar depende de a adquirente guardar o cartão.
 - `/obrigado` não lista a oferta paga como linha do resumo (mostra o aviso "entrou no seu pedido"); `get_thank_you_summary` só conhece a venda principal.
+- **Popups do seller e links de pagamento (revisão de 2026-12-19; migration `20261219051500_links_todos_sem_arquivados.sql`, aplicada; testes em `dialog-kit.test.tsx`, `payment-link-*.test.ts*`, `payment-links-seller.test.tsx`).** Peças em `src/components/seller-ui/`: `form.tsx` (caixa, cabeçalho, corpo, erro, rodapé, campos, escolhas, copiar), `confirm.tsx` (confirmação e pedido de motivo), `money.ts` (campo em reais), `menu.tsx` (menus ⋯), `keyboardInset.ts` (teclado do celular) e `dialog.css` (estilo novo, prefixo `vd-`). Vale também no admin e no painel da equipe.
+**Nada mudou de nome nem de props.** O que é novo é opcional. Quem já usa o kit ganhou as melhorias sem editar nada.
+  O esqueleto
+```tsx
+<Dialog open={open} onOpenChange={(next) => { if (!next && busy) return; onOpenChange(next); }}>
+  <DialogContent className={dialogBox("md")} onOpenAutoFocus={focusWithoutKeyboard}>
+    <DialogHead icon={<Webhook className="h-5 w-5" />} title="Novo endpoint" subtitle="Avisamos o seu servidor a cada evento." />
+    <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
+      <DialogBody>
+        <FormField id="ep-url" label="Endereço" hint="Precisa começar com https://" error={errors.url}>
+          <input className="vp-field" {...fieldAria("ep-url", errors.url, true)} value={url} onChange={...} />
+        </FormField>
+      </DialogBody>
+      {failure && <DialogError>{failure}</DialogError>}
+      <DialogFoot>
+        <button type="button" className="vp-ghost !h-12 justify-center" onClick={close} disabled={busy}>Cancelar</button>
+        <button type="submit" className="vp-cta !h-12 justify-center sm:min-w-[170px]" disabled={busy}>{busy ? "Criando…" : "Criar endpoint"}</button>
+      </DialogFoot>
+    </form>
+  </DialogContent>
+</Dialog>
+```
+- `dialogBox(size)`: sm 440, md 520, lg 600, xl 720, wide 900. Só o `DialogBody` rola; cabeçalho e rodapé ficam fixos.
+- Enquanto envia, trave o fechamento no `onOpenChange` (X, Esc e clique fora) e os botões.
+- Erro do envio vai no `DialogError` (dentro do popup), nunca em toast. `title` opcional resume em negrito.
+- Erro de campo vai no `FormField` (`error`), com `fieldAria(id, erro, temDica)` no input: marca `aria-invalid` e liga o texto ao campo.
+  O que cada peça faz
+| Peça | Para quê | Novo em 2026-12-19 |
+|---|---|---|
+| `DialogHead` | ícone, título, apoio, `aside` (só computador) | ícone em círculo claro (o verde cheio é só do botão principal); `tone="danger" \| "warning" \| "neutral"`; sem `subtitle` não sobra espaço |
+| `DialogBody` | única área que rola | barra de rolagem fina |
+| `DialogError` | falha do envio, acima do rodapé | ícone; `title` |
+| `DialogFoot` | botões; `lead` à esquerda para resumo | no celular se arruma sozinho (ver abaixo) |
+| `FormField`, `FieldLabel` | rótulo, campo, erro ou dica | `optional` escreve "opcional" ao lado do rótulo (o nome do campo para leitor de tela e teste não muda) |
+| `fieldAria(id, erro, temDica)` | atributos do input | novo |
+| `ChoiceGrid` | escolha única em cartões (1, 2 ou 3 colunas) | texto quebra de linha em vez de cortar; setas, Home e End trocam a opção e só a marcada entra no Tab; opção aceita `disabled` |
+| `ChoiceChip` + `chipTone` | escolha múltipla em pílulas | igual |
+| `CopyField` | valor para copiar (link, chave, segredo) com botão que vira "Copiado" | novo; `label` é obrigatório (nome acessível) |
+| `focusWithoutKeyboard` | `onOpenAutoFocus`: em tela de toque o teclado não abre sozinho | novo |
+| `ConfirmDialog`, `useConfirm`, `useReason` | confirmar e pedir motivo | se `onConfirm` devolve promessa, os botões travam até terminar; `busyLabel`; conteúdo longo rola; `useReason` envia com Ctrl+Enter e aceita `maxLength` |
+| `maskBRL`, `parseBRL`, `toMaskedBRL` | campo em reais | zero vira campo vazio (o Backspace volta a limpar) |
+| `SellerMenuItem`, `SellerMenuSeparator`, `sellerMenuContent` | menus ⋯ | separador novo |
+  Rodapé: a ordem importa
+Escreva os botões **secundários primeiro e o principal por último**, como filhos diretos do `DialogFoot` (`vp-ghost` e `vp-cta`, com `!h-12 justify-center`). No computador ficam em linha à direita. No celular (`dialog.css`):
+- um botão: ocupa a linha;
+- dois: lado a lado, o secundário do tamanho do texto e o principal com o resto;
+- três ou mais: duas colunas, e quando sobra um o principal fecha numa linha só dele.
+Texto comprido quebra em duas linhas dentro do botão. Não use `flex-col`, `w-full` nem `order-*` nos botões do rodapé.
+  Celular
+- Popup com a classe `vp-dlg` (vem do `dialogShell`/`dialogBox`) vira folha de baixo abaixo de 640px: regra no fim do `index.css`, acréscimos no `dialog.css`.
+- **Teclado:** `keyboardInset.ts` mede o teclado pelo `visualViewport` e grava `--vp-kb` (px) e a classe `vp-kb-open` no `<html>`. A folha sobe acima do teclado, encolhe, esconde o apoio do cabeçalho e o `lead` do rodapé, e rola o campo em foco para dentro. Não foi testado em aparelho de verdade: na bancada o teclado é fingido com `?kb=336`.
+- Campo com `vp-field` já tem 16px no celular (não dá zoom no iPhone); `vp-field-lg` fica com 26px.
+- Para popup cheio de campos, use `onOpenAutoFocus={focusWithoutKeyboard}`. Para popup que só pede um texto (motivo, valor), deixe o foco no campo.
+  Armadilhas
+- Classe nova não pode ter a palavra "border" no nome (a regra antiga `[class*="border"]` repinta). Estado de seleção vai em `box-shadow` e fundo.
+- `button` ganha canto de 8px de uma regra antiga: use `vp-r10/12/16/22`, ou ponha `rounded-full` no `className`.
+- O X de fechar é o do `ui/dialog.tsx`; o `dialog.css` só o reposiciona (`.vp-dlg > button[class*="absolute"]`). Para esconder, `[&>button]:hidden` continua valendo.
+- `DialogHead` sempre renderiza um `DialogDescription` (vazio e invisível quando não há `subtitle`), para o Radix não reclamar.
+- No celular uma regra antiga do `index.css` (linha ~2216) força `.py-5` (e outras) a 12px com `!important`. O `dialog.css` devolve o respiro do cabeçalho (`.vd-head`, 24px em cima, para o título não encostar no puxador); se mexer no cabeçalho, confira no celular.
+- `DialogError` continua sendo um `<p role="alert">` com o texto direto dentro dele (o ícone é absoluto à esquerda). Testes de outras telas procuram o erro com `{ selector: "p[role=alert]" }`; não embrulhe o texto num `span`/`div`.
+- O teste `mobile-more-sheet.test.tsx` confere que `dialogShell` começa com `vp-dlg` e que a regra da folha está no `index.css`.
+  Bancada
+`src/__preview__/DialogLab.tsx` (fora do git). Abra com `/home/claude/bin/foto "/?d=<nome>" saida.png --flags "lab=1"`; nomes: `form`, `erro`, `enviando`, `longo`, `botoes`, `escolhas`, `confirmar`, `aviso`, `ocupado`, `motivo`. `&kb=336` na rota finge o teclado aberto (grava `--vp-kb` e a classe `vp-kb-open`, como o `keyboardInset.ts`).
+Testes: `src/test/dialog-kit.test.tsx`.
+  Exemplo completo: link de pagamento (`src/features/payment-links/`)
+Use como referência de popup grande do seller:
+- `PaymentLinkDialog.tsx`: `dialogBox("wide")` com o formulário à esquerda e a prévia "Como o comprador vê" à direita (`.lk-split`, `.lk-pane`); abaixo de 1024px um alternador Preencher/Prévia. O envio trava por `ref` (clique duplo não cria dois), o clique fora não fecha com algo preenchido (Esc, X e Cancelar fecham), o primeiro erro ganha o foco e o bloco dobrável onde ele está abre sozinho (`FIELD_SECTION`). Ao criar, o mesmo popup vira "Seu link está pronto" (`LinkSharePanel`: `CopyField`, QR Code, WhatsApp, Compartilhar quando o aparelho tem, Abrir a página) com "Criar outro link" e "Concluir".
+- `PaymentLinkFields.tsx`: essencial aberto (título, valor, descrição, formas de pagamento) e três blocos que abrem mostrando o que está valendo quando fechados (Validade e limite, Capa e endereço, Depois do pagamento).
+- `linkModel.ts` (puro, testado em `payment-link-model.test.ts`): validação com mensagens prontas, endereço normalizado, atalhos de validade, texto das formas aceitas, tradução dos erros do banco (`LinkSaveError` com o campo). `LINK_PAYMENTS_LIVE = false` liga os avisos de que os links ainda não recebem pagamento: troque para `true` só quando existir adquirente.
+- `onSubmit` do popup é uma promessa: rejeite com `LinkSaveError(mensagem, campo?)` e o popup mostra no campo certo ou no `DialogError`.
+- A lista ganhou Compartilhar e Restaurar no menu ⋯; remover cai para arquivar quando o banco recusa apagar (link com histórico).
+- Migration `20261219051500_links_todos_sem_arquivados.sql` (proposta, aplicada só pelo coordenador): "Todos" sem os arquivados e a chave `archived` no JSON. A tela funciona antes e depois (`archived` opcional).
+Testes da área: `dialog-kit.test.tsx`, `payment-link-dialog.test.tsx`, `payment-link-model.test.ts`, `payment-link-page.test.tsx`, `payment-links-seller.test.tsx`.

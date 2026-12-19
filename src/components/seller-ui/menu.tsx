@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 
 /** Painel dos menus ⋯ do seller (aparência em `.vp-menu`, no index.css). Use com `collisionPadding={16}` no DropdownMenuContent. */
 export const sellerMenuContent = "vp-menu max-h-[var(--radix-dropdown-menu-content-available-height)] w-64 overflow-y-auto";
@@ -25,4 +25,9 @@ export function SellerMenuItem({ icon: Icon, label, hint, onSelect, destructive,
       </span>
     </DropdownMenuItem>
   );
+}
+
+/** Fio entre grupos de itens do menu (separa as ações que apagam ou arquivam). */
+export function SellerMenuSeparator() {
+  return <DropdownMenuSeparator className="vp-menu-sep" />;
 }

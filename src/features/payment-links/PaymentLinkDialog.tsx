@@ -1,131 +1,222 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link2, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Link2, Loader2 } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { DialogBody, DialogFoot, DialogHead, dialogBox } from "@/components/seller-ui/form";
+import { DialogBody, DialogError, DialogFoot, DialogHead, dialogBox, focusWithoutKeyboard } from "@/components/seller-ui/form";
 import { parseBRL } from "@/components/seller-ui/money";
-import { flattenZodErrors, paymentLinkFormSchema, type FieldErrors } from "@/lib/validation";
-import { formatCurrency } from "@/lib/utils";
-import { toast } from "sonner";
-import { PaymentLinkFields } from "./PaymentLinkFields";
+import { LinkSharePanel, linkHeadline, type SharableLink } from "./LinkShare";
+import { PaymentLinkFields, type LinkFormUi } from "./PaymentLinkFields";
+import { PaymentLinkPreview } from "./PaymentLinkPreview";
+import { FIELD_SECTION, LINK_PAYMENTS_LIVE, LinkSaveError, PIX_CHOICES, allowedMethods, coverProblem, expiryInputFor, resolveSlug, validateLinkDraft, type LinkErrors } from "./linkModel";
 import { emptyPaymentLinkDraft, paymentLinkToDraft, type PaymentLink, type PaymentLinkDraft, type PaymentLinkPermissions } from "./types";
+import "./links.css";
+
+/** O que aconteceu com a capa: arquivo novo para enviar, ou a capa atual foi tirada. */
+export interface LinkCoverChange { file: File | null; removed: boolean }
 
 interface PaymentLinkDialogProps {
   open: boolean;
+  /** Trava vinda de fora (o popup já se trava sozinho enquanto `onSubmit` não termina). */
   busy: boolean;
   permissions: PaymentLinkPermissions;
+  permissionsPending?: boolean;
   editing: PaymentLink | null;
+  /** Limite por venda da conta, quando o servidor informa. */
+  maxTicket?: number | null;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (draft: PaymentLinkDraft, coverFile: File | null) => Promise<void>;
+  /** Grava o link. Rejeite com `LinkSaveError` (mensagem pronta e, se souber, o campo). Ao criar, devolva o endereço que ficou valendo. */
+  onSubmit: (draft: PaymentLinkDraft, cover: LinkCoverChange) => Promise<{ slug?: string } | void>;
 }
 
-const slugifyLink = (value: string) => value.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+const startUi = (draft: PaymentLinkDraft): LinkFormUi => ({
+  expiry: draft.expires_at ? "custom" : "none",
+  limit: !draft.max_uses ? "none" : draft.max_uses === "1" ? "one" : "custom",
+  pixCustom: !PIX_CHOICES.some((c) => String(c.minutes) === draft.pix_expiration_minutes),
+  open: { limits: false, look: false, after: false },
+});
 
-export function PaymentLinkDialog({ open, busy, permissions, editing, onOpenChange, onSubmit }: PaymentLinkDialogProps) {
+interface CoverState { file: File | null; preview: string | null; removed: boolean; error: string | null }
+
+export function PaymentLinkDialog({ open, busy, permissions, permissionsPending = false, editing, maxTicket, onOpenChange, onSubmit }: PaymentLinkDialogProps) {
   const [draft, setDraft] = useState<PaymentLinkDraft>(() => emptyPaymentLinkDraft(permissions));
-  const [errors, setErrors] = useState<FieldErrors<PaymentLinkDraft>>({});
+  const [ui, setUi] = useState<LinkFormUi>(() => startUi(draft));
+  const [errors, setErrors] = useState<LinkErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
-  const [coverFile, setCoverFile] = useState<File | null>(null);
-  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [cover, setCover] = useState<CoverState>({ file: null, preview: null, removed: false, error: null });
+  const [view, setView] = useState<"form" | "preview">("form");
+  const [sending, setSending] = useState(false);
+  const [done, setDone] = useState<SharableLink | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const lock = useRef(false);
+  const dirty = useRef(false);
+  const methodsTouched = useRef(false);
+  const originalExpires = useRef<string | null>(null);
+  const editingId = editing?.id ?? null;
 
+  // Zera o formulário quando o popup abre ou troca de link. `permissions` fica de fora de propósito: a leitura do
+  // perfil pode chegar com o popup aberto, e zerar ali apagava o que a pessoa já tinha digitado.
   useEffect(() => {
     if (!open) return;
-    setDraft(editing ? paymentLinkToDraft(editing, permissions) : emptyPaymentLinkDraft(permissions));
-    setErrors({}); setFailure(null);
-    setCoverFile(null);
-    setCoverPreview(editing?.cover_url ?? null);
+    const base = editing ? paymentLinkToDraft(editing, permissions) : emptyPaymentLinkDraft(permissions);
+    setDraft(base); setUi(startUi(base)); setErrors({}); setFailure(null); setDone(null); setView("form"); setSending(false);
+    setCover({ file: null, preview: editing?.cover_url ?? null, removed: false, error: null });
+    lock.current = false; dirty.current = false; methodsTouched.current = false;
+    originalExpires.current = editing ? base.expires_at : null;
     if (fileInputRef.current) fileInputRef.current.value = "";
-  }, [editing, open, permissions]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingId]);
 
-  useEffect(() => () => {
-    if (coverPreview?.startsWith("blob:")) URL.revokeObjectURL(coverPreview);
-  }, [coverPreview]);
+  // As formas liberadas chegaram (ou mudaram) com o popup aberto: acerta só os interruptores.
+  useEffect(() => {
+    if (!open) return;
+    setDraft((current) => {
+      const source = methodsTouched.current ? current : editing ?? { accept_pix: permissions.accept_pix, accept_card: false, accept_boleto: false };
+      return { ...current, ...allowedMethods(source, permissions) };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [permissions]);
 
-  const publicSlug = slugifyLink(draft.slug || draft.title) || "seu-link";
-  const amount = useMemo(() => parseBRL(draft.amount), [draft.amount]);
-  const methods = [draft.accept_pix && "Pix", draft.accept_card && "cartão", draft.accept_boleto && "boleto"].filter(Boolean).join(", ");
+  useEffect(() => () => { if (cover.preview?.startsWith("blob:")) URL.revokeObjectURL(cover.preview); }, [cover.preview]);
+
+  const publicSlug = resolveSlug(draft) || "seu-link";
+  const amount = parseBRL(draft.amount);
+  const locked = busy || sending;
 
   const change = (patch: Partial<PaymentLinkDraft>) => {
+    dirty.current = true;
+    if ("accept_pix" in patch || "accept_card" in patch || "accept_boleto" in patch) methodsTouched.current = true;
     setDraft((current) => ({ ...current, ...patch }));
     setFailure(null);
     setErrors((current) => {
       const next = { ...current };
       for (const key of Object.keys(patch) as (keyof PaymentLinkDraft)[]) delete next[key];
-      if ("accept_card" in patch || "accept_boleto" in patch || "accept_pix" in patch) delete next.accept_pix;
+      if ("accept_pix" in patch || "accept_card" in patch || "accept_boleto" in patch) delete next.accept_pix;
+      if ("title" in patch && !draft.slug) delete next.slug;
       return next;
     });
   };
 
+  const changeUi = (patch: Partial<LinkFormUi>) => {
+    setUi((current) => ({ ...current, ...patch }));
+    if (patch.expiry) change({ expires_at: patch.expiry === "custom" ? draft.expires_at || expiryInputFor("7d") : expiryInputFor(patch.expiry) });
+    if (patch.limit) change({ max_uses: patch.limit === "none" ? "" : patch.limit === "one" ? "1" : draft.max_uses === "1" ? "" : draft.max_uses });
+    if (patch.pixCustom === false) setErrors((current) => { const next = { ...current }; delete next.pix_expiration_minutes; return next; });
+  };
+
   const pickFile = (file: File | null) => {
     if (!file) return;
-    if (!file.type.match(/^image\/(jpeg|png|webp)$/)) { toast.error("Use uma imagem JPG, PNG ou WebP"); return; }
-    if (file.size > 4 * 1024 * 1024) { toast.error("A capa deve ter no máximo 4 MB"); return; }
-    setCoverFile(file);
-    setCoverPreview(URL.createObjectURL(file));
+    const problem = coverProblem(file);
+    if (problem) { setCover((c) => ({ ...c, error: problem })); if (fileInputRef.current) fileInputRef.current.value = ""; return; }
+    dirty.current = true;
+    setCover({ file, preview: URL.createObjectURL(file), removed: false, error: null });
+  };
+  const clearCover = () => {
+    dirty.current = true;
+    setCover({ file: null, preview: null, removed: Boolean(editing?.cover_url), error: null });
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  /** Mostra os erros, abre os blocos onde eles estão e leva o foco ao primeiro. */
+  const showErrors = (found: LinkErrors) => {
+    setErrors(found);
+    setView("form");
+    setUi((current) => {
+      const openNow = { ...current.open };
+      for (const key of Object.keys(found) as (keyof PaymentLinkDraft)[]) { const section = FIELD_SECTION[key]; if (section !== "main") openNow[section] = true; }
+      // o campo de minutos só existe com "Outro tempo" aceso
+      return { ...current, open: openNow, pixCustom: current.pixCustom || Boolean(found.pix_expiration_minutes) };
+    });
+    window.requestAnimationFrame(() => {
+      const first = bodyRef.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"]');
+      first?.focus();
+      if (typeof first?.scrollIntoView === "function") first.scrollIntoView({ block: "center" });
+    });
   };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (busy) return;
-    const parsed = paymentLinkFormSchema.safeParse({ ...draft, slug: publicSlug, amount });
-    if (!parsed.success) {
-      const found = flattenZodErrors(parsed.error) as FieldErrors<PaymentLinkDraft>;
-      setErrors(found);
-      // leva o olho para o primeiro campo com problema
-      window.requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
-      return;
-    }
-    setFailure(null);
+    if (lock.current || locked) return;
+    // os atalhos de validade contam a partir do envio, não de quando a pessoa clicou neles
+    const ready: PaymentLinkDraft = { ...draft, slug: publicSlug, expires_at: ui.expiry === "custom" ? draft.expires_at : expiryInputFor(ui.expiry) };
+    const found = validateLinkDraft(ready, { originalExpiresAt: originalExpires.current });
+    if (permissionsPending && !found.accept_pix) found.accept_pix = "Ainda estamos conferindo as formas de pagamento da sua conta. Tente de novo em instantes.";
+    if (Object.keys(found).length > 0) { showErrors(found); return; }
+
+    lock.current = true; setSending(true); setFailure(null);
     try {
-      await onSubmit({ ...draft, slug: publicSlug, amount: String(amount) }, coverFile);
+      const result = await onSubmit(ready, { file: cover.file, removed: cover.removed });
+      dirty.current = false;
+      if (editing) onOpenChange(false);
+      else setDone({ title: ready.title.trim(), amount, slug: (result && result.slug) || ready.slug });
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : "Não foi possível salvar o link. Tente de novo.");
+      const message = error instanceof Error && error.message ? error.message : "Não foi possível salvar o link. Tente de novo.";
+      const field = error instanceof LinkSaveError ? error.field : undefined;
+      if (field) showErrors({ [field]: message }); else setFailure(message);
+    } finally {
+      lock.current = false; setSending(false);
     }
   };
 
+  const fields = (
+    <PaymentLinkFields
+      draft={draft} permissions={permissions} permissionsPending={permissionsPending} errors={errors} ui={ui} publicSlug={publicSlug}
+      originalSlug={editing?.slug ?? null} maxTicket={maxTicket} amountValue={amount}
+      coverPreview={cover.preview} coverError={cover.error} fileInputRef={fileInputRef}
+      onChange={change} onUi={changeUi} onPickFile={pickFile} onClearCover={clearCover}
+    />
+  );
+  const preview = <PaymentLinkPreview draft={draft} slug={publicSlug} coverPreview={cover.preview} usedCount={editing?.current_uses ?? 0} />;
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={dialogBox("wide")}>
-        <DialogHead
-          icon={<Link2 className="h-5 w-5" />}
-          title={editing ? "Editar link de pagamento" : "Novo link de pagamento"}
-          subtitle={editing ? "Ajuste o valor, os métodos ou a validade do link." : "Defina o valor, escolha como receber e publique."}
-          aside={
-            <div className="vp-r16 max-w-[240px] bg-muted px-4 py-2">
-              <p className="text-[12px] font-semibold text-muted-foreground">Endereço</p>
-              <p className="truncate font-mono text-[13px] font-semibold text-foreground">/pl/{publicSlug}</p>
-            </div>
-          }
-        />
-        <form onSubmit={(event) => { void submit(event); }} noValidate className="flex min-h-0 flex-1 flex-col">
-          <DialogBody className="!space-y-0">
-            <div ref={bodyRef}>
-              <PaymentLinkFields
-                draft={draft} permissions={permissions} errors={errors} publicSlug={publicSlug}
-                coverPreview={coverPreview} fileInputRef={fileInputRef} onChange={change} onPickFile={pickFile}
-                onClearCover={() => { setCoverFile(null); setCoverPreview(null); if (fileInputRef.current) fileInputRef.current.value = ""; }}
-              />
-            </div>
-          </DialogBody>
-          {failure && <p role="alert" className="border-t border-border bg-destructive/10 px-6 py-3 text-[13.5px] font-medium text-destructive sm:px-8">{failure}</p>}
-          <DialogFoot
-            lead={
-              <>
-                <p className="truncate text-[15px] font-bold text-foreground">
-                  {amount > 0 ? formatCurrency(amount) : "Defina o valor"}
-                  <span className="font-medium text-muted-foreground">{methods ? `, recebendo por ${methods}` : ", nenhum método escolhido"}</span>
-                </p>
-                <p className="mt-0.5 text-[12.5px] leading-snug text-muted-foreground">As cobranças só começam a funcionar quando houver uma adquirente configurada.</p>
-              </>
-            }
-          >
-            <button type="button" className="vp-ghost !h-12 justify-center" onClick={() => onOpenChange(false)} disabled={busy}>Cancelar</button>
-            <button type="submit" disabled={busy} className="vp-cta !h-12 justify-center sm:min-w-[190px]">
-              {busy ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />Salvando…</> : editing ? "Salvar alterações" : "Publicar link"}
-            </button>
-          </DialogFoot>
-        </form>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && locked) return; onOpenChange(next); }}>
+      <DialogContent
+        className={dialogBox(done ? "md" : "wide")}
+        onOpenAutoFocus={focusWithoutKeyboard}
+        // com algo preenchido, um clique fora não joga o formulário fora (Esc, X e Cancelar continuam fechando)
+        onInteractOutside={(event) => { if (dirty.current && !done) event.preventDefault(); }}
+      >
+        {done ? (
+          <>
+            <DialogHead icon={<Check className="h-5 w-5" strokeWidth={2.6} />} title="Seu link está pronto" subtitle={linkHeadline(done)} />
+            <DialogBody><LinkSharePanel link={done} autoFocus /></DialogBody>
+            <DialogFoot>
+              <button type="button" className="vp-ghost !h-12 justify-center" onClick={() => {
+                const base = emptyPaymentLinkDraft(permissions);
+                setDraft(base); setUi(startUi(base)); setErrors({}); setFailure(null); setCover({ file: null, preview: null, removed: false, error: null }); setDone(null);
+                dirty.current = false; methodsTouched.current = false;
+              }}>Criar outro link</button>
+              <button type="button" className="vp-cta !h-12 justify-center sm:min-w-[150px]" onClick={() => onOpenChange(false)}>Concluir</button>
+            </DialogFoot>
+          </>
+        ) : (
+          <>
+            <DialogHead
+              icon={<Link2 className="h-5 w-5" />}
+              title={editing ? "Editar link de pagamento" : "Novo link de pagamento"}
+              subtitle={editing ? "As mudanças valem para quem abrir o link a partir de agora." : "Diga o que está cobrando e o valor. O resto é opcional."}
+            />
+            <form onSubmit={(event) => { void submit(event); }} noValidate className="flex min-h-0 flex-1 flex-col">
+              <div className="lk-split">
+                <DialogBody className="!space-y-0">
+                  <div className="lk-only-narrow lk-switch mb-5" role="group" aria-label="Formulário ou prévia">
+                    <button type="button" className="vp-pill" aria-pressed={view === "form"} onClick={() => setView("form")}>Preencher</button>
+                    <button type="button" className="vp-pill" aria-pressed={view === "preview"} onClick={() => setView("preview")}>Prévia</button>
+                  </div>
+                  <div ref={bodyRef} className={view === "preview" ? "lk-hide-narrow" : undefined}>{fields}</div>
+                  {view === "preview" && <div className="lk-only-narrow lk-stage lk-stage-narrow">{preview}</div>}
+                </DialogBody>
+                <aside className="lk-pane lk-stage">{preview}</aside>
+              </div>
+              {failure && <DialogError>{failure}</DialogError>}
+              <DialogFoot lead={LINK_PAYMENTS_LIVE ? undefined : <p className="text-[13px] leading-snug text-muted-foreground">Os links ainda não recebem pagamentos. Você já pode criar e deixar pronto.</p>}>
+                <button type="button" className="vp-ghost !h-12 justify-center" onClick={() => onOpenChange(false)} disabled={locked}>Cancelar</button>
+                <button type="submit" disabled={locked} className="vp-cta !h-12 justify-center sm:min-w-[180px]">
+                  {locked ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />{editing ? "Salvando…" : "Criando…"}</> : editing ? "Salvar alterações" : "Criar link"}
+                </button>
+              </DialogFoot>
+            </form>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );
