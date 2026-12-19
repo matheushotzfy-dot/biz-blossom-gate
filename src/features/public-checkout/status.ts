@@ -42,10 +42,17 @@ export interface PaymentDisplay {
 
 const text = (value: unknown, max = 2000): string | null => (typeof value === "string" && value.trim() && value.length <= max ? value.trim() : null);
 
+/** Data de vencimento: texto ISO ou época (segundos ou milissegundos, como algumas adquirentes mandam). */
+function parseWhen(value: unknown): number {
+  if (typeof value === "string" && value.trim()) return /^\d{10,13}$/.test(value.trim()) ? parseWhen(Number(value)) : Date.parse(value);
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value < 1e11 ? value * 1000 : value;
+  return NaN;
+}
+
 /** O adquirente devolve nomes diferentes para a mesma coisa; aceitamos os conhecidos e ignoramos o resto. */
 export function parsePaymentPayload(method: CheckoutMethod, payload: unknown): PaymentDisplay {
   const data = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
-  const expires = typeof data.expiresAt === "string" || typeof data.expires_at === "string" ? Date.parse(String(data.expiresAt ?? data.expires_at)) : NaN;
+  const expires = parseWhen(data.expiresAt ?? data.expires_at);
   return {
     pixCode: method === "pix" ? text(data.qrCodeText) ?? text(data.qrcode) ?? text(data.copyPaste) ?? text(data.pix_copia_e_cola) ?? text(data.emv) ?? text(data.qrCode) : null,
     boletoUrl: method === "boleto" ? safeHttpsUrl(data.url ?? data.boletoUrl ?? data.boleto_url) : null,

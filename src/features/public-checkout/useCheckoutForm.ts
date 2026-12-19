@@ -17,7 +17,7 @@ const EMPTY: FormValues = {
 };
 
 /** Ordem em que a pessoa preenche (e em que o foco vai para o primeiro campo com problema). */
-export const FIELD_ORDER: FieldName[] = ["name", "email", "emailConfirm", "document", "phone", "cep", "number", "street", "neighborhood", "city", "state"];
+export const FIELD_ORDER: FieldName[] = ["email", "emailConfirm", "name", "document", "phone", "cep", "street", "number", "neighborhood", "city", "state"];
 
 const LIMITS: Partial<Record<FieldName, number>> = {
   name: 120, email: 255, emailConfirm: 255, street: 160, number: 20, complement: 100, neighborhood: 100, city: 100,
@@ -61,6 +61,13 @@ export function useCheckoutForm(opts: { addressRequired: boolean; emailConfirm: 
     return out;
   }, [errors, touched, submitted]);
 
+  /** Campo que a pessoa já visitou, preencheu e está certo: ganha o visto verde. */
+  const ok = useMemo(() => {
+    const out: Partial<Record<FieldName, boolean>> = {};
+    for (const field of FIELD_ORDER) if ((submitted || touched[field]) && values[field].trim() !== "" && !(field in errors)) out[field] = true;
+    return out;
+  }, [errors, touched, submitted, values]);
+
   const setValue = useCallback((field: FieldName, raw: string) => setValues((prev) => ({ ...prev, [field]: clean(field, raw) })), []);
   const touch = useCallback((field: FieldName) => setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true })), []);
   const fillAddress = useCallback((address: CepAddress) => setValues((prev) => ({
@@ -79,5 +86,5 @@ export function useCheckoutForm(opts: { addressRequired: boolean; emailConfirm: 
     return { ok: false, first: invalid[0] ?? "name", count: invalid.length };
   }, [parsed, errors]);
 
-  return { values, errors: visibleErrors, setValue, touch, fillAddress, validate };
+  return { values, errors: visibleErrors, ok, setValue, touch, fillAddress, validate };
 }

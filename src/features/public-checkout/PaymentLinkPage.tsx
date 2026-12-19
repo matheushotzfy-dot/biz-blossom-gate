@@ -40,8 +40,11 @@ function Skeleton() {
   return (
     <CheckoutShell mode="gray">
       <div className="ck-wrap ck-wrap-narrow" role="status" aria-label="Carregando o link de pagamento">
-        <div className="ck-card"><div className="ck-skel" style={{ height: 22, width: "60%", marginBottom: 14 }} /><div className="ck-skel" style={{ height: 14, marginBottom: 8 }} /><div className="ck-skel" style={{ height: 14, width: "80%" }} /></div>
-        <div className="ck-card" style={{ marginTop: 16 }}><div className="ck-skel" style={{ height: 34, width: "50%", marginLeft: "auto" }} /></div>
+        <div className="ck-prod">
+          <div className="ck-thumb ck-skel" style={{ border: 0 }} />
+          <div className="ck-prod-text"><div className="ck-skel" style={{ height: 22, width: "60%" }} /><div className="ck-skel" style={{ height: 14, width: "36%", marginTop: 8 }} /></div>
+        </div>
+        <div className="ck-grid"><div className="ck-receipt"><div className="ck-skel" style={{ height: 22, width: "46%", marginBottom: 20 }} /><div className="ck-skel" style={{ height: 34, width: "50%", marginLeft: "auto" }} /></div></div>
       </div>
     </CheckoutShell>
   );
@@ -54,40 +57,55 @@ export function methodsText(link: Pick<PublicPaymentLink, "acceptPix" | "acceptC
   return "Nenhuma forma de pagamento liberada";
 }
 
+/** Vagas que ainda restam num link com limite de pagamentos. É só informação: quem barra é o servidor. */
+export function spotsText(link: Pick<PublicPaymentLink, "maxUses" | "currentUses">): string | null {
+  if (link.maxUses === null) return null;
+  const remaining = Math.max(link.maxUses - link.currentUses, 0);
+  return remaining === 1 ? "Resta 1 vaga" : `Restam ${remaining} vagas`;
+}
+
 function LinkView({ link }: { link: PublicPaymentLink }) {
-  const remaining = link.maxUses !== null ? Math.max(link.maxUses - link.currentUses, 0) : null;
+  const spots = spotsText(link);
   return (
     <CheckoutShell mode="gray">
-      <Seo title={`${link.title} · Pagar`} description={link.description ?? `Cobrança de ${formatBRL(link.amount)}`} path={`/pl/${link.slug}`} noindex image={/^https:\/\//i.test(link.coverUrl ?? "") ? link.coverUrl : undefined} />
+      <Seo title={`${link.title} | Pagar`} description={link.description ?? `Cobrança de ${formatBRL(link.amount)}`} path={`/pl/${link.slug}`} noindex image={/^https:\/\//i.test(link.coverUrl ?? "") ? link.coverUrl : undefined} />
       <main className="ck-wrap ck-wrap-narrow">
-        <header className="ck-head">
+        <header className="ck-prod">
           <div className="ck-thumb" aria-hidden="true">{link.coverUrl ? <img src={link.coverUrl} alt="" /> : <ImageIcon size={26} />}</div>
-          <div className="ck-head-text">
+          <div className="ck-prod-text">
             <h1 className="ck-title">{link.title}</h1>
             <p className="ck-seller">Link de pagamento</p>
           </div>
+          <div className="ck-prod-price ck-num">
+            <strong>{formatBRL(link.amount)}</strong>
+            {spots && <span>{spots}</span>}
+          </div>
         </header>
 
-        {link.description && <p className="ck-card ck-desc">{link.description}</p>}
-
-        <div className="ck-note" data-tone="warn" role="status" style={{ margin: "16px 0" }}>
-          <TriangleAlert className="ck-note-icon" size={20} aria-hidden="true" />
-          <div><strong>Pagamentos indisponíveis agora</strong><p>Este link ainda não está recebendo pagamentos. Nada será cobrado. Fale com quem enviou o link.</p></div>
-        </div>
-
-        <div className="ck-slip">
+        <div className="ck-grid">
+          <div className="ck-main">
+            <div className="ck-note" data-tone="warn" role="status">
+              <TriangleAlert size={20} aria-hidden="true" />
+              <div><strong>Pagamentos indisponíveis agora</strong><p>Este link ainda não está recebendo pagamentos. Nada será cobrado. Fale com quem enviou o link.</p></div>
+            </div>
+            {link.description && (
+              <section className="ck-block" aria-labelledby="pl-h-about">
+                <div className="ck-block-head"><h2 id="pl-h-about">Sobre esta cobrança</h2></div>
+                <p className="ck-desc">{link.description}</p>
+              </section>
+            )}
+          </div>
           <div className="ck-receipt">
             <h2>Resumo da cobrança</h2>
             <ul className="ck-lines">
-              <li className="ck-line"><span className="ck-line-name">{link.title}</span><span className="ck-leader" aria-hidden="true" /><span className="ck-line-price ck-num">{formatBRL(link.amount)}</span></li>
+              <li className="ck-line"><span className="ck-line-name">{link.title}</span><span className="ck-line-price ck-num">{formatBRL(link.amount)}</span></li>
             </ul>
-            <div className="ck-cut" aria-hidden="true" />
             <div className="ck-total">
               <span className="ck-total-label">Total</span>
               <span className="ck-total-value ck-num">{formatBRL(link.amount)}</span>
             </div>
-            <p className="ck-total-sub">{methodsText(link)}{remaining !== null ? ` · ${remaining} ${remaining === 1 ? "vaga" : "vagas"}` : ""}</p>
-            <div style={{ marginTop: 18 }}>
+            <p className="ck-total-sub">{methodsText(link)}</p>
+            <div style={{ marginTop: 20 }}>
               <button type="button" className="ck-cta" disabled aria-describedby="pl-cta-help"><Lock size={18} aria-hidden="true" />Pagamento indisponível</button>
               <p id="pl-cta-help" className="ck-cta-help">Quando o pagamento estiver ativo, este link passa a funcionar sozinho.</p>
             </div>

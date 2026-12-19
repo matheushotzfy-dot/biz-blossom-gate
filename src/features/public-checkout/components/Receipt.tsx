@@ -12,6 +12,13 @@ export interface CouponApi {
   remove: () => void;
 }
 
+/**
+ * Por que o botão de pagar está desligado.
+ * "unavailable": este checkout não cobra agora (sem adquirente, sem forma de pagamento): o botão diz isso.
+ * "incomplete": falta um passo do comprador (os dados do cartão): o botão mantém o nome da ação e a frase explica.
+ */
+export interface PayBlock { kind: "unavailable" | "incomplete"; reason: string }
+
 interface ReceiptProps {
   product: CheckoutProduct;
   bumps: CheckoutBump[];
@@ -20,17 +27,15 @@ interface ReceiptProps {
   method: CheckoutMethod;
   installment: InstallmentOption;
   submitting: boolean;
-  /** Por que o botão está desligado, em palavras (aparece abaixo dele). Null = pode pagar. */
-  blockedReason: string | null;
+  block: PayBlock | null;
 }
 
 const CTA_LABEL: Record<CheckoutMethod, string> = { pix: "Pagar com Pix", credit_card: "Pagar com cartão", boleto: "Gerar boleto" };
 
-function Line({ name, price, kind }: { name: string; price: string; kind?: "discount" }) {
+function Line({ name, price, kind }: { name: string; price: string; kind?: "discount" | "extra" }) {
   return (
     <li className="ck-line" data-kind={kind}>
       <span className="ck-line-name">{name}</span>
-      <span className="ck-leader" aria-hidden="true" />
       <span className="ck-line-price ck-num">{price}</span>
     </li>
   );
@@ -84,56 +89,59 @@ function CouponBox({ coupon, discount }: { coupon: CouponApi; discount: number }
   );
 }
 
-export function Receipt({ product, bumps, totals, coupon, method, installment, submitting, blockedReason }: ReceiptProps) {
+export function Receipt({ product, bumps, totals, coupon, method, installment, submitting, block }: ReceiptProps) {
   const showInstallments = method === "credit_card" && installment.count > 1;
-  const label = submitting ? "Processando…" : blockedReason ? "Pagamento indisponível" : CTA_LABEL[method];
+  const label = submitting ? "Processando…" : block?.kind === "unavailable" ? "Pagamento indisponível" : CTA_LABEL[method];
   const payNow = showInstallments ? installment.total : totals.total;
+  const parcels = showInstallments ? `${installment.count}x de ${formatBRL(installment.perInstallment)}` : null;
+  const items = 1 + bumps.length;
   return (
-    <div className="ck-slip">
-      <div className="ck-receipt" id="ck-summary">
-        <h2>Resumo do pedido</h2>
-        <ul className="ck-lines">
-          <Line name={product.name} price={formatBRL(totals.price)} />
-          {bumps.map((bump) => <Line key={bump.id} name={bump.name} price={formatBRL(bump.price)} />)}
-          {totals.discount > 0 && <Line name={`Cupom ${coupon.applied?.code ?? ""}`.trim()} price={`− ${formatBRL(totals.discount)}`} kind="discount" />}
-        </ul>
-        <div className="ck-cut" aria-hidden="true" />
-        <div className="ck-total" aria-live="polite">
-          <span className="ck-total-label">Total</span>
-          <span className="ck-total-value ck-num">{formatBRL(payNow)}</span>
-        </div>
-        {showInstallments && <p className="ck-total-sub ck-num">{installment.count}x de {formatBRL(installment.perInstallment)}</p>}
-
-        <CouponBox coupon={coupon} discount={totals.discount} />
-
-        {/* No celular esta faixa fica presa no rodapé da tela (valor + botão sempre à mão); no computador é só o botão. */}
-        <div className="ck-paybar">
-          <button type="button" className="ck-paybar-total" aria-label="Ver resumo do pedido" onClick={() => document.getElementById("ck-summary")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-            <span>Você paga</span>
-            <strong className="ck-num" key={payNow}>{formatBRL(payNow)}</strong>
-            {showInstallments && <em className="ck-num">{installment.count}x de {formatBRL(installment.perInstallment)}</em>}
-          </button>
-          <button type="submit" className="ck-cta" disabled={submitting || blockedReason !== null} data-busy={submitting} aria-describedby={blockedReason ? "ck-cta-help" : undefined}>
-            {submitting ? <Loader2 size={20} className="ck-spin-inline" aria-hidden="true" /> : <Lock size={18} aria-hidden="true" />}
-            {label}
-          </button>
-        </div>
-        {blockedReason && <p id="ck-cta-help" className="ck-cta-help">{blockedReason}</p>}
-
-        <div className="ck-trust">
-          {product.guaranteeEnabled && (
-            <div className="ck-guarantee">
-              <ShieldCheck size={22} aria-hidden="true" />
-              <div><strong>Garantia de 7 dias</strong><span>Se não for o que você esperava, peça o reembolso em até 7 dias depois da compra.</span></div>
-            </div>
-          )}
-          <p className="ck-secure"><Lock size={14} aria-hidden="true" /> Conexão criptografada (HTTPS)</p>
-        </div>
-        <p className="ck-legal">
-          Ao continuar, você concorda com os <a href="/termos-de-uso" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e a{" "}
-          <a href="/politica-de-privacidade" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.
-        </p>
+    <div className="ck-receipt" id="ck-summary">
+      <h2>Resumo do pedido</h2>
+      <ul className="ck-lines">
+        <Line name={product.name} price={formatBRL(totals.price)} />
+        {bumps.map((bump) => <Line key={bump.id} name={bump.name} price={formatBRL(bump.price)} kind="extra" />)}
+        {totals.discount > 0 && <Line name={`Cupom ${coupon.applied?.code ?? ""}`.trim()} price={`− ${formatBRL(totals.discount)}`} kind="discount" />}
+      </ul>
+      <div className="ck-total" aria-live="polite">
+        <span className="ck-total-label">Total</span>
+        <span className="ck-total-value ck-num">{formatBRL(payNow)}</span>
       </div>
+      {parcels && <p className="ck-total-sub ck-num">{parcels}</p>}
+
+      <CouponBox coupon={coupon} discount={totals.discount} />
+
+      {/* Abaixo de 960px esta faixa fica presa no rodapé da tela (valor + botão sempre à mão); no computador é só o botão. */}
+      <div className="ck-paybar">
+        <button
+          type="button" className="ck-paybar-total"
+          aria-label={`Você paga ${formatBRL(payNow)}${parcels ? `, em ${parcels}` : ""}. Ver o resumo do pedido`}
+          onClick={() => document.getElementById("ck-summary")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+        >
+          <span>Você paga</span>
+          <strong className="ck-num" key={payNow}>{formatBRL(payNow)}</strong>
+          {parcels ? <em className="ck-num">{parcels}</em> : items > 1 ? <em>{items} itens</em> : null}
+        </button>
+        <button type="submit" className="ck-cta" disabled={submitting || block !== null} data-busy={submitting} aria-describedby={block ? "ck-cta-help" : undefined}>
+          {submitting ? <Loader2 size={20} className="ck-spin-inline" aria-hidden="true" /> : <Lock size={18} aria-hidden="true" />}
+          {label}
+        </button>
+      </div>
+      {block && <p id="ck-cta-help" className="ck-cta-help">{block.reason}</p>}
+
+      <div className="ck-trust">
+        {product.guaranteeEnabled && (
+          <div className="ck-guarantee">
+            <ShieldCheck size={22} aria-hidden="true" />
+            <div><strong>Garantia de 7 dias</strong><span>Se não for o que você esperava, peça o reembolso em até 7 dias depois da compra.</span></div>
+          </div>
+        )}
+        <p className="ck-secure"><Lock size={14} aria-hidden="true" /> Conexão criptografada (HTTPS)</p>
+      </div>
+      <p className="ck-legal">
+        Ao continuar, você concorda com os <a href="/termos-de-uso" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e a{" "}
+        <a href="/politica-de-privacidade" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.
+      </p>
     </div>
   );
 }

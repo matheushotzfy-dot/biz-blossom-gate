@@ -4,11 +4,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HelmetProvider } from "react-helmet-async";
 import { MemoryRouter } from "react-router-dom";
 
-const db = vi.hoisted(() => ({ summary: vi.fn(), product: { name: "Método Escala 10x" } as { name: string } | null, calls: [] as string[] }));
+const db = vi.hoisted(() => ({ summary: vi.fn(), offer: null as unknown, product: { name: "Método Escala 10x" } as Record<string, unknown> | null, calls: [] as string[] }));
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
-    rpc: (name: string, args: Record<string, unknown>) => { db.calls.push(`${name}:${String(args._tx_id)}`); return Promise.resolve(db.summary()); },
+    rpc: (name: string, args: Record<string, unknown>) => {
+      db.calls.push(`${name}:${String(args._tx_id ?? args._transaction_id)}`);
+      if (name === "get_post_purchase_offer") return Promise.resolve({ data: db.offer, error: null });
+      if (name === "get_checkout_status") return Promise.resolve({ data: "pending", error: null });
+      return Promise.resolve(db.summary());
+    },
     from: () => {
       const builder: Record<string, unknown> = {};
       builder.select = () => builder; builder.eq = () => builder;
@@ -20,17 +25,18 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 import { ThankYouPage } from "@/features/public-checkout/ThankYouPage";
 import { parseTransactionId, purchaseOutcome } from "@/features/public-checkout/loadThankYou";
+import type { CheckoutProcessor, OfferAttempt } from "@/features/public-checkout/paymentContract";
 
 const TX = "11111111-2222-4333-8444-555555555555";
 const row = (status: string, extra: Record<string, unknown> = {}) => ({ data: [{ amount: 1297.5, payment_method: "pix", customer_first_name: "Maria", customer_email_masked: "ma***@exemplo.com", status, product_id: "p1", ...extra }], error: null });
 
-function renderPage(tx: string | null = TX) {
+function renderPage(tx: string | null = TX, processor?: CheckoutProcessor) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<HelmetProvider><QueryClientProvider client={client}><MemoryRouter><ThankYouPage transactionParam={tx} /></MemoryRouter></QueryClientProvider></HelmetProvider>);
+  return render(<HelmetProvider><QueryClientProvider client={client}><MemoryRouter><ThankYouPage transactionParam={tx} processor={processor} /></MemoryRouter></QueryClientProvider></HelmetProvider>);
 }
 const nbsp = new RegExp(String.fromCharCode(160), "g");
 
-beforeEach(() => { db.calls = []; db.product = { name: "Método Escala 10x" }; db.summary.mockReset(); });
+beforeEach(() => { db.calls = []; db.offer = null; db.product = { name: "Método Escala 10x" }; db.summary.mockReset(); window.localStorage.clear(); window.sessionStorage.clear(); });
 afterEach(() => cleanup());
 
 describe("página de obrigado", () => {
@@ -117,5 +123,62 @@ describe("página de obrigado", () => {
     expect(screen.getByText("Seu pagamento foi aprovado.")).toBeInTheDocument();
     expect(screen.getByText("Seu pedido")).toBeInTheDocument();
     await waitFor(() => expect(db.calls).toContain(`get_thank_you_summary:${TX}`));
+  });
+});
+
+describe("página de obrigado: tema e oferta", () => {
+  const OFFER = {
+    type: "popup", name: "Mentoria", price: 197, discount: 30, url: "https://app.example/pay/ment0001",
+    steps: { upsell: { kind: "charge", product_id: "up1", name: "Mentoria em grupo", price: 197, list_price: 297, methods: ["pix"] } }, taken: [],
+  };
+
+  it("usa o tema e a cor do checkout do produto comprado, e ignora cor inválida", async () => {
+    db.product = { name: "Método Escala 10x", checkout_theme: "dark", checkout_button_color: "#ff5a1f" };
+    db.summary.mockReturnValue(row("completed"));
+    const view = renderPage();
+    await screen.findByRole("heading", { name: "Compra confirmada" });
+    const root = view.container.querySelector(".ck") as HTMLElement;
+    expect(root.dataset.ckTheme).toBe("dark");
+    expect(root.style.getPropertyValue("--ck-accent")).toBe("#ff5a1f");
+    cleanup();
+    db.product = { name: "Método Escala 10x", checkout_theme: "neon", checkout_button_color: "red;}" };
+    const second = renderPage();
+    await screen.findByRole("heading", { name: "Compra confirmada" });
+    const fallback = second.container.querySelector(".ck") as HTMLElement;
+    expect(fallback.dataset.ckTheme).toBe("gray");
+    expect(fallback.style.getPropertyValue("--ck-accent")).toBe("#10b981");
+  });
+
+  it("compra confirmada cobra a oferta pelo processador e passa a mostrar que ela entrou no pedido", async () => {
+    db.offer = OFFER;
+    db.summary.mockReturnValue(row("completed"));
+    const attempts: OfferAttempt[] = [];
+    const processor: CheckoutProcessor = {
+      available: true,
+      createPayment: async () => ({ status: "unavailable", reason: "acquirer_not_configured" }),
+      createOfferPayment: async (attempt) => { attempts.push(attempt); return { status: "approved", transactionId: "22222222-2222-4222-8222-222222222222" }; },
+    };
+    renderPage(TX, processor);
+    fireEvent.click(await screen.findByRole("button", { name: /Adicionar por/ }));
+    expect(await screen.findByText("Mentoria em grupo entrou no seu pedido")).toBeInTheDocument();
+    expect(attempts).toEqual([{ parentTransactionId: TX, step: "upsell", method: "pix", installments: undefined, cardToken: undefined }]);
+    expect(db.calls).toContain(`get_post_purchase_offer:${TX}`);
+  });
+
+  it("sem adquirente a página não mostra botão de cobrar: a oferta só abre o link do vendedor", async () => {
+    db.offer = OFFER;
+    db.summary.mockReturnValue(row("completed"));
+    renderPage();
+    expect(await screen.findByRole("link", { name: "Quero aproveitar" })).toHaveAttribute("href", "https://app.example/pay/ment0001");
+    expect(screen.queryByRole("button", { name: /Adicionar por/ })).toBeNull();
+  });
+
+  it("compra que ainda não foi paga não pede oferta nenhuma", async () => {
+    db.offer = OFFER;
+    db.summary.mockReturnValue(row("pending"));
+    renderPage();
+    await screen.findByRole("heading", { name: "Aguardando o pagamento" });
+    expect(db.calls.some((call) => call.startsWith("get_post_purchase_offer"))).toBe(false);
+    expect(screen.queryByLabelText("Oferta depois da compra")).toBeNull();
   });
 });

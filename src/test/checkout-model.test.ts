@@ -191,6 +191,16 @@ describe("status e dados do pagamento", () => {
     expect(safeHttpsUrl(null)).toBeNull();
   });
 
+  it("aceita o vencimento como texto ISO ou como época em segundos ou milissegundos", () => {
+    const when = Date.parse("2030-01-01T12:00:00Z");
+    expect(parsePaymentPayload("pix", { qrCodeText: "x", expiresAt: "2030-01-01T12:00:00Z" }).expiresAt).toBe(when);
+    expect(parsePaymentPayload("pix", { qrCodeText: "x", expires_at: when }).expiresAt).toBe(when);
+    expect(parsePaymentPayload("pix", { qrCodeText: "x", expiresAt: when / 1000 }).expiresAt).toBe(when);
+    expect(parsePaymentPayload("pix", { qrCodeText: "x", expiresAt: String(when) }).expiresAt).toBe(when);
+    expect(parsePaymentPayload("pix", { qrCodeText: "x", expiresAt: "amanhã" }).expiresAt).toBeNull();
+    expect(parsePaymentPayload("pix", { qrCodeText: "x", expiresAt: -5 }).expiresAt).toBeNull();
+  });
+
   it("lê os nomes conhecidos do Pix e do boleto e ignora o resto", () => {
     expect(parsePaymentPayload("pix", { qrCodeText: "000201abc" }).pixCode).toBe("000201abc");
     expect(parsePaymentPayload("pix", { qrcode: "000201def" }).pixCode).toBe("000201def");

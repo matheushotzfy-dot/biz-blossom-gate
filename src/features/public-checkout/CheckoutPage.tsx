@@ -2,24 +2,27 @@ import { useQuery } from "@tanstack/react-query";
 import { ImageIcon, Lock, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Seo } from "@/components/Seo";
-import type { PixelConfig } from "@/lib/pixelTracking";
+import { firePixelEvent, type PixelConfig } from "@/lib/pixelTracking";
 import { AddressSection } from "./components/AddressSection";
 import { BumpsSection } from "./components/BumpsSection";
 import { Banner, CheckoutShell, TimerBar } from "./components/CheckoutShell";
 import { CustomerSection, type FieldApi } from "./components/CustomerSection";
 import { PaymentSection } from "./components/PaymentSection";
-import { Receipt, type CouponApi } from "./components/Receipt";
+import { Receipt, type CouponApi, type PayBlock } from "./components/Receipt";
 import { ApprovedScreen, CheckoutSkeleton, ClosedScreen, FailedScreen, LoadErrorScreen, PendingScreen } from "./components/Screens";
 import { checkCoupon, cleanCouponCode } from "./coupon";
 import { resolveAffiliateForVisit } from "./affiliate";
 import { loadCheckout } from "./loadCheckout";
 import type { CheckoutAttempt, CheckoutProcessor } from "./paymentContract";
+import type { OfferStep } from "./postPurchase";
 import { defaultCheckoutProcessor } from "./processor";
 import { formatBRL, installmentOptions, orderTotals } from "./pricing";
 import { safeCheckoutSlug } from "./slug";
+import { readJson, writeJson } from "./storage";
 import type { AppliedCoupon, CheckoutBump, CheckoutMethod, CheckoutProduct } from "./types";
 import { FIELD_ORDER, useCheckoutForm, type FieldName } from "./useCheckoutForm";
 import { useCheckoutFlow } from "./useCheckoutFlow";
+import type { OfferCharge } from "./useOfferFlow";
 import { useCheckoutTracking } from "./useCheckoutTracking";
 import { useOfferTimer } from "./useOfferTimer";
 
@@ -106,21 +109,27 @@ export function CheckoutExperience({ slug, product, bumps, pixels, processor, pr
   const installment = options[Math.min(Math.max(installments, 1), options.length) - 1];
   const teaser = product.methods.includes("credit_card") ? installmentOptions(product.price)[options.length - 1] : null;
 
-  const toggleBump = useCallback((id: string) => setSelectedBumps((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }), []);
+  const toggleBump = useCallback((id: string) => {
+    const adding = !selectedBumps.has(id);
+    setSelectedBumps((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+    const bump = bumps.find((item) => item.id === id);
+    if (bump) setAnnounce(adding ? `${bump.name} adicionado ao pedido.` : `${bump.name} removido do pedido.`);
+  }, [bumps, selectedBumps]);
   const changeMethod = (next: CheckoutMethod) => { setMethod(next); setCardToken(null); };
 
   /* ── Campos ── */
   const elements = useRef<Partial<Record<FieldName, HTMLInputElement | null>>>({});
   const registers = useMemo(() => Object.fromEntries(FIELD_ORDER.map((field) => [field, (element: HTMLInputElement | null) => { elements.current[field] = element; }])) as Record<FieldName, (element: HTMLInputElement | null) => void>, []);
-  const fieldApi: FieldApi = { values: form.values, errors: form.errors, setValue: form.setValue, touch: form.touch, register: (field) => registers[field] };
+  const fieldApi: FieldApi = { values: form.values, errors: form.errors, ok: form.ok, setValue: form.setValue, touch: form.touch, register: (field) => registers[field] };
 
   /* ── Envio ── */
   const CardFields = processor.CardFields;
-  const blockedReason = (() => {
-    if (!processor.available) return "Os pagamentos deste produto estão indisponíveis agora.";
-    if (product.methods.length === 0) return "O vendedor ainda não liberou nenhuma forma de pagamento.";
-    if (method === "credit_card" && !CardFields) return "O pagamento por cartão ainda não está ativo. Escolha outra forma de pagamento.";
-    if (method === "credit_card" && !cardToken) return "Preencha os dados do cartão para continuar.";
+  // "unavailable": o checkout não cobra agora. "incomplete": falta um passo do comprador. O botão trata os dois de jeitos diferentes.
+  const block: PayBlock | null = (() => {
+    if (!processor.available) return { kind: "unavailable", reason: "Os pagamentos deste produto estão indisponíveis agora." };
+    if (product.methods.length === 0) return { kind: "unavailable", reason: "O vendedor ainda não liberou nenhuma forma de pagamento." };
+    if (method === "credit_card" && !CardFields) return { kind: "incomplete", reason: "O pagamento por cartão ainda não está ativo. Escolha outra forma de pagamento." };
+    if (method === "credit_card" && !cardToken) return { kind: "incomplete", reason: "Preencha os dados do cartão para continuar." };
     return null;
   })();
 
@@ -135,7 +144,7 @@ export function CheckoutExperience({ slug, product, bumps, pixels, processor, pr
       return;
     }
     setAnnounce("");
-    if (blockedReason) return;
+    if (block) return;
     const digits = (value: string | undefined) => (value ?? "").replace(/\D/g, "");
     const customer = checked.customer;
     const attempt: CheckoutAttempt = {
@@ -155,6 +164,16 @@ export function CheckoutExperience({ slug, product, bumps, pixels, processor, pr
     void flow.submit(attempt, { total: method === "credit_card" ? installment.total : totals.total });
   };
 
+  // Oferta de depois da compra paga: conta como compra nos pixels do vendedor, uma vez por cobrança.
+  const pixelsRef = useRef(pixels);
+  pixelsRef.current = preview ? NO_PIXELS : pixels;
+  const onOfferPaid = useCallback((step: OfferStep, charge: OfferCharge) => {
+    const key = `vp-ck-fired:Purchase:${charge.transactionId}`;
+    if (readJson<boolean>("session", key)) return;
+    writeJson("session", key, true);
+    firePixelEvent(pixelsRef.current, "Purchase", { content_name: step.name ?? "Oferta", content_id: step.productId ?? product.id, value: charge.total, session_key: charge.transactionId });
+  }, [product.id]);
+
   const state = flow.state;
   // Ao trocar de tela (formulário → Pix, resultado…), volta ao topo: a nova tela é mais curta que o formulário.
   const lastPhase = useRef(state.phase);
@@ -164,7 +183,7 @@ export function CheckoutExperience({ slug, product, bumps, pixels, processor, pr
     window.scrollTo({ top: 0 });
   }, [state.phase]);
   const head = preview ? null : (
-    <Seo title={`${product.name} · Checkout`} description={(product.description || `Compre ${product.name} com pagamento seguro.`).slice(0, 155)} path={`/pay/${slug}`} noindex image={/^https:\/\//i.test(product.imageUrl ?? "") ? product.imageUrl : undefined} />
+    <Seo title={`${product.name} | Checkout`} description={(product.description || `Compre ${product.name} com pagamento seguro.`).slice(0, 155)} path={`/pay/${slug}`} noindex image={/^https:\/\//i.test(product.imageUrl ?? "") ? product.imageUrl : undefined} />
   );
 
   if (state.phase !== "form") {
@@ -172,58 +191,56 @@ export function CheckoutExperience({ slug, product, bumps, pixels, processor, pr
       <CheckoutShell mode={product.theme} buttonColor={product.buttonColor}>
         {head}
         {state.phase === "pending" && <PendingScreen product={product} record={state.record} onChangeMethod={flow.reset} />}
-        {state.phase === "approved" && <ApprovedScreen product={product} record={state.record} />}
+        {state.phase === "approved" && <ApprovedScreen product={product} record={state.record} processor={processor} onOfferPaid={onOfferPaid} />}
         {(state.phase === "failed" || state.phase === "expired") && <FailedScreen kind={state.phase} onRetry={flow.reset} />}
       </CheckoutShell>
     );
   }
 
-  const paymentStep = product.addressRequired ? 3 : 2;
   return (
     <CheckoutShell mode={product.theme} buttonColor={product.buttonColor}>
       {head}
       {product.timerEnabled && <TimerBar secondsLeft={timer.secondsLeft} expired={timer.expired} />}
       <Banner desktop={product.bannerDesktopUrl} mobile={product.bannerMobileUrl} />
-      <div className="ck-wrap">
-        <header className="ck-head">
+      <div className="ck-wrap ck-split" data-paybar="true">
+        <header className="ck-prod">
           <div className="ck-thumb" aria-hidden="true">{product.imageUrl ? <img src={product.imageUrl} alt="" /> : <ImageIcon size={26} />}</div>
-          <div className="ck-head-text">
+          <div className="ck-prod-text">
             <h1 className="ck-title">{product.name}</h1>
             {product.sellerName && <p className="ck-seller">Vendido por {product.sellerName}</p>}
           </div>
-          <div className="ck-head-price ck-num">
+          <div className="ck-prod-price ck-num">
             <strong>{formatBRL(product.price)}</strong>
-            {teaser && teaser.count > 1 && <span>ou {teaser.count}x de {formatBRL(teaser.perInstallment)}</span>}
+            {teaser && teaser.count > 1 && <span>ou em até {teaser.count}x de {formatBRL(teaser.perInstallment)}</span>}
           </div>
-          <p className="ck-head-safe"><Lock size={14} aria-hidden="true" /> Compra segura</p>
+          <p className="ck-prod-safe"><Lock size={14} aria-hidden="true" /> Compra segura</p>
         </header>
-
-        {!processor.available && (
-          <div className="ck-note" data-tone="warn" role="status" style={{ marginBottom: 16 }}>
-            <TriangleAlert className="ck-note-icon" size={20} aria-hidden="true" />
-            <div><strong>Pagamentos indisponíveis agora</strong><p>Você pode ver o pedido, mas este produto ainda não está recebendo pagamentos. Nada será cobrado.</p></div>
-          </div>
-        )}
-        {state.notice && (
-          <div className="ck-note" data-tone="error" role="alert" style={{ marginBottom: 16 }}>
-            <TriangleAlert className="ck-note-icon" size={20} aria-hidden="true" />
-            <div><strong>{state.notice}</strong></div>
-          </div>
-        )}
 
         <form className="ck-grid" onSubmit={onSubmit} noValidate aria-label="Finalizar compra">
           <div className="ck-main">
+            {!processor.available && (
+              <div className="ck-note" data-tone="warn" role="status">
+                <TriangleAlert size={20} aria-hidden="true" />
+                <div><strong>Pagamentos indisponíveis agora</strong><p>Você pode ver o pedido, mas este produto ainda não está recebendo pagamentos. Nada será cobrado.</p></div>
+              </div>
+            )}
+            {state.notice && (
+              <div className="ck-note" data-tone="error" role="alert">
+                <TriangleAlert size={20} aria-hidden="true" />
+                <div><strong>{state.notice}</strong></div>
+              </div>
+            )}
             <CustomerSection api={fieldApi} confirmEmail={product.emailConfirm} />
-            {product.addressRequired && <AddressSection api={fieldApi} step={2} fillAddress={form.fillAddress} />}
+            {product.addressRequired && <AddressSection api={fieldApi} fillAddress={form.fillAddress} />}
             <PaymentSection
-              step={paymentStep} methods={product.methods} method={method} onMethod={changeMethod}
+              methods={product.methods} method={method} onMethod={changeMethod}
               installments={installment.count} installmentOptions={options} onInstallments={setInstallments}
               CardFields={CardFields} onCardToken={setCardToken} processorAvailable={processor.available} disabled={flow.submitting}
             />
-            <BumpsSection bumps={bumps} selected={selectedBumps} onToggle={toggleBump} />
+            <BumpsSection bumps={bumps} selected={selectedBumps} onToggle={toggleBump} disabled={flow.submitting} />
           </div>
           <aside className="ck-aside" aria-label="Resumo do pedido">
-            <Receipt product={product} bumps={chosenBumps} totals={totals} coupon={couponApi} method={method} installment={installment} submitting={flow.submitting} blockedReason={blockedReason} />
+            <Receipt product={product} bumps={chosenBumps} totals={totals} coupon={couponApi} method={method} installment={installment} submitting={flow.submitting} block={block} />
           </aside>
         </form>
 

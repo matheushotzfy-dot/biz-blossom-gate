@@ -1,5 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { outcomeFromStatus } from "./status";
+import { resolveThemeMode } from "./theme";
+import type { CheckoutThemeMode } from "./types";
 
 export type PurchaseOutcome = "approved" | "pending" | "failed" | "expired" | "refunded";
 
@@ -16,6 +18,9 @@ export type PurchaseSummary = {
   method: string | null;
   email: string | null;
   firstName: string | null;
+  /** Tema e cor do checkout do produto comprado: a confirmação continua com a cara do checkout em que a pessoa pagou. */
+  theme: CheckoutThemeMode;
+  buttonColor: string | null;
 };
 
 export type ThankYouLoad = { kind: "missing" } | { kind: "found"; summary: PurchaseSummary };
@@ -43,12 +48,16 @@ export async function loadThankYou(transactionId: string): Promise<ThankYouLoad>
   if (!row) return { kind: "missing" };
 
   let productName = "Seu pedido";
+  let theme: CheckoutThemeMode = "gray";
+  let buttonColor: string | null = null;
   const productId = clean(row.product_id);
   if (productId) {
-    // O nome é só enfeite: se falhar, a confirmação continua valendo.
-    const { data: product } = await supabase.from("products_public").select("name").eq("id", productId).maybeSingle();
-    const name = clean((product as { name?: unknown } | null)?.name);
-    if (name) productName = name;
+    // Nome e tema são só apresentação: se a leitura falhar, a confirmação continua valendo.
+    const { data: product } = await supabase.from("products_public").select("name, checkout_theme, checkout_button_color").eq("id", productId).maybeSingle();
+    const found = (product ?? {}) as { name?: unknown; checkout_theme?: unknown; checkout_button_color?: unknown };
+    productName = clean(found.name) ?? productName;
+    theme = resolveThemeMode(clean(found.checkout_theme));
+    buttonColor = clean(found.checkout_button_color);
   }
   const amount = Number(row.amount);
   return {
@@ -60,6 +69,8 @@ export async function loadThankYou(transactionId: string): Promise<ThankYouLoad>
       method: clean(row.payment_method),
       email: clean(row.customer_email_masked),
       firstName: clean(row.customer_first_name),
+      theme,
+      buttonColor,
     },
   };
 }

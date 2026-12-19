@@ -617,3 +617,136 @@ describe("checkout público: tema e afiliado", () => {
     expect(await screen.findByRole("timer")).toHaveTextContent(/^0[12]:\d\d$/);
   });
 });
+
+describe("checkout público: oferta do pedido de ponta a ponta", () => {
+  beforeEach(() => {
+    db.tables.products_public = [
+      PRODUCT,
+      { id: "p3", name: "E-book Criativos", description: "Modelos testados.", price: 47.9, status: "active", image_url: null },
+      { id: "p4", name: "Planilha de Metas", price: 19, status: "active", image_url: null },
+      { id: "p5", name: "Produto pausado", price: 30, status: "inactive", image_url: null },
+      { id: "p6", name: "Brinde sem preço", price: 0, status: "active", image_url: null },
+    ];
+    db.tables.order_bumps = [
+      { id: "b1", product_id: "p1", bump_product_id: "p3", is_active: true },
+      { id: "b2", product_id: "p1", bump_product_id: "p4", is_active: true },
+      { id: "b3", product_id: "p1", bump_product_id: "p5", is_active: true },
+      { id: "b4", product_id: "p1", bump_product_id: "p6", is_active: true },
+      { id: "b5", product_id: "p1", bump_product_id: "p1", is_active: true },
+      { id: "b6", product_id: "p1", bump_product_id: "p-sumiu", is_active: true },
+      { id: "b7", product_id: "p1", bump_product_id: "p3", is_active: false },
+    ];
+  });
+
+  it("só aparece oferta de produto no ar, com preço e que não seja o próprio produto", async () => {
+    renderCheckout(fakeProcessor().processor);
+    await screen.findByRole("checkbox", { name: /E-book Criativos/ });
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    expect(screen.getByRole("checkbox", { name: /Planilha de Metas, mais R\$\s19,00/ })).not.toBeChecked();
+    expect(screen.queryByText("Produto pausado")).toBeNull();
+    expect(screen.queryByText("Brinde sem preço")).toBeNull();
+  });
+
+  it("marcar e desmarcar muda o total na hora, avisa o leitor de tela e o rodapé mostra quanto a pessoa paga", async () => {
+    renderCheckout(fakeProcessor().processor);
+    const ebook = await screen.findByRole("checkbox", { name: /E-book Criativos/ });
+    const sheet = screen.getByRole("checkbox", { name: /Planilha de Metas/ });
+    const summary = screen.getByLabelText("Resumo do pedido");
+    expect(screen.getByRole("button", { name: /Você paga R\$\s297,00\. Ver o resumo do pedido/ })).toBeInTheDocument();
+    fireEvent.click(ebook);
+    expect(screen.getByText("E-book Criativos adicionado ao pedido.")).toBeInTheDocument();
+    fireEvent.click(sheet);
+    expect(text(within(summary).getByText("Total").parentElement as HTMLElement)).toContain("R$ 363,90");
+    expect(screen.getByRole("button", { name: /Você paga R\$\s363,90/ })).toHaveTextContent("3 itens");
+    fireEvent.click(ebook);
+    expect(screen.getByText("E-book Criativos removido do pedido.")).toBeInTheDocument();
+    expect(text(within(summary).getByText("Total").parentElement as HTMLElement)).toContain("R$ 316,00");
+    expect(text(summary)).not.toContain("E-book Criativos");
+  });
+
+  it("vão para o servidor só os ids das ofertas marcadas, na ordem da lista, sem preço nenhum", async () => {
+    const { processor, attempts } = fakeProcessor();
+    renderCheckout(processor);
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Planilha de Metas/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /E-book Criativos/ }));
+    fillCustomer();
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(attempts).toHaveLength(1));
+    expect(attempts[0].selectedBumpIds).toEqual(["b1", "b2"]);
+    expect(JSON.stringify(attempts[0])).not.toMatch(/47\.9|363|price|amount|total/i);
+  });
+
+  it("cupom que vale para as ofertas desconta do pedido inteiro; o que não vale, só do produto", async () => {
+    db.rpcs.validate_coupon = (args) => [{ valid: true, coupon_id: "c1", discount_amount: 29.7, discount_type: "percentage", discount_value: 10, apply_to_bumps: String(args._code) === "TUDO10" }];
+    renderCheckout(fakeProcessor().processor, "/pay/esc10x?cupom=TUDO10");
+    fireEvent.click(await screen.findByRole("checkbox", { name: /E-book Criativos/ }));
+    const summary = screen.getByLabelText("Resumo do pedido");
+    // (297 + 47,90) × 10% = 34,49 → 310,41
+    await waitFor(() => expect(text(summary)).toContain("R$ 310,41"));
+    expect(text(summary)).toContain("− R$ 34,49");
+    cleanup();
+    renderCheckout(fakeProcessor().processor, "/pay/esc10x?cupom=SO10");
+    fireEvent.click(await screen.findByRole("checkbox", { name: /E-book Criativos/ }));
+    // 297 × 10% = 29,70 → 344,90 − 29,70 = 315,20
+    await waitFor(() => expect(text(screen.getByLabelText("Resumo do pedido"))).toContain("R$ 315,20"));
+  });
+});
+
+describe("checkout público: botão de pagar diz a verdade", () => {
+  const CardFields: ComponentType<CardFieldsProps> = ({ onToken }) => (
+    <button type="button" onClick={() => onToken("tok_abc")}>Preencher cartão de teste</button>
+  );
+
+  it("faltando só o cartão, o botão mantém o nome da ação e explica o que falta (não diz 'indisponível')", async () => {
+    renderCheckout(fakeProcessor(undefined, { CardFields }).processor);
+    await screen.findByRole("heading", { level: 1 });
+    fireEvent.click(screen.getByRole("radio", { name: /Cartão/ }));
+    const pay = screen.getByRole("button", { name: "Pagar com cartão" });
+    expect(pay).toBeDisabled();
+    expect(pay).toHaveAccessibleDescription("Preencha os dados do cartão para continuar.");
+    expect(screen.queryByRole("button", { name: "Pagamento indisponível" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Preencher cartão de teste" }));
+    expect(screen.getByRole("button", { name: "Pagar com cartão" })).toBeEnabled();
+  });
+
+  it("sem adquirente o botão diz que o pagamento está indisponível", async () => {
+    renderCheckout();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getByRole("button", { name: "Pagamento indisponível" })).toBeDisabled();
+  });
+
+  it("campo preenchido certo ganha o visto; a tela não usa o separador de ponto no meio", async () => {
+    const view = renderCheckout(fakeProcessor().processor);
+    await screen.findByRole("heading", { level: 1 });
+    expect(view.container.querySelectorAll(".ck-ok-mark")).toHaveLength(0);
+    type("E-mail", "maria@exemplo.com");
+    fireEvent.blur(screen.getByLabelText("E-mail"));
+    expect(view.container.querySelectorAll(".ck-ok-mark")).toHaveLength(1);
+    type("CPF ou CNPJ", "11111111111");
+    fireEvent.blur(screen.getByLabelText("CPF ou CNPJ"));
+    expect(view.container.querySelectorAll(".ck-ok-mark")).toHaveLength(1);
+    expect(view.container.textContent).not.toContain(" · ");
+  });
+});
+
+describe("checkout público: oferta depois do pagamento aprovado", () => {
+  it("a tela de confirmação cobra a oferta pelo mesmo processador, sem mandar preço nem dados do comprador", async () => {
+    db.rpcs.get_post_purchase_offer = () => ({
+      type: "popup", name: "Mentoria", price: 197, discount: 30, url: "https://app.example/pay/ment0001",
+      steps: { upsell: { kind: "charge", product_id: "up1", name: "Mentoria em grupo", price: 197, list_price: 297, methods: ["pix"] } }, taken: [],
+    });
+    const offers: unknown[] = [];
+    const { processor } = fakeProcessor(async () => ({ status: "approved", transactionId: "tx-a" }), {
+      createOfferPayment: async (attempt) => { offers.push(attempt); return { status: "approved", transactionId: "tx-oferta" }; },
+    });
+    renderCheckout(processor);
+    await screen.findByRole("heading", { level: 1 });
+    fillCustomer();
+    fireEvent.click(submitButton());
+    expect(await screen.findByRole("heading", { name: "Pagamento confirmado" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /Adicionar por R\$\s197,00 no Pix/ }));
+    expect(await screen.findByText("Mentoria em grupo entrou no seu pedido")).toBeInTheDocument();
+    expect(offers).toEqual([{ parentTransactionId: "tx-a", step: "upsell", method: "pix", installments: undefined, cardToken: undefined }]);
+    expect(screen.getByRole("link", { name: "Ver detalhes da compra" })).toHaveAttribute("href", "/obrigado?tx=tx-a");
+  });
+});

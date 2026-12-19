@@ -27,12 +27,12 @@ describe("oferta depois da compra", () => {
   beforeEach(() => { rpc.mockReset(); window.localStorage.clear(); });
 
   it("só aceita link https e tipos conhecidos", () => {
-    expect(parseOffer({ type: "popup", url: "https://loja.com/pay/x", name: " Mentoria ", price: "197", discount: 30 })).toMatchObject({ type: "popup", host: "loja.com", name: "Mentoria", price: 197, discount: 30, downsell: null });
+    expect(parseOffer({ type: "popup", url: "https://loja.com/pay/x", name: " Mentoria ", price: "197", discount: 30 })).toMatchObject({ type: "popup", upsell: { kind: "link", host: "loja.com", name: "Mentoria", price: 197, discount: 30 }, downsell: null, taken: [] });
     expect(parseOffer({ type: "popup", url: "http://loja.com" })).toBeNull();
     expect(parseOffer({ type: "popup", url: "javascript:alert(1)" })).toBeNull();
     expect(parseOffer({ type: "modal", url: "https://loja.com" })).toBeNull();
     expect(parseOffer(null)).toBeNull();
-    expect(parseOffer({ type: "page", url: "https://www.loja.com/a", discount: 95, downsell: { url: "ftp://x" } })).toMatchObject({ host: "loja.com", discount: null, downsell: null });
+    expect(parseOffer({ type: "page", url: "https://www.loja.com/a", discount: 95, downsell: { url: "ftp://x" } })).toMatchObject({ upsell: { host: "loja.com", discount: null }, downsell: null });
   });
 
   it("mostra a oferta, e recusar leva ao downsell e depois some", async () => {
@@ -43,8 +43,11 @@ describe("oferta depois da compra", () => {
     const accept = screen.getByRole("link", { name: /Quero aproveitar/ });
     expect(accept).toHaveAttribute("href", "https://loja.com/pay/mentoria");
     expect(accept).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByText(/Abre em loja\.com, em outra aba/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Adicionar por/ })).toBeNull();
     expect(screen.getByText("30% de desconto")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Não, obrigado" }));
+    expect(screen.getByRole("heading", { name: "Mentoria em grupo por menos" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Quero com este preço/ })).toHaveAttribute("href", "https://loja.com/pay/leve");
     expect(screen.getByText("R$ 127,00")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Não, obrigado" }));

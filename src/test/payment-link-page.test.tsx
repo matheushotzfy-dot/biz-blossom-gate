@@ -15,7 +15,7 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
-import { PaymentLinkPage } from "@/features/public-checkout/PaymentLinkPage";
+import { PaymentLinkPage, spotsText } from "@/features/public-checkout/PaymentLinkPage";
 import { classifyPaymentLink, normalizePaymentLink } from "@/features/public-checkout/loadPaymentLink";
 
 const ROW = {
@@ -127,6 +127,14 @@ describe("link de pagamento: página", () => {
   it("mostra quantas vagas restam quando o link tem limite", async () => {
     rpc.handlers.get_public_payment_link = () => ({ data: [{ ...ROW, max_uses: 10, current_uses: 9, accept_card: false }] });
     renderLink();
-    expect(await screen.findByText(/Aceita Pix · 1 vaga/)).toBeInTheDocument();
+    expect(await screen.findByText("Resta 1 vaga")).toBeInTheDocument();
+    expect(screen.getByText("Aceita Pix")).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(" · ");
+  });
+
+  it("conta as vagas sem deixar o número ficar negativo", () => {
+    expect(spotsText({ maxUses: null, currentUses: 3 })).toBeNull();
+    expect(spotsText({ maxUses: 10, currentUses: 4 })).toBe("Restam 6 vagas");
+    expect(spotsText({ maxUses: 5, currentUses: 9 })).toBe("Restam 0 vagas");
   });
 });

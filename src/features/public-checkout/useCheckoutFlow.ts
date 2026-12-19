@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { useCallback, useRef, useState } from "react";
 import { firePixelEvent, type PixelConfig } from "@/lib/pixelTracking";
 import type { CheckoutAttempt, CheckoutProcessor } from "./paymentContract";
-import { outcomeFromStatus, type CheckoutOutcome } from "./status";
+import type { CheckoutOutcome } from "./status";
 import { readJson, removeKey, writeJson } from "./storage";
 import type { CheckoutMethod, CheckoutProduct } from "./types";
+import { usePaymentWatch } from "./usePaymentWatch";
 
 /** Cobrança aberta: guardada na sessão para que recarregar a página não perca o QR Code nem a consulta. */
 export interface PaymentRecord {
@@ -21,7 +21,7 @@ export type FlowState =
   | { phase: "pending"; record: PaymentRecord; restored: boolean }
   | { phase: "approved" | "failed" | "expired"; record: PaymentRecord };
 
-const KEEP_PENDING_MS = 3 * 60 * 60 * 1000;
+export const KEEP_PENDING_MS = 3 * 60 * 60 * 1000;
 const pendingKey = (productId: string) => `vp-ck-pending:${productId}`;
 const firedKey = (event: string, transactionId: string) => `vp-ck-fired:${event}:${transactionId}`;
 
@@ -92,46 +92,11 @@ export function useCheckoutFlow(opts: { product: CheckoutProduct; pixels: PixelC
 
   const dismissNotice = useCallback(() => setState((prev) => (prev.phase === "form" && prev.notice ? { phase: "form", notice: null } : prev)), []);
 
-  // Consulta o status enquanto há cobrança aberta: 5 s no começo, 15 s depois de ~5 min, e para em ~1 h.
-  const pendingId = state.phase === "pending" ? state.record.transactionId : null;
+  // Consulta o status enquanto há cobrança aberta (prazos em usePaymentWatch).
   const pendingRecord = state.phase === "pending" ? state.record : null;
-  const restored = state.phase === "pending" ? state.restored : false;
-  useEffect(() => {
-    if (!pendingId || !pendingRecord) return;
-    let stopped = false;
-    let inFlight = false;
-    let count = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const tick = async () => {
-      if (stopped || inFlight) return;
-      inFlight = true;
-      count += 1;
-      let outcome: CheckoutOutcome = "pending";
-      try {
-        const { data, error } = await supabase.rpc("get_checkout_status", { _transaction_id: pendingId });
-        if (!error) outcome = outcomeFromStatus(data);
-      } catch { /* sem rede agora: tenta de novo */ }
-      inFlight = false;
-      if (stopped) return;
-      if (outcome !== "pending") { settle(outcome, pendingRecord); return; }
-      if (count >= 300) return;
-      timer = setTimeout(tick, count > 60 ? 15_000 : 5_000);
-    };
-
-    timer = setTimeout(tick, restored ? 0 : 3_000);
-    const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      if (timer) clearTimeout(timer);
-      void tick();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [pendingId, pendingRecord, restored, settle]);
+  usePaymentWatch(pendingRecord?.transactionId ?? null, state.phase === "pending" && state.restored, (outcome) => {
+    if (pendingRecord) settle(outcome, pendingRecord);
+  });
 
   return { state, submitting, submit, reset, dismissNotice };
 }

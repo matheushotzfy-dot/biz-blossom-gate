@@ -51,13 +51,34 @@ export interface CardFieldsProps {
   disabled?: boolean;
 }
 
+export type OfferStepName = "upsell" | "downsell";
+
+/**
+ * Cobrança da oferta de depois da compra (upsell ou downsell).
+ *
+ * O navegador só diz QUAL venda paga dá direito à oferta, qual etapa e como a pessoa quer pagar. O servidor confere que a
+ * venda está paga, resolve a oferta e o preço com `app_private.resolve_post_purchase_charge(parent, step)` e usa os dados do
+ * comprador (nome, e-mail, documento, afiliado) da própria venda: nada disso sai do navegador de novo.
+ * A função do servidor deve ser idempotente por (parentTransactionId, step): cobrança aberta devolve a mesma,
+ * cobrança paga devolve `approved`. A transação criada leva `metadata.post_purchase = { parent, step }`.
+ */
+export interface OfferAttempt {
+  parentTransactionId: string;
+  step: OfferStepName;
+  method: SupportedCheckoutMethod;
+  installments?: number;
+  cardToken?: string;
+}
+
 /**
  * Cada adquirente implementa este contrato no servidor (uma função que cria a cobrança) e o navegador só a chama.
  * `available: false` mantém o checkout aberto para o comprador ver o pedido, mas sem botão de pagar.
  * `CardFields` é o formulário seguro do adquirente (campos hospedados por ele); sem ele o cartão não é cobrável.
+ * `createOfferPayment` cobra a oferta de depois da compra; sem ele a oferta nunca vira botão de pagar (no máximo abre o link do vendedor).
  */
 export interface CheckoutProcessor {
   readonly available: boolean;
   readonly CardFields?: ComponentType<CardFieldsProps>;
   createPayment(attempt: CheckoutAttempt): Promise<CheckoutCreationResult>;
+  createOfferPayment?(attempt: OfferAttempt): Promise<CheckoutCreationResult>;
 }
