@@ -93,8 +93,10 @@ describe("contratos do teste de ponta a ponta", () => {
     expect(sql).toMatch(/NEW\.status NOT IN \('draft', 'pending_review'\) THEN NEW\.status := 'draft'/);
     expect(sql).toMatch(/NEW\.classification := 'white'/);
     expect(sql).toMatch(/BEFORE INSERT ON public\.products/);
-    const editor = source.find((f) => f.path.endsWith("ProductEditor.tsx"))?.text ?? "";
-    expect(editor).toMatch(/status: "draft", user_id: user\.id/);
+    // A criação saiu do editor para a criação rápida (`product-create/productApi.ts`); a cópia de produto também passa por lá.
+    const api = source.find((f) => f.path.endsWith("productApi.ts"))?.text ?? "";
+    expect(api).toMatch(/status: "draft", user_id: userId/);
+    expect(api).not.toMatch(/status: "active"/);
   });
 
   it("saldo congelado pelo admin barra o saque (a trava lia só a coluna antiga)", () => {

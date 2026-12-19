@@ -1,20 +1,67 @@
-/* Criar e editar produto em popup (2026-12-07). O dono não gostou da tela cheia.
-   Largo com as etapas à esquerda; estreito enquanto o produto ainda não existe. No celular ocupa a tela. */
-[role="dialog"].pe-dialog { display: flex; flex-direction: column; gap: 0; width: calc(100vw - 32px); max-width: 1140px; height: min(92dvh, 900px); padding: 0; overflow: hidden; border-radius: 28px !important; background: hsl(var(--background)); }
-[role="dialog"].pe-dialog.pe-dialog-narrow { max-width: 760px; }
+/* Construção avançada do produto: popup largo por cima da lista, com a situação e as etapas numa coluna à esquerda.
+   No celular ocupa a tela inteira e a coluna vira uma faixa em cima. Só .pe-main rola. Prefixo pe-. */
+[role="dialog"].pe-dialog { display: flex; flex-direction: column; gap: 0; width: calc(100vw - 32px); max-width: 1180px; height: min(92dvh, 900px); padding: 0; overflow: hidden; border-radius: 28px !important; background: hsl(var(--background)); }
+[role="dialog"].pe-dialog.pe-dialog-narrow { max-width: 560px; }
+[role="dialog"].pe-dialog.pe-dialog-state { height: min(72dvh, 420px); }
 [role="dialog"].pe-dialog > button[class*="absolute"] { right: 20px; top: 19px; width: 38px; height: 38px; border-radius: 999px !important; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); opacity: 1; color: hsl(var(--muted-foreground)); }
 [role="dialog"].pe-dialog > button[class*="absolute"]:hover { color: hsl(var(--foreground)); background: hsl(var(--muted)); }
 .pe-head { flex: none; border-bottom: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
+.pe-alert { flex: none; margin: 0; padding: 11px 20px; border-bottom: 1px solid hsl(var(--border)); background: hsl(var(--destructive) / .1); color: hsl(var(--destructive)); font-size: 13.5px; font-weight: 600; line-height: 1.4; }
 .pe-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.pe-side { flex: none; padding: 10px 16px; border-bottom: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
+.pe-side { flex: none; padding: 12px 16px 10px; border-bottom: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
 .pe-main { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 16px 40px; }
-.pe-dialog-narrow .pe-main { padding: 24px 20px 40px; }
-@media (min-width: 640px) { .pe-main { padding: 26px 28px 44px; } .pe-dialog-narrow .pe-main { padding: 28px 36px 44px; } }
+.pe-savebar { flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
+.pe-step-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 32px; padding-top: 24px; border-top: 1px solid hsl(var(--border)); }
+
+/* ── Situação do produto e o que falta para a análise ── */
+.pe-status { padding: 12px 14px; border-radius: 18px; background: hsl(var(--muted) / .6); }
+.pe-status[data-stage="live"] { background: hsl(var(--accent)); }
+.pe-status[data-stage="held"] { background: hsl(var(--destructive) / .08); }
+.pe-status-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pe-status-title { font-size: 15.5px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; color: hsl(var(--foreground)); }
+.pe-status-count { flex: none; font-size: 12.5px; font-weight: 700; color: hsl(var(--warning)); }
+.pe-status-count[data-ready="true"] { color: hsl(var(--vp-green-ink)); }
+html.vp-seller button.pe-status-count { display: inline-flex; align-items: center; height: 40px; padding: 0 12px; margin: -6px -6px -6px 0; border-radius: 9999px !important; background: hsl(var(--warning) / .15); text-decoration: none; }
+html.vp-seller button.pe-status-count[data-ready="true"] { background: hsl(var(--primary) / .14); }
+html.vp-seller button.pe-status-count:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+.pe-status-text { margin-top: 6px; font-size: 13px; line-height: 1.45; color: hsl(var(--muted-foreground)); }
+.pe-status-reason { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: hsl(var(--card)); font-size: 13px; line-height: 1.45; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+.pe-review { margin-top: 10px; }
+.pe-review ul { display: grid; gap: 1px; margin: 4px -8px 0; padding: 0; list-style: none; }
+.pe-review-lead { font-size: 13px; font-weight: 600; line-height: 1.4; color: hsl(var(--foreground)); }
+.pe-review-ready { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.4; color: hsl(var(--foreground)); }
+.pe-review-ready > svg { margin-top: 3px; color: hsl(var(--primary)); }
+html.vp-seller button.pe-review-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 4px 8px; border-radius: 10px !important; background: transparent; font-size: 13.5px; font-weight: 600; line-height: 1.3; text-align: left; color: hsl(var(--foreground)); }
+html.vp-seller button.pe-review-row:hover { background: hsl(var(--foreground) / .06); }
+html.vp-seller button.pe-review-row:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: -2px; }
+.pe-review-dot { flex: none; width: 8px; height: 8px; margin: 0 3px; border-radius: 9999px; background: hsl(var(--warning)); }
+html.vp-seller :is(.vp-cta, .vp-ghost).pe-status-cta { width: 100%; height: 42px; margin-top: 12px; padding: 0 14px; font-size: 13.5px; }
+
+/* ── Etapas ── */
+.pe-nav { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; }
+.pe-nav .vp-pill[aria-current="step"] { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); box-shadow: inset 0 0 0 1px hsl(var(--primary) / .28); }
+.pe-nav-flag { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 9999px; background: hsl(var(--warning) / .18); color: hsl(var(--warning)); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pe-nav-flag[data-tone="error"] { background: hsl(var(--destructive) / .12); color: hsl(var(--destructive)); }
+
+/* Celular e tablet: a situação fica curta. No rascunho, a lista do que falta e o botão abrem pelo contador. */
+@media (max-width: 1023px) {
+  .pe-status:is([data-stage="draft"], [data-stage="held"]):not([data-open="true"]) :is(.pe-status-text, .pe-review) { display: none; }
+  html.vp-seller .pe-status:is([data-stage="draft"], [data-stage="held"]):not([data-open="true"]):not([data-ready="true"]) .pe-status-cta { display: none; }
+  .pe-status[data-stage="live"] .pe-status-text, html.vp-seller .pe-status[data-stage="live"] .pe-status-cta { display: none; }
+  html.vp-seller button.pe-review-row { min-height: 40px; }
+}
+@media (min-width: 640px) { .pe-main { padding: 26px 28px 44px; } .pe-alert { padding: 11px 28px; } }
 @media (min-width: 1024px) {
   .pe-body-split { flex-direction: row; }
-  .pe-body-split > .pe-side { width: 264px; padding: 24px 16px 24px 20px; border-bottom: 0; border-right: 1px solid hsl(var(--border)); overflow-y: auto; }
+  .pe-body-split > .pe-side { width: 288px; padding: 20px 16px 24px 20px; border-bottom: 0; border-right: 1px solid hsl(var(--border)); overflow-y: auto; }
   .pe-body-split > .pe-main { padding: 28px 32px 48px; }
+  .pe-status { padding: 16px; }
+  .pe-nav { flex-direction: column; gap: 4px; margin-top: 16px; overflow: visible; }
+  .pe-nav .vp-pill { width: 100%; height: 44px; justify-content: flex-start; }
+  .pe-nav .pe-nav-gap { margin-top: 12px; }
+  .pe-nav-flag { margin-left: auto; }
 }
 @media (max-width: 639px) {
   [role="dialog"].pe-dialog { width: 100vw; max-width: 100vw; height: 100dvh; border-radius: 0 !important; border: 0; }
+  [role="dialog"].pe-dialog.pe-dialog-state { height: 100dvh; }
 }

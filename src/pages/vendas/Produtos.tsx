@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Package, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,6 +17,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { useProducts } from "@/hooks/useQueryData";
 import { supabase } from "@/integrations/supabase/client";
 import { ConfirmDialog } from "@/components/seller-ui/confirm";
+import { QuickCreateDialog } from "@/features/product-create/QuickCreateDialog";
+import { duplicateProduct, findCourseId, softDeleteProduct } from "@/features/product-create/productApi";
 
 type FilterTab = "all" | "active" | "draft" | "pending_review" | "inactive";
 
@@ -36,8 +38,10 @@ export default function Produtos() {
   const [deleting, setDeleting] = useState(false);
   const [clearDraftsOpen, setClearDraftsOpen] = useState(false);
   const [clearingDrafts, setClearingDrafts] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const duplicating = useRef(false); // trava síncrona: dois toques em "Duplicar" não criam duas cópias
 
-  // Pre-compute effective status for every product (handles auto-draft).
+  // A situação é sempre a do banco (produto ativo com dado faltando continua ativo: o link dele está no ar).
   const productsWithStatus = useMemo(
     () => products.map((p) => ({ product: p, eff: getEffectiveStatus(p) })),
     [products]
@@ -61,15 +65,10 @@ export default function Produtos() {
     return c;
   }, [productsWithStatus]);
 
-  // "Rascunho" na tela inclui produto ativo com dados faltando; só quem tem status "draft" no banco
-  // nunca foi publicado e pode ser apagado de vez. O resto pode ter histórico de vendas e fica de fora.
+  // Rascunho nunca foi publicado, então pode ser apagado de vez. O resto pode ter vendas e só sai por exclusão lógica.
   const draftIds = useMemo(
     () => products.filter((p) => p.status === "draft").map((p) => p.id),
     [products]
-  );
-  const incompleteActive = useMemo(
-    () => productsWithStatus.filter((p) => p.eff === "draft" && p.product.status !== "draft").length,
-    [productsWithStatus]
   );
 
   const tabs = [
@@ -81,7 +80,15 @@ export default function Produtos() {
   ];
 
   const handleEditProduct = useCallback((product: Product) => navigate(`/vendas/produtos/${product.id}/editar`), [navigate]);
-  const handleOpenMembers = useCallback((product: Product) => navigate(`/vendas/conteudo/${product.id}/builder`), [navigate]);
+  // O construtor abre pelo id da ÁREA, não do produto: procura a área ligada a este produto (sem área, vai para a lista).
+  const handleOpenMembers = useCallback(async (product: Product) => {
+    if (!user) return;
+    const found = await findCourseId(user.id, product.id);
+    if (!found.ok) { toast.error(found.message); return; }
+    if (found.courseId) { navigate(`/vendas/conteudo/${found.courseId}/builder`); return; }
+    toast.info("Este produto ainda não tem Área de membros. Crie uma e ligue a ele.");
+    navigate("/vendas/conteudo");
+  }, [navigate, user]);
   const handleOpenCheckout = useCallback((product: Product) => {
     if (!isCheckoutLive(product)) {
       toast.info("O checkout ficará público quando o produto estiver ativo.");
@@ -107,16 +114,13 @@ export default function Produtos() {
   const confirmDelete = async () => {
     if (!user || !deleteTarget) return;
     setDeleting(true);
-    // Soft delete: keep record for admin audit (sales, customers, history)
-    const { error } = await supabase
-      .from("products")
-      .update({ deleted_at: new Date().toISOString(), status: "inactive" })
-      .eq("id", deleteTarget)
-      .eq("user_id", user.id);
+    // Exclusão lógica: o registro fica para a auditoria (vendas, clientes, histórico).
+    const result = await softDeleteProduct(user.id, deleteTarget);
     setDeleting(false);
+    // Se falhar, a confirmação continua aberta para a pessoa tentar de novo.
+    if (!result.ok) { toast.error(result.message); return; }
     setDeleteTarget(null);
-    if (error) { toast.error("Erro ao excluir produto"); return; }
-    toast.success("Produto removido");
+    toast.success("Produto excluído.");
     await loadProducts();
   };
 
@@ -133,26 +137,14 @@ export default function Produtos() {
   };
 
   const handleDuplicate = useCallback(async (product: Product) => {
-    if (!user) return;
-    const slug = crypto.randomUUID().slice(0, 8);
-    const checkoutUrl = `${window.location.origin}/pay/${slug}`;
-    const { error } = await supabase.from("products").insert({
-      user_id: user.id,
-      name: `${product.name} (cópia)`,
-      description: product.description,
-      price: product.price,
-      status: "pending_review",
-      image_url: product.image_url,
-      display_name: product.display_name,
-      delivery_type: product.delivery_type,
-      checkout_url: checkoutUrl,
-      checkout_pix_enabled: product.checkout_pix_enabled,
-      checkout_credit_card_enabled: product.checkout_credit_card_enabled,
-      checkout_boleto_enabled: product.checkout_boleto_enabled,
-    });
-    if (error) { toast.error("Erro ao duplicar produto"); return; }
-    toast.success("Produto duplicado! Aguardando revisão.");
-    await loadProducts();
+    if (!user || duplicating.current) return;
+    duplicating.current = true;
+    try {
+      const result = await duplicateProduct(user.id, product);
+      if (!result.ok) { toast.error(result.message); return; }
+      toast.success(result.status === "pending_review" ? "Cópia criada e enviada para a análise da equipe." : "Cópia criada como rascunho. Complete o cadastro para enviar para a análise.");
+      await loadProducts();
+    } finally { duplicating.current = false; }
   }, [user, loadProducts]);
 
   const handleToggleStatus = useCallback(async (product: Product) => {
@@ -184,7 +176,7 @@ export default function Produtos() {
 
   const showClearDraftsBtn = tab === "draft" && draftIds.length > 0;
   const hasFilter = search.trim() !== "" || tab !== "all";
-  const goNew = () => navigate("/vendas/produtos/novo/editar");
+  const goNew = () => setCreating(true);
 
   return (
     <div className="vp-fade space-y-5 pb-6 md:space-y-6">
@@ -256,7 +248,7 @@ export default function Produtos() {
             <EmptyPanel
               icon={<Package className="h-7 w-7" />}
               title="Seu catálogo está vazio"
-              text="Crie o primeiro produto, defina preço e entrega e publique o checkout para começar a vender."
+              text="Crie o primeiro produto com nome, descrição e valor. O checkout abre depois que a equipe aprovar."
               action={<button type="button" className="vp-cta" onClick={goNew}><Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />Criar primeiro produto</button>}
             />
           )}
@@ -269,6 +261,9 @@ export default function Produtos() {
       {pixelProduct && (
         <PixelSettingsDialog product={pixelProduct} open={!!pixelProduct} onOpenChange={(open) => { if (!open) setPixelProduct(null); }} />
       )}
+
+      {/* Criação rápida: nome, descrição, valor e foto opcional */}
+      <QuickCreateDialog open={creating} onOpenChange={setCreating} />
 
       {/* Excluir um produto */}
       <ConfirmDialog
@@ -283,11 +278,7 @@ export default function Produtos() {
         open={clearDraftsOpen} onOpenChange={setClearDraftsOpen} busy={clearingDrafts}
         title={`Excluir ${draftIds.length} ${draftIds.length === 1 ? "rascunho" : "rascunhos"}?`}
         confirmLabel={draftIds.length === 1 ? "Excluir rascunho" : `Excluir ${draftIds.length} rascunhos`} cancelLabel="Manter rascunhos"
-        description={<>São produtos que você não terminou de criar e que nunca foram publicados. Eles somem de vez e não dá para desfazer.{incompleteActive > 0 && (
-          <span className="mt-2 block">
-            {incompleteActive === 1 ? "1 produto ativo com dados faltando fica de fora" : `${incompleteActive} produtos ativos com dados faltando ficam de fora`}, porque pode haver vendas ligadas a {incompleteActive === 1 ? "ele" : "eles"}. Edite ou exclua {incompleteActive === 1 ? "esse produto" : "esses produtos"} um por um.
-          </span>
-        )}</>}
+        description="São produtos que nunca foram para a análise. Eles somem de vez e não dá para desfazer."
         onConfirm={confirmClearDrafts}
       />
     </div>

@@ -21,7 +21,7 @@ import { StatusPill } from "@/components/seller-ui/tx";
 import { cn } from "@/lib/utils";
 
 import type { Product } from "./productPresentation";
-import { STATUS_META, formatCurrency, getEffectiveStatus, isCheckoutLive } from "./productPresentation";
+import { STAGE_META, formatCurrency, isCheckoutLive, productStage } from "./productPresentation";
 
 export type ProductMenuHandlers = {
   onCopyLink: (product: Product) => void;
@@ -41,10 +41,13 @@ type ProductActionsMenuProps = ProductMenuHandlers & {
   triggerLabel?: string;
 };
 
-/** Pausar só existe para produto no ar; reativar, só para o que o próprio vendedor pausou. Rascunho e produto em revisão não têm o que ligar. */
-export function toggleAction(product: Product): "pause" | "resume" | null {
+/**
+ * Pausar só existe para produto no ar; reativar, só para o que o próprio vendedor pausou. Rascunho e produto em revisão
+ * não têm o que ligar, e o que a equipe desativou (inativo com motivo) só volta pela análise: o banco recusa a reativação.
+ */
+export function toggleAction(product: Pick<Product, "status" | "rejection_reason">): "pause" | "resume" | null {
   if (product.status === "active") return "pause";
-  if (product.status === "inactive") return "resume";
+  if (product.status === "inactive") return product.rejection_reason?.trim() ? null : "resume";
   return null;
 }
 
@@ -63,8 +66,8 @@ export function ProductActionsMenu({
   onToggleStatus,
 }: ProductActionsMenuProps) {
   const navigate = useNavigate();
-  const status = getEffectiveStatus(product);
-  const meta = STATUS_META[status] ?? STATUS_META.draft;
+  const stage = productStage(product);
+  const meta = STAGE_META[stage];
   const live = isCheckoutLive(product);
   const toggle = toggleAction(product);
   const labeledTrigger = Boolean(triggerLabel);
@@ -118,9 +121,10 @@ export function ProductActionsMenu({
           </div>
         ) : (
           <p className="mx-1 mb-1.5 rounded-[14px] bg-muted px-3.5 py-2.5 text-[12.5px] leading-snug text-muted-foreground">
-            {status === "pending_review" ? "Em análise pela equipe. O link de venda abre quando o produto for aprovado."
-              : status === "inactive" ? "Vendas pausadas: o link de venda está fora do ar."
-              : "Rascunho: termine o cadastro para ter o link de venda."}
+            {stage === "review" ? "Em análise pela equipe. O link de venda abre quando o produto for aprovado."
+              : stage === "held" ? "A equipe desativou este produto. Abra em Editar para ver o motivo e enviar de novo para a análise."
+              : stage === "paused" ? "Vendas pausadas: o link de venda está fora do ar."
+              : "Rascunho: complete o cadastro em Editar e envie para a análise."}
           </p>
         )}
 

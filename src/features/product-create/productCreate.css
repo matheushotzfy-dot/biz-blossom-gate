@@ -1,0 +1,79 @@
+/* Criação rápida de produto e peças que o editor completo também usa. Prefixo pq-.
+   Sem "border" em nome de classe (a regra legada [class*="border"] repinta) e com raio forçado nos botões
+   (a regra legada põe 8px em todo button; os popups ficam fora do .vp-seller-shell). */
+
+/* ── Foto do produto ── */
+.pq-cover {
+  position: relative; flex: none; width: 140px; height: 140px; overflow: hidden; border-radius: 22px;
+  background: hsl(var(--muted) / .55); border: 1.5px dashed hsl(var(--foreground) / .22);
+  transition: border-color .15s ease, background-color .15s ease;
+}
+.pq-cover.pq-cover-lg { width: 176px; height: 176px; }
+.pq-cover:hover:not([data-filled]) { border-color: hsl(var(--primary) / .6); }
+.pq-cover[data-filled="true"] { border: 1px solid hsl(var(--border)); background: hsl(var(--muted)); }
+.pq-cover[data-drag="true"] { border-color: hsl(var(--primary)); background: hsl(var(--accent)); }
+.pq-cover[data-invalid="true"] { border-color: hsl(var(--destructive)); }
+html.vp-seller .pq-cover-add {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 100%;
+  padding: 10px; text-align: center; color: hsl(var(--muted-foreground)); border-radius: 20px !important; background: transparent;
+}
+html.vp-seller .pq-cover-add:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: -4px; }
+.pq-cover-actions { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 6px; }
+html.vp-seller .pq-cover-btn {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 9999px !important;
+  background: hsl(var(--card)); color: hsl(var(--foreground)); border: 1px solid hsl(var(--border));
+  box-shadow: 0 6px 14px -8px hsl(222 47% 11% / .45);
+}
+html.vp-seller .pq-cover-btn:hover { border-color: hsl(var(--primary) / .55); }
+html.vp-seller .pq-cover-btn:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+html.vp-seller .pq-cover-btn-danger { color: hsl(var(--destructive)); }
+
+/* ── Formulário curto ── */
+.pq-top { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 20px; align-items: start; }
+/* o campo do kit fixa o padding com um seletor comprido; aqui o !important é só para abrir espaço para o "R$" */
+html.vp-seller input.vp-field.pq-price { padding-left: 46px !important; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (min-width: 640px) { html.vp-seller input.vp-field.pq-price { font-size: 17px !important; } }
+html.vp-seller textarea.vp-field.pq-area[aria-invalid="true"] { border-color: hsl(var(--destructive)) !important; }
+html.vp-seller textarea.vp-field.pq-area[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px hsl(var(--destructive) / .18) !important; }
+.pq-note { padding-top: 18px; border-top: 1px solid hsl(var(--border)); font-size: 13.5px; line-height: 1.5; color: hsl(var(--muted-foreground)); }
+/* No celular os dois finais ficam um embaixo do outro, com "Criar produto" em cima (o kit põe dois botões lado a lado,
+   e o nome comprido do segundo caminho quebraria em três linhas). */
+@media (max-width: 639px) {
+  html .pq-foot-stack .vp-foot-actions { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; gap: 8px; }
+  html .pq-foot-stack .vp-foot-actions > .vp-cta { order: -1; }
+}
+@media (max-width: 479px) {
+  .pq-top { grid-template-columns: 104px minmax(0, 1fr); gap: 14px; }
+  .pq-top .pq-cover { width: 104px; height: 104px; border-radius: 18px; }
+}
+
+/* ── Produto criado: o caminho até vender (é uma sequência de verdade, por isso numerada) ── */
+.pq-path { margin: 0; padding: 0; list-style: none; }
+.pq-path > li { position: relative; padding: 0 0 18px 44px; }
+.pq-path > li:last-child { padding-bottom: 0; }
+.pq-path > li::before { content: ""; position: absolute; left: 13px; top: 30px; bottom: 2px; width: 2px; border-radius: 2px; background: hsl(var(--border)); }
+.pq-path > li:last-child::before { display: none; }
+.pq-path-dot {
+  position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9999px;
+  background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.pq-path > li[data-now="true"] .pq-path-dot { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.pq-path > li[data-done="true"] .pq-path-dot { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+.pq-path-title { padding-top: 4px; font-size: 14.5px; font-weight: 700; line-height: 1.3; color: hsl(var(--foreground)); }
+.pq-path > li:not([data-now="true"]):not([data-done="true"]) .pq-path-title { color: hsl(var(--muted-foreground)); }
+.pq-path-text { margin-top: 2px; font-size: 13.5px; line-height: 1.5; color: hsl(var(--muted-foreground)); }
+
+html.vp-seller input.vp-field.pq-link { color: hsl(var(--muted-foreground)); text-overflow: ellipsis; }
+
+/* ── Atalhos (linhas inteiras clicáveis) ── */
+.pq-shortcuts { overflow: hidden; border-radius: 18px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
+html.vp-seller .pq-shortcut {
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 12px 16px; text-align: left;
+  border-radius: 0 !important; background: transparent; transition: background-color .15s ease;
+}
+html.vp-seller .pq-shortcut + .pq-shortcut { border-top: 1px solid hsl(var(--border)); }
+html.vp-seller .pq-shortcut:hover { background: hsl(var(--muted) / .6); }
+html.vp-seller .pq-shortcut:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: -2px; }
+.pq-shortcut-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 9999px; background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+
+@media (prefers-reduced-motion: reduce) { .pq-cover, html.vp-seller .pq-shortcut { transition: none; } }

@@ -269,3 +269,33 @@ Use como referência de popup grande do seller:
 - A lista ganhou Compartilhar e Restaurar no menu ⋯; remover cai para arquivar quando o banco recusa apagar (link com histórico).
 - Migration `20261219051500_links_todos_sem_arquivados.sql` (proposta, aplicada só pelo coordenador): "Todos" sem os arquivados e a chave `archived` no JSON. A tela funciona antes e depois (`archived` opcional).
 Testes da área: `dialog-kit.test.tsx`, `payment-link-dialog.test.tsx`, `payment-link-model.test.ts`, `payment-link-page.test.tsx`, `payment-links-seller.test.tsx`.
+- **Criação de produto rápida e construção avançada (revisão de 2026-12-19; substitui o bullet "Criar produto (revisão de 2026-12-04)" e as regras de criação do bullet "Product editor"; testes em `product-create.test.tsx` e `product-rules.test.ts`).** Substitui, no `AGENTS.md`, o bullet "Criar produto (revisão de 2026-12-04)" e a parte de regras do bullet "Product editor" (o `createdProductId`/`effectiveProductId`, as abas desligadas e a frase "Upsell/downsell settings are saved but the public flow does not consume them yet" deixaram de valer). As armadilhas de CSS daquele bullet continuam valendo.
+  Fluxo
+- "Novo produto" (lista) abre `QuickCreateDialog` (`src/features/product-create/`), popup do kit (`dialogBox("lg")`, vira folha de baixo abaixo de 640px). Pede nome, valor, descrição (mínimo 50, igual à análise) e foto opcional. Nada mais.
+- Dois finais: **Criar produto** (o popup vira "Produto criado": situação Rascunho, o que falta para a análise, link do checkout com aviso de que só abre depois da aprovação, atalhos "Abrir a construção avançada" e "Personalizar o checkout", "Criar outro produto" e "Concluir") e **Criar e abrir a construção avançada** (cria e navega para `/vendas/produtos/<id>/editar`).
+- `/vendas/produtos/novo/editar` continua existindo e abre o mesmo popup (`replace`: não fica no histórico).
+- Conta sem verificação aprovada (`useKycStatus`) vê o motivo e o caminho (`GATE`), não um formulário que o banco recusaria (`enforce_account_status_on_product`).
+- Produto nasce `draft`, `delivery_type: "link"`, Pix e cartão conforme a conta, boleto desligado. A foto sobe antes; se falhar, nada é criado.
+  Construção avançada (`ProductEditor.tsx` + `features/product-create/editor/`)
+- Popup grande por cima da lista (a rota em `App.tsx` desenha `<Produtos />` atrás). Etapas: Produto, Pagamento e entrega, Checkout, Order bump, Upsell e downsell, Coprodução, Links.
+- Estado num objeto (`ProductForm`) com a "foto" do que está salvo: **salvar manda só as colunas que mudaram** (`changedPayload`), nunca afiliados, coprodução, aparência do checkout nem situação. Aviso de alteração não salva ao fechar, ao ir para o construtor/atalhos e ao recarregar.
+- Salvar exige só nome e valor e que o preenchido esteja bem formado (`saveIssues`). O resto é cobrado em **Enviar para análise** (`reviewChecklist`), que mostra a lista do que falta com atalho para cada campo. A mesma ação vale para o produto desativado pela equipe (mostra o motivo).
+- Etapa Checkout é só resumo + link + "Personalizar o checkout" (o construtor é o único editor de cor, tema, timer, selo e banners).
+- Regras puras em `productRules.ts` (testadas em `product-rules.test.ts`); gravações em `productApi.ts` e `coproApi.ts`.
+  Upsell e downsell (novo nesta rodada)
+- A migration `20261219120000_oferta_pos_compra_cobranca.sql` cobra a oferta no próprio checkout quando o link é `https://<qualquer domínio>/pay|checkout/<código>` de OUTRO produto do mesmo seller, ativo, com preço e com forma de pagamento. A etapa agora oferece **"Um produto seu"** (lista dos produtos ativos; escolher grava `upsell_url`/`downsell_url` = `https://<host do painel>/pay/<código>`, via `offerLinkFor`) ou **"Outro link"** (o botão só abre o link).
+- Com produto: o "Preço da oferta (opcional)" só vale se for menor que o preço normal (`offerChargePrice`, igual ao servidor); a dica mostra o valor que vai ser cobrado. Nome e desconto anunciados somem (o checkout usa o nome do produto e calcula o desconto pelos dois preços). Produto escolhido fora do ar avisa que a oferta não é cobrada.
+- "Levar para a página" com produto: o comprador vai ao checkout desse produto e paga o preço normal (a tela diz isso; o campo de preço some). O downsell é sempre na confirmação.
+- Sem adquirente (`defaultCheckoutProcessor` sem `available`/`createOfferPayment`) aparece "Os pagamentos ainda não estão no ar": até lá o botão abre o checkout do produto escolhido em outra aba. O aviso some sozinho quando o processador de verdade entrar.
+- O modo de cada oferta é estado local, escolhido na primeira leitura dos produtos (link de produto seu → produto; link de fora → link; vazio → produto se houver produto ativo). Voltar para "Outro link" devolve o link digitado.
+  Lista
+- Duplicar pela função única (`duplicateProduct`, com trava); a cópia nasce rascunho se faltar algo para a análise. Excluir só fecha a confirmação quando deu certo. Cartão de rascunho mostra "Faltam N itens" pela mesma lista do editor. "Área de membros" no menu acha a área pelo produto (`findCourseId`).
+- A situação mostrada é sempre a do banco (`productStage`; `held` = inativo com motivo da equipe, sem "Reativar").
+  Testes e capturas
+- `src/test/product-create.test.tsx` (criação rápida, duplicar, editor, upsell com produto) e `src/test/product-rules.test.ts`. `security-contracts.test.ts` procura o insert em `product-create/productApi.ts`.
+- Preview: `?pupsell=1` (flag no `mockClient.ts`) liga no p1 um upsell apontando para o checkout do p2 e um downsell por link.
+- `/home/claude/bin/foto` ganhou `--rolar "<seletor>:<px>"` (rola o miolo do popup, ex.: `.pe-main:620`) e `--preencher "Rótulo=valor"`. Ex.: `foto "/vendas/produtos" saida.png --clicar "Novo produto" --preencher "Nome do produto=X" --preencher "Valor=29700" --preencher "Descrição=..." --clicar "Criar produto"`.
+  Pendências
+- As exigências da análise (foto, página, suporte, descrição de 50) só existem na tela: o banco aceita `draft → pending_review` com qualquer dado.
+- "Quando liberar o acesso" (`email_timing`) continua sem efeito; a tela diz isso.
+- No modo vitrine do preview (`show=1`, que o `foto` sempre liga) o rascunho de exemplo (p6) aparece ativo, então o painel "Rascunho" com a lista do que falta não sai nas capturas novas (está em `produto-avancado-rascunho.png`, da rodada anterior).

@@ -63,47 +63,33 @@ export function checkoutMethods(
   return methods;
 }
 
-/* ───────────────────────── Draft / completion helpers ───────────────────────── */
+/* ───────────────────────── Situação ───────────────────────── */
 
-export type ProductRequirement = {
-  key: string;
-  label: string;
-  done: boolean;
+/**
+ * Situação que a tela mostra. É sempre a do banco: produto ativo com dado faltando continua "Ativo" (o link dele
+ * está no ar), em vez de aparecer como rascunho. `held` é o produto que a equipe desativou (inativo com motivo):
+ * o vendedor não reativa sozinho, só envia de novo para a análise.
+ */
+export type ProductStage = "draft" | "review" | "live" | "paused" | "held";
+
+export function productStage(product: Pick<Product, "status" | "rejection_reason">): ProductStage {
+  if (product.status === "active") return "live";
+  if (product.status === "pending_review") return "review";
+  if (product.status === "draft") return "draft";
+  return product.rejection_reason?.trim() ? "held" : "paused";
+}
+
+export const STAGE_META: Record<ProductStage, { label: string; tone: TxTone }> = {
+  draft: STATUS_META.draft,
+  review: STATUS_META.pending_review,
+  live: STATUS_META.active,
+  paused: STATUS_META.inactive,
+  held: { label: "Desativado pela equipe", tone: "alert" },
 };
 
-/** Determines which mandatory fields are still missing on a product. */
-export function getProductRequirements(product: Product): ProductRequirement[] {
-  const hasName =
-    !!product.name &&
-    product.name.trim().length > 1 &&
-    product.name.trim().toLowerCase() !== "novo produto";
-  const hasPrice = Number(product.price) >= 1;
-  const hasDescription = !!product.description && product.description.trim().length >= 10;
-  const hasImage = !!product.image_url;
-  const hasCheckout = !!product.checkout_url && product.status === "active";
-
-  return [
-    { key: "name", label: "Nome do produto", done: hasName },
-    { key: "price", label: "Preço de venda (mínimo R$ 1,00)", done: hasPrice },
-    { key: "description", label: "Descrição (mín. 10 caracteres)", done: hasDescription },
-    { key: "image", label: "Imagem de capa", done: hasImage },
-    { key: "checkout", label: "Checkout publicado", done: hasCheckout },
-  ];
-}
-
-/** True if the product is missing essential information (treated as draft). */
-export function isProductDraft(product: Product): boolean {
-  if (product.status === "draft") return true;
-  // Auto-classify as draft when admin hasn't touched it yet but core info is missing.
-  if (product.status !== "active") return false;
-  const reqs = getProductRequirements(product);
-  return reqs.some((r) => !r.done);
-}
-
-/** Returns the effective status considering auto-draft detection. */
-export function getEffectiveStatus(product: Product): "draft" | "active" | "pending_review" | "inactive" {
-  if (isProductDraft(product)) return "draft";
-  return (product.status as "draft" | "active" | "pending_review" | "inactive") || "active";
+/** Situação para os filtros da lista (as quatro do banco). */
+export function getEffectiveStatus(product: Pick<Product, "status">): "draft" | "active" | "pending_review" | "inactive" {
+  return product.status === "active" || product.status === "pending_review" || product.status === "draft" ? product.status : "inactive";
 }
 
 /** Mirrors the public catalog rule: the buyer page is live when status is active and a checkout URL exists. */

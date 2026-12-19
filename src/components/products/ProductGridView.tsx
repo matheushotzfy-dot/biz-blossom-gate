@@ -3,15 +3,8 @@ import type { CSSProperties } from "react";
 import { Check, Copy, Crosshair, ExternalLink, Package, Palette, Pencil } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ProductActionsMenu, type ProductMenuHandlers } from "./ProductActionsMenu";
-import {
-  DELIVERY_LABELS,
-  STATUS_META,
-  getCheckoutLink,
-  getEffectiveStatus,
-  getProductRequirements,
-  isCheckoutLive,
-  type Product,
-} from "./productPresentation";
+import { DELIVERY_LABELS, STAGE_META, getCheckoutLink, isCheckoutLive, productStage, type Product } from "./productPresentation";
+import { missingForReviewOf } from "@/features/product-create/productRules";
 import { Money } from "@/components/home/Money";
 import { Pager } from "@/components/seller-ui/Pager";
 import { StatusPill } from "@/components/seller-ui/tx";
@@ -49,10 +42,11 @@ type CardProps = ProductMenuHandlers & {
 const ProductCard = memo(function ProductCard({ product, copied, ...handlers }: CardProps) {
   const navigate = useNavigate();
 
-  const effectiveStatus = getEffectiveStatus(product);
-  const status = STATUS_META[effectiveStatus] ?? STATUS_META.inactive;
-  const isDraft = effectiveStatus === "draft";
-  const missingCount = isDraft ? getProductRequirements(product).filter((r) => !r.done).length : 0;
+  const stage = productStage(product);
+  const status = STAGE_META[stage];
+  const isDraft = stage === "draft";
+  // Mesma lista do editor: o que a equipe confere antes de aprovar.
+  const missingCount = isDraft ? missingForReviewOf(product).length : 0;
   const deliveryLabel = DELIVERY_LABELS[product.delivery_type] || product.delivery_type;
   const live = isCheckoutLive(product);
   const linkPreview = live && product.checkout_url ? shortenLink(product.checkout_url) : null;
@@ -78,7 +72,7 @@ const ProductCard = memo(function ProductCard({ product, copied, ...handlers }: 
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] text-muted-foreground">
           {deliveryLabel}
           {isDraft && missingCount > 0 && (
-            <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[12px] font-bold text-warning">{missingCount} {missingCount === 1 ? "pendência" : "pendências"}</span>
+            <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[12px] font-bold text-warning">{missingCount === 1 ? "Falta 1 item" : `Faltam ${missingCount} itens`}</span>
           )}
           {!isDraft && product.affiliate_enabled && (
             <span className="rounded-full bg-accent px-2 py-0.5 text-[12px] font-bold text-accent-foreground">Afiliados {product.affiliate_commission}%</span>
@@ -100,7 +94,7 @@ const ProductCard = memo(function ProductCard({ product, copied, ...handlers }: 
             </button>
           ) : (
             <p className="flex h-10 items-center rounded-full border border-dashed border-border px-4 text-[13px] text-muted-foreground">
-              {product.checkout_url ? "O link abre quando o produto estiver ativo" : "Checkout ainda não publicado"}
+              {stage === "draft" ? "O link abre depois da aprovação" : stage === "review" ? "Em análise pela equipe" : stage === "held" ? "Fora do ar pela equipe" : stage === "paused" ? "Vendas pausadas" : "Sem link de checkout"}
             </p>
           )}
         </div>
@@ -111,7 +105,7 @@ const ProductCard = memo(function ProductCard({ product, copied, ...handlers }: 
             Editar
           </button>
           <div className="ml-auto flex items-center">
-            <button type="button" onClick={() => navigate(`/vendas/produtos/${product.id}/checkout-builder`, { state: { product } })} className={orb} title="Checkout builder" aria-label="Checkout builder">
+            <button type="button" onClick={() => navigate(`/vendas/produtos/${product.id}/checkout-builder`, { state: { product } })} className={orb} title="Personalizar checkout" aria-label="Personalizar checkout">
               <Palette className="h-[18px] w-[18px]" strokeWidth={2} />
             </button>
             <button type="button" onClick={() => handlers.onOpenPixels(product)} className={orb} title="Pixels e rastreamento" aria-label="Pixels e rastreamento">
