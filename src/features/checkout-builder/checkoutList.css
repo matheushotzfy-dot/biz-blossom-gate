@@ -1,0 +1,36 @@
+/* Lista de checkouts (/vendas/checkout), prefixo ckl-. Sem a palavra "border" em classe (regra legada repinta). */
+.ckl-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.ckl-shot { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; padding: 0; }
+.ckl-shot-banner { display: block; width: 100%; height: 22%; object-fit: cover; }
+.ckl-shot-timer { display: flex; align-items: center; justify-content: space-between; height: 11%; padding: 0 9%; font-size: 12px; font-weight: 700; }
+.ckl-shot-body { position: absolute; inset: auto 9% 0 9%; top: 34%; display: grid; grid-template-columns: minmax(0, 1fr) 38%; gap: 6%; }
+.ckl-shot[data-top="none"] .ckl-shot-body { top: 16%; }
+.ckl-shot[data-top="one"] .ckl-shot-body { top: 22%; }
+.ckl-shot-card { border-radius: 10px 10px 0 0; padding: 10% 9%; display: grid; align-content: start; gap: 7px; }
+.ckl-shot-card i, .ckl-shot-side i { display: block; height: 7px; border-radius: 4px; }
+.ckl-shot-side { border-radius: 10px 10px 0 0; padding: 12% 10%; display: grid; align-content: start; gap: 7px; }
+.ckl-shot-prod { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 2px; }
+.ckl-shot-thumb { width: 26px; height: 26px; flex-shrink: 0; overflow: hidden; border-radius: 7px; }
+.ckl-shot-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ckl-shot-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 800; letter-spacing: -0.01em; }
+.ckl-shot-price { font-size: 13px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.ckl-shot-btn { display: flex; align-items: center; justify-content: center; height: 26px; margin-top: 4px; border-radius: 7px; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; }
+
+.ckl-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.ckl-fact { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 9999px; font-size: 12.5px; font-weight: 600; background: hsl(var(--muted)); color: hsl(var(--foreground)); white-space: nowrap; }
+.ckl-fact svg { width: 13px; height: 13px; color: hsl(var(--muted-foreground)); }
+.ckl-fact[data-tone="warn"] { background: hsl(var(--destructive) / .1); color: hsl(var(--destructive)); }
+.ckl-fact[data-tone="warn"] svg { color: currentColor; }
+
+.ckl-link { margin-top: 14px; display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 14px; text-align: left; background: hsl(var(--muted) / .7); color: hsl(var(--muted-foreground)); transition: background-color .15s ease; }
+html.vp-seller .ckl-card .ckl-link { border-radius: 9999px !important; }
+.ckl-link:hover { background: hsl(var(--accent)); }
+.ckl-link:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+.ckl-link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.ckl-link svg { width: 16px; height: 16px; flex-shrink: 0; }
+.ckl-link[data-done="true"] { color: hsl(var(--vp-green-ink)); }
+.ckl-wait { margin-top: 14px; font-size: 13px; line-height: 1.45; color: hsl(var(--muted-foreground)); }
+
+.ckl-group-title { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; color: hsl(var(--foreground)); }
+.ckl-group-sub { margin-top: 2px; font-size: 14px; color: hsl(var(--muted-foreground)); }
+@media (prefers-reduced-motion: reduce) { .ckl-link { transition: none; } }

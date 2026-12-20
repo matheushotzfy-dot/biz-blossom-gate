@@ -9,7 +9,11 @@ const DEVICES = {
   mobile: { width: 390, height: 800 },
 } as const;
 
-export function CheckoutLivePreview({ device, payload, host }: { device: "desktop" | "mobile"; payload: PreviewUpdate; host: string }) {
+/**
+ * `focus`: id de um título do checkout (`ck-h-customer`, `ck-h-pay`, `ck-h-bumps`) para a prévia rolar até a parte que está sendo editada;
+ * `null` volta ao topo. Desconta a faixa do cronômetro, que fica presa no topo. A prévia é da mesma origem, então rola a página de dentro sem mudar o protocolo de mensagens.
+ */
+export function CheckoutLivePreview({ device, payload, host, focus = null }: { device: "desktop" | "mobile"; payload: PreviewUpdate; host: string; focus?: string | null }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const latest = useRef(payload);
@@ -29,6 +33,19 @@ export function CheckoutLivePreview({ device, payload, host }: { device: "deskto
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [send]);
+
+  const scrollTo = useCallback(() => {
+    const win = frame.current?.contentWindow;
+    if (!win) return;
+    try {
+      const target = focus ? win.document.getElementById(focus) : null;
+      const top = target ? Math.max(0, target.getBoundingClientRect().top + win.scrollY - 88) : 0;
+      const smooth = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      win.scrollTo({ top, behavior: smooth ? "smooth" : "auto" });
+    } catch { /* outra origem: não rola */ }
+  }, [focus]);
+  // Espera a prévia desenhar o estado novo antes de rolar.
+  useEffect(() => { const id = window.setTimeout(scrollTo, 120); return () => window.clearTimeout(id); }, [scrollTo, device, payload.bumps.length]);
 
   // Cabe na área da prévia sem mudar a largura da página dentro (é ela que decide o layout de celular ou computador).
   useEffect(() => {
@@ -65,7 +82,7 @@ export function CheckoutLivePreview({ device, payload, host }: { device: "deskto
             ref={frame}
             src={PREVIEW_PATH}
             title={device === "mobile" ? "Prévia do checkout no celular" : "Prévia do checkout no computador"}
-            onLoad={send}
+            onLoad={() => { send(); window.setTimeout(scrollTo, 400); }}
             className={cn("block bg-white", device === "mobile" && "rounded-[26px]")}
             style={{ width: size.width, height: size.height, border: 0 }}
           />

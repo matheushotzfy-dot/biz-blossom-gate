@@ -542,3 +542,38 @@ Bancada: `/home/claude/bin/foto "/integracoes?tab=webhooks" x.png --clicar "Novo
 - Lista de atividade dos apps ainda mostra "Entregue" para entrega pulada (só o popup diferencia); para mudar, ler `response_body` na lista ou o dispatcher gravar outro status.
 - `apps-dispatcher` em modo teste sem limite por conta (fora da área).
 - Teclado do celular nos popups não foi conferido em aparelho.
+- **Personalizar checkout, revisão de 2026-12-19 (substitui o bullet "Checkout builder"; testes em `checkout-builder.test.tsx`).** Substitui, no `AGENTS.md`, o bullet "Checkout builder" (o que ele diz da prévia em iframe e do protocolo continua valendo).
+  Onde está
+- Página fina: `src/pages/vendas/CheckoutBuilder.tsx` (rota `/vendas/produtos/:id/checkout-builder`) e `src/pages/vendas/Checkout.tsx` (lista `/vendas/checkout`).
+- `src/features/checkout-builder/`: `builderModel.ts` (regras puras), `builderApi.ts` (leituras e gravações), `useAutosave.ts` (salvamento automático), `BuilderParts.tsx` (grupos, tema, cor, minutos, banner, estado do salvamento), `BumpsPanel.tsx` (order bumps + popup de escolher produto), `CheckoutShot.tsx` (miniatura do checkout na lista), `checkoutBuilder.css` (prefixo `ckb-`) e `checkoutList.css` (prefixo `ckl-`).
+- Prévia: `src/components/products/CheckoutLivePreview.tsx` ganhou `focus` (id de um título do checkout: `ck-h-customer`, `ck-h-pay`, `ck-h-bumps`). Como a prévia é da mesma origem, ela rola a página de dentro (`contentWindow.scrollTo`), sem mudar `previewProtocol.ts`. Se o checkout público renomear esses ids, a prévia só para de rolar (nada quebra).
+  Construtor
+- Quatro seções (abas): Aparência (tema, cor do botão), Conteúdo (produto com "Editar produto", banners, cronômetro, selo de garantia), Pagamento (formas, dados do comprador), Order bumps. A aba Conversão saiu (repetia controles e prometia "em breve").
+- Só ajustes que `normalizeProduct` lê. `checkout_social_proof` não é mais enviado (nem preservado: simplesmente não entra no update).
+- A tela só fica editável com o produto lido de novo (o `location.state.product` serve só para o texto de carregamento). Erro de rede: "O construtor não abriu" com "Tentar de novo"; vazio: "Produto não encontrado".
+- **Salvamento** (`useAutosave`): grava só as colunas que mudaram (`diffRow` contra a última linha salva), 1,2 s depois da última mudança válida, um envio por vez, e regrava o que mudou durante um envio. Estado no topo: "Salvando…", "Tudo salvo" (hora no `title`), "Não salvou" + "Tentar de novo", "Corrija o campo marcado para salvar". A mesma versão que falhou não é tentada sozinha de novo. Não existe mais botão "Salvar".
+- Sair: "Voltar" (`navigate(-1)`, ou Produtos se a tela foi aberta direto), "Editar produto" e "Criar outro produto" chamam `flush()` antes; se não gravou, `useConfirm` pergunta. Desmontar a tela (voltar do navegador) também grava o pendente. Fechar a aba com pendência pede confirmação do navegador.
+- **Formas da conta** (`profiles.*_enabled`): a "foto" de partida já vem cortada (`effective`), então abrir a tela NUNCA grava nada; a forma bloqueada aparece desligada e travada. O valor do banco fica como está (o checkout público corta de qualquer jeito). Falha ao ler a conta: aviso "Não conferimos…" e nada é travado nem cortado.
+- Banners: sobem antes do update (falhou = nada gravado), mesmo caminho `checkout-banners/<uid>/<produto>-<tipo>.<ext>` com `?v=`. Se a pessoa trocar a imagem enquanto a anterior sobe, a nova é mantida e sobe em seguida (`onBannerUploaded` só troca o arquivo pela URL se ainda for o mesmo `File`). Dica de tamanho pela regra real do `checkout.css` (largura toda, até 280 px de altura, `cover`).
+- Cronômetro: o texto diz que, ao zerar, o checkout só mostra "O tempo da oferta acabou" (preço e compra iguais) e que cada comprador tem a sua contagem (sessionStorage).
+  Order bumps
+- Lê `id, bump_product_id, is_active, sort_order` ordenado por `sort_order` (e `created_at`). Lista na ordem do checkout com a posição, interruptor "Mostrar no checkout" (`is_active`, que o público já filtra), menu ⋯ (Mover para cima/baixo, Trocar produto, Remover com confirmação) e "Adicionar order bump" num popup do kit.
+- Limite 5 contando as pausadas (o gatilho `guard_order_bump` conta todas). Candidatos: produtos da conta, `active`, preço > 0, ainda não usados, nunca o próprio. Recusa do banco aparece no popup (`orderBumpError`).
+- Nova oferta: `sort_order = max + 1` (`nextSortOrder`); mover regrava as posições 0..n só das linhas que mudaram (`moveBump`); se um update falhar, relê do banco.
+- Prévia (`previewOf`): só as que o comprador vê (ligada, produto no ar, preço > 0), na ordem.
+- Estados: "Aparece no checkout", "Pausada", "Produto fora do ar, não aparece" (interruptor travado).
+  Lista de checkouts
+- Mostra todos os produtos não apagados: no ar primeiro, depois "Ainda não estão no ar" (situação do banco por `productStage`, sem link, com o motivo de o link estar fechado).
+- Cartão: miniatura do checkout (`CheckoutShot`, com tema, cor e texto do botão por `readableOn`, banner, cronômetro, foto e preço), formas que o comprador vê (produto E conta), tema, order bumps que aparecem (`liveBumpCounts`, mesma regra do público), cronômetro, cupons, copiar link e Abrir. Sem efeito de levantar o cartão.
+  Armadilhas
+- `[role="tab"]:not([class*="rounded-full"])` e `button:not(...)` forçam 8px com `!important` (0,2,0): os raios do construtor estão num bloco `.ckb.ckb …` no fim do CSS. O popup fica fora de `.ckb` (portal), por isso `html.vp-seller .ckb-picklist .ckb-pick`.
+- `html.vp-seller .ckb .ckb-tabs` repõe o espaçamento que a regra antiga de `[role="tablist"]` tira.
+- `main` no celular tem `padding-bottom: 88px !important`: a prévia usa `!pb-0`.
+- `scrollIntoView` não existe no jsdom: chamado com `?.()`.
+- No preview, um recarregamento do Vite (outro agente salvou arquivo) perde as flags da URL, porque `main.tsx` troca o endereço por `?p=`. Se a captura vier sem os dados esperados, tire de novo.
+  Como testar
+- `src/test/checkout-builder.test.tsx` (32 testes: regras puras, salvamento, falha e nova tentativa, campo inválido, Voltar durante envio, desmontar, banner, troca de banner durante envio, formas da conta, order bumps: adicionar, recusa, pausar, remover, mover, trocar, limite; lista). `checkout-builder-preview.test.tsx` continua passando.
+- Preview: `/vendas/produtos/p1/checkout-builder` com `kbb=1` (três ofertas: uma no ar, uma pausada, uma de produto inativo, e temas/cores diferentes em p2, p3 e p7 para a lista), `kbb=5` (limite), `kbb=0` (nenhuma), `kbfail=bumps` (leitura das ofertas falha). Lista: `/vendas/checkout?kbb=1&pst=review` mostra o grupo "Ainda não estão no ar".
+  Em aberto
+- O editor de produto (`StepsGrowth.tsx`, outra área) ainda lê `order_bumps` sem `is_active`: mostra oferta pausada aqui como se aparecesse, e grava `sort_order = bumps.length` (empata depois de remover). Pode usar `nextSortOrder`/`bumpState` de `builderModel.ts`.
+- `checkout_social_proof` continua na tabela sem uso.
