@@ -1,46 +1,61 @@
-import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clock, Hourglass, IdCard, Loader2, Search, X, XCircle } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { IdCard, SearchX } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import AdminPager from "@/components/admin/AdminPager";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
-import { useDebouncedValue } from "@/features/admin-antifraud/antifraudModel";
+import {
+  AdminButton, AdminPage, DataTable, EmptyState, Notice, Pager, ResultCount, SearchInput, Stat, StatRow, Toolbar, ViewTabs, count, percent,
+} from "@/features/admin-ui";
+import { SellerSheet } from "@/features/admin-finance/SellerSheet";
+import { friendlyError } from "@/lib/friendlyError";
 import { uniqueChannelName } from "@/lib/realtime";
-import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel, PremiumSegmented } from "@/pages/admin/tabs/AdminPremium";
-import { QUEUE_FILTERS, parseQueue, waitingLabel, type QueueFilter, type QueueItem } from "@/features/kyc/kycReviewModel";
-import { KycQueueList } from "./KycQueueList";
-import { KycReviewSheet } from "./KycReviewSheet";
+import { QUEUE_FILTERS, waitingLabel, type QueueFilter, type QueueItem } from "@/features/kyc/kycReviewModel";
+import { PAGE_SIZE, asFilter, day, managerOutcome, nextPending, pageAfterShrink, searchHelp } from "./kycAdmin";
+import { fetchQueue, kycQueueKey, useKycQueue } from "./kycAdminApi";
+import { isShort, kycCardMeta, kycColumns } from "./kycColumns";
+import { KycReviewSheet, type DecisionResult } from "./KycReviewSheet";
+import "./adminKyc.css";
 
-const PAGE_SIZE = 25;
+const hhmm = (ts: number) => new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
-/** Fila de verificação de identidade: quem enviou documentos, há quanto tempo espera e a análise de cada um. Só administrador. */
-export default function KycCenter({ isAdmin = true }: { isAdmin?: boolean }) {
-  if (!isAdmin) return <PremiumEmpty icon={IdCard} title="A fila de verificação é do administrador" subtitle="A equipe analisa as contas da própria carteira em Sellers." />;
-  return <Center />;
-}
-
-function Center() {
+/**
+ * Verificações: a fila de documentos que os sellers enviaram para liberar a conta. Só administrador (a casca só monta
+ * a aba com `isAdmin`). Situação e verificação aberta ficam na URL (`situacao`, `verificacao`), para recarregar e
+ * mandar o link.
+ */
+export default function KycCenter(_props: { isAdmin?: boolean } = {}) {
   const qc = useQueryClient();
-  const [filter, setFilter] = useState<QueueFilter>("pending_review");
+  const [params, setParams] = useSearchParams();
+  const view = asFilter(params.get("situacao"));
+  const openId = params.get("verificacao");
   const [search, setSearch] = useState("");
-  const debounced = useDebouncedValue(search.trim());
+  const [debounced, setDebounced] = useState("");
   const [page, setPage] = useState(1);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [seed, setSeed] = useState<QueueItem | null>(null);
+  const [result, setResult] = useState<DecisionResult | null>(null);
+  const [sellerSheet, setSellerSheet] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
 
-  const q = useQuery({
-    queryKey: ["admin-kyc", filter, debounced, page],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_admin_kyc_queue" as never, { _status: filter, _search: debounced || null, _page: page, _page_size: PAGE_SIZE } as never);
-      if (error) throw error;
-      return parseQueue(data);
-    },
-    placeholderData: keepPreviousData,
-    refetchInterval: 60_000,
-  });
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebounced(search.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [search]);
 
+  const setParam = useCallback((key: string, value: string | null) => {
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (value) next.set(key, value); else next.delete(key);
+      return next;
+    }, { replace: true });
+  }, [setParams]);
+
+  const q = useKycQueue(view, debounced, page);
+  const items = useMemo(() => q.data?.items ?? [], [q.data]);
+  const total = q.data?.total ?? 0;
+  const s = q.data?.summary;
+
+  // Realtime: qualquer envio ou decisão relê a fila (a ficha aberta não, porque reler grava auditoria).
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
     const bump = () => { clearTimeout(t); t = setTimeout(() => { void qc.invalidateQueries({ queryKey: ["admin-kyc"] }); }, 800); };
@@ -50,86 +65,113 @@ function Center() {
     return () => { clearTimeout(t); void supabase.removeChannel(ch); };
   }, [qc]);
 
-  const items = q.data?.items ?? [];
-  const total = q.data?.total ?? 0;
-  const s = q.data?.summary;
-  const seed: QueueItem | null = useMemo(() => items.find((i) => i.userId === openId) ?? null, [items, openId]);
+  // A página ficou vazia porque a fila encolheu: volta para a última que existe.
+  useEffect(() => {
+    if (!q.data || q.isPlaceholderData) return;
+    const fix = pageAfterShrink(page, q.data.items.length, q.data.total);
+    if (fix) setPage(fix);
+  }, [q.data, q.isPlaceholderData, page]);
 
-  const filtersActive = filter !== "pending_review" || !!debounced;
-  const clear = () => { setFilter("pending_review"); setSearch(""); setPage(1); };
-  const n = (v?: number) => (v === undefined ? "—" : v.toLocaleString("pt-BR"));
-  const pending = q.isError ? "Indisponível" : "Carregando…";
+  // "Abrir análise" na ficha do seller (aberta aqui mesmo) troca a URL: a ficha do seller fecha e abre a verificação.
+  useEffect(() => { if (openId) setSellerSheet(null); }, [openId]);
 
-  const heroStatus = !s ? (q.isError ? { tone: "destructive" as const, label: "Não foi possível carregar" } : { tone: "neutral" as const, label: "Carregando…" })
-    : s.pendingReview > 0 ? { tone: "warning" as const, label: `${s.pendingReview.toLocaleString("pt-BR")} esperando análise`, pulse: true }
-      : { tone: "success" as const, label: "Fila em dia" };
+  // O resultado da decisão só vale para a verificação que foi decidida. Ele não é apagado junto com a troca da URL
+  // (a URL pode chegar um instante depois): sem isso a ficha relia a análise de quem acabou de ser decidido, e cada
+  // leitura grava na auditoria.
+  const shownResult = result && result.sellerId === openId ? result : null;
+  useEffect(() => { if (!openId) setResult(null); }, [openId]);
+  const open = (r: QueueItem) => { if (result?.sellerId === r.userId) setResult(null); setSeed(r); setParam("verificacao", r.userId); };
+  const close = () => setParam("verificacao", null);
+  const changeView = (v: QueueFilter) => { setParam("situacao", v === "pending_review" ? null : v); setPage(1); };
 
-  const pills = useMemo(() => QUEUE_FILTERS.map((p) => {
-    if (!s) return p;
-    const c = p.value === "pending_review" ? s.pendingReview : p.value === "pending" ? s.pending : p.value === "rejected" ? s.rejected : p.value === "approved" ? s.approved : s.pendingReview + s.pending + s.rejected + s.approved;
-    return { ...p, label: `${p.label} · ${c.toLocaleString("pt-BR")}` };
-  }), [s]);
-
-  const onDecided = (kind: "approved" | "rejected") => {
-    toast.success(kind === "approved" ? "Verificação aprovada. O seller foi avisado." : "Verificação reprovada. O seller recebeu o motivo.");
-    void qc.invalidateQueries({ queryKey: ["admin-kyc"] });
-    // Só marca como velha: refazer a leitura agora gravaria outra abertura na auditoria sem ninguém olhando.
-    void qc.invalidateQueries({ queryKey: ["kyc-review"], refetchType: "none" });
-    // Próximo da fila, para quem está analisando em sequência.
-    const idx = items.findIndex((i) => i.userId === openId);
-    const next = filter === "pending_review" ? items.find((i, k) => k > idx && i.status === "pending_review") ?? items.find((i, k) => k < idx && i.status === "pending_review") : null;
-    setOpenId(next?.userId ?? null);
+  const analyzeOldest = async () => {
+    setOpening(true);
+    try {
+      const first = await qc.fetchQuery({ queryKey: kycQueueKey("pending_review", "", 1), queryFn: () => fetchQueue("pending_review", "", 1), staleTime: 10_000 });
+      const item = first.items.find((i) => i.status === "pending_review");
+      if (item) open(item); else toast.info("Nenhuma verificação esperando análise.");
+    } catch (err) {
+      toast.error(friendlyError(err, "Não foi possível abrir a fila. Tente de novo."));
+    } finally {
+      setOpening(false);
+    }
   };
 
+  const onDecided: Parameters<typeof KycReviewSheet>[0]["onDecided"] = (kind, info) => {
+    const managerText = kind === "approved" && info.approve ? managerOutcome(info.approve.option, info.approve) : null;
+    setResult({ kind, sellerId: info.sellerId, name: info.name, managerText, next: nextPending(items, info.sellerId) });
+    toast.success(kind === "approved" ? "Verificação aprovada. O seller foi avisado." : "Verificação reprovada. O seller recebeu o motivo.");
+    void qc.invalidateQueries({ queryKey: ["admin-kyc"] });
+    void qc.invalidateQueries({ queryKey: ["admin-queues"] });
+  };
+
+  const openSeller = (id: string) => { close(); setSellerSheet(id); };
+
+  const columns = kycColumns({ onAnalyze: open });
+  const failedWithData = q.isError && !!q.data;
+  const pendingHint = q.isError && !s ? "Indisponível" : "Carregando";
+  const decided = s?.decided7d ?? 0;
+  const approved = s?.approved7d ?? 0;
+  const searching = !!debounced;
+
+  const empty = searching
+    ? <EmptyState icon={SearchX} title="Ninguém com essa busca" text={searchHelp(debounced)} action={{ label: "Limpar busca", onClick: () => setSearch("") }} />
+    : view === "pending_review"
+      ? <EmptyState icon={IdCard} title="Fila em dia" text="Quando um seller enviar os documentos, ele aparece aqui." />
+      : <EmptyState icon={IdCard} title="Nenhuma conta nesta situação" />;
+
   return (
-    <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader eyebrow="Operacional" title="Verificações" status={heroStatus}
-        subtitle="Documentos que os sellers enviaram para liberar a conta. Compare com o cadastro, aprove ou reprove com um motivo que o seller entenda." />
+    <AdminPage
+      title="Verificações"
+      description="Documentos que os sellers enviaram para liberar a conta."
+      actions={<AdminButton variant="primary" busy={opening} disabled={!s || s.pendingReview === 0} onClick={() => void analyzeOldest()}>Analisar a mais antiga</AdminButton>}
+    >
+      <StatRow cols={4}>
+        <Stat label="Esperando análise" value={s ? count(s.pendingReview) : "—"} hint={s ? "com documentos enviados" : pendingHint} />
+        <Stat label="Mais antiga na fila" value={s?.oldestWaitingAt ? waitingLabel(s.oldestWaitingAt).replace(/^há /, "") : "—"}
+          hint={s ? (s.oldestWaitingAt ? `enviada em ${day(s.oldestWaitingAt)}` : "ninguém esperando") : pendingHint} />
+        <Stat label="Decididas em 7 dias" value={s ? count(decided) : "—"} hint={s ? `${count(Math.max(0, decided - approved))} ${decided - approved === 1 ? "reprovada" : "reprovadas"}` : pendingHint} />
+        <Stat label="Aprovadas em 7 dias" value={s ? count(approved) : "—"} hint={s ? (decided > 0 ? `${percent((approved / decided) * 100)} das decididas` : "nenhuma decidida") : pendingHint} />
+      </StatRow>
 
-      <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={Hourglass} label="Esperando análise" value={n(s?.pendingReview)} tone={s && s.pendingReview > 0 ? "warning" : undefined}
-          sub={s ? (s.pendingReview > 0 ? `a mais antiga ${waitingLabel(s.oldestWaitingAt)}` : "ninguém na fila") : pending}
-          onClick={s && s.pendingReview > 0 ? () => { setFilter("pending_review"); setPage(1); } : undefined} />
-        <PremiumMetric icon={Clock} label="Sem envio" value={n(s?.pending)} sub={s ? "contas que ainda não enviaram" : pending}
-          onClick={s && s.pending > 0 ? () => { setFilter("pending"); setPage(1); } : undefined} />
-        <PremiumMetric icon={XCircle} label="Reprovadas" value={n(s?.rejected)} sub={s ? "esperando novo envio" : pending}
-          onClick={s && s.rejected > 0 ? () => { setFilter("rejected"); setPage(1); } : undefined} />
-        <PremiumMetric icon={CheckCircle2} label="Decididas em 7 dias" value={n(s?.decided7d)} tone={s && s.approved7d > 0 ? "success" : undefined}
-          sub={s ? `${s.approved7d.toLocaleString("pt-BR")} ${s.approved7d === 1 ? "aprovada" : "aprovadas"}` : pending} />
-      </PremiumMetricGrid>
+      {failedWithData && (
+        <Notice tone="warn" action={{ label: "Tentar de novo", onClick: () => void q.refetch(), busy: q.isFetching }}>
+          A fila não atualizou. A lista abaixo é de {hhmm(q.dataUpdatedAt)}.
+        </Notice>
+      )}
 
-      <PremiumPanel title="Fila de verificação" icon={IdCard}>
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <PremiumSegmented<QueueFilter> value={filter} onChange={(v) => { setFilter(v); setPage(1); }} options={pills} />
-          <div className="relative min-w-[240px] max-w-md flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input aria-label="Buscar verificações" placeholder="Nome, e-mail ou início do CPF/CNPJ" value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }} style={{ paddingLeft: 40 }}
-              className="h-10 w-full rounded-xl border border-border bg-muted/30 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary/40 focus:outline-none" />
-          </div>
-          {filtersActive && <Button type="button" variant="ghost" size="sm" className="gap-1" onClick={clear}><X className="h-3.5 w-3.5" /> Limpar filtros</Button>}
-        </div>
+      <ViewTabs<QueueFilter> label="Situação da verificação" value={view} onChange={changeView} panelId="ak-lista"
+        tabs={QUEUE_FILTERS.map((f) => ({
+          value: f.value, label: f.label,
+          // "Todas" inclui as bloqueadas, que o resumo do servidor não conta: sem número em vez de um número errado.
+          count: !s ? null : f.value === "pending_review" ? s.pendingReview : f.value === "pending" ? s.pending : f.value === "rejected" ? s.rejected : f.value === "approved" ? s.approved : null,
+        }))} />
 
-        {q.isError && !q.isFetching ? (
-          <ErrorBlock title="Não foi possível carregar a fila." error={q.error} onRetry={() => void q.refetch()} />
-        ) : q.isPending ? (
-          <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando a fila…</p>
-        ) : items.length === 0 ? (
-          <div>
-            <PremiumEmpty icon={IdCard}
-              title={debounced ? "Ninguém com essa busca" : filter === "pending_review" ? "Nenhuma verificação esperando" : "Nada por aqui"}
-              subtitle={debounced ? "Confira o nome, o e-mail ou os primeiros números do documento." : filter === "pending_review" ? "Quando um seller enviar os documentos, ele aparece aqui." : "Nenhuma conta nesta situação."} />
-            {filtersActive && <div className="-mt-8 pb-6 text-center"><Button type="button" variant="outline" size="sm" onClick={clear}>Limpar filtros</Button></div>}
-          </div>
-        ) : (
-          <div aria-busy={q.isPlaceholderData} className={q.isPlaceholderData ? "opacity-60 transition-opacity" : undefined}>
-            <KycQueueList rows={items} onOpen={(r) => setOpenId(r.userId)} />
-            <AdminPager page={page} pageSize={PAGE_SIZE} totalCount={total} onPageChange={setPage} loading={q.isFetching} />
-          </div>
-        )}
-      </PremiumPanel>
+      <Toolbar end={<ResultCount>{q.data ? `${count(total)} ${total === 1 ? "conta" : "contas"}` : ""}</ResultCount>}>
+        <SearchInput label="Buscar verificação" placeholder="Nome ou e-mail" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
+      </Toolbar>
 
-      <KycReviewSheet sellerId={openId} seed={seed} onClose={() => setOpenId(null)} onDecided={onDecided} />
-    </div>
+      <div id="ak-lista" role="tabpanel">
+        <DataTable<QueueItem>
+          caption="Contas na fila de verificação"
+          columns={columns}
+          rows={items}
+          rowKey={(r) => r.userId}
+          onRowClick={open}
+          rowLabel={(r) => `Abrir a verificação de ${r.name}`}
+          rowTone={(r) => (r.status === "pending_review" && isShort(r) ? "warn" : undefined)}
+          cardMeta={kycCardMeta}
+          loading={q.isPending}
+          stale={q.isPlaceholderData}
+          error={q.isError && !q.data ? { title: "Não foi possível carregar a fila.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch(), retrying: q.isFetching } : null}
+          empty={empty}
+          footer={<Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} busy={q.isFetching} noun={total === 1 ? "conta" : "contas"} />}
+        />
+      </div>
+
+      <KycReviewSheet sellerId={openId} seed={seed?.userId === openId ? seed : items.find((i) => i.userId === openId) ?? null} result={shownResult}
+        onClose={close} onOpenSeller={openSeller} onDecided={onDecided} onNext={open} />
+      <SellerSheet userId={sellerSheet} onClose={() => { setSellerSheet(null); void qc.invalidateQueries({ queryKey: ["admin-kyc"] }); }} />
+    </AdminPage>
   );
 }

@@ -16,15 +16,7 @@ export const TYPES: { value: DisputeType; label: string; hint: string }[] = [
 ];
 export const typeLabel = (t: string) => TYPES.find((x) => x.value === t)?.label ?? "Outro tipo";
 
-/** Título e subtítulo da tela conforme o menu em que o admin entrou. */
-export const PAGE_COPY: Record<TypeFilter, { title: string; subtitle: string }> = {
-  all: { title: "Disputas e reembolsos", subtitle: "Todo valor contestado fica congelado no saldo do seller até você decidir." },
-  medpix: { title: "MED Pix", subtitle: "Contestações de Pix feitas pelo comprador no banco. O valor fica congelado até a decisão." },
-  pre_med_pix: { title: "Pré-MED", subtitle: "Avisos do banco antes do MED formal. O valor fica congelado até a decisão." },
-  chargeback: { title: "Chargeback", subtitle: "Compras contestadas na operadora do cartão. O valor fica congelado até a decisão." },
-  refund: { title: "Reembolsos", subtitle: "Pedidos de devolução. Decidir contra o seller tira o valor do saldo dele." },
-};
-
+/** Situações da lista (abas da tela). */
 export const STATUS_PILLS: { value: StatusFilter; label: string }[] = [
   { value: "active", label: "Em aberto" },
   { value: "seller", label: "A favor do seller" },
@@ -96,6 +88,7 @@ const EVENT_LABEL: Record<string, string> = {
   seller_responded: "Seller enviou a defesa",
   won_by_seller: "Decidida a favor do seller",
   lost_by_seller: "Decidida contra o seller",
+  refund_payout_queued: "Repasse ao comprador criado em Reembolsos a confirmar",
 };
 export const eventLabel = (e: string) => EVENT_LABEL[e] ?? "Outra atualização";
 
@@ -131,7 +124,7 @@ export function statusInfo(d: Pick<DisputeItem, "status" | "seller_response">): 
 export function relativeSpan(ms: number): string {
   const future = ms >= 0; const min = Math.floor(Math.abs(ms) / 60_000);
   let body: string;
-  if (min < 1) return future ? "agora há pouco" : "agora há pouco";
+  if (min < 1) return future ? "em instantes" : "agora há pouco";
   if (min < 60) body = `${min} min`;
   else if (min < 48 * 60) body = `${Math.floor(min / 60)} h`;
   else { const d = Math.floor(min / 1440); body = `${d} ${d === 1 ? "dia" : "dias"}`; }
@@ -155,31 +148,39 @@ export const dateLabel = fmtDateTime;
 
 /* ───────── regras que o servidor também confere ───────── */
 
+/** Forma de pagamento como o servidor confere (`open_dispute_core`): sem diferenciar maiúsculas; cartão aceita os nomes antigos. */
+const method = (m: string | null | undefined) => String(m ?? "").trim().toLowerCase();
+export const isPixMethod = (m: string | null | undefined) => method(m) === "pix";
+export const isCardMethod = (m: string | null | undefined) => ["credit_card", "card", "cartao"].includes(method(m));
+const methodName = (m: string | null) => (isCardMethod(m) ? "Cartão" : isPixMethod(m) ? "Pix" : methodLabel(m));
+
 /** Tipo que não combina com a forma de pagamento da venda, ou `null` se tudo certo. */
 export function typeProblem(type: DisputeType, sale: Pick<SaleHit, "payment_method"> | null): string | null {
   if (!sale) return null;
-  if ((type === "medpix" || type === "pre_med_pix") && sale.payment_method !== "pix") return `${typeLabel(type)} só vale para venda no Pix. Esta foi paga com ${methodLabel(sale.payment_method)}.`;
-  if (type === "chargeback" && sale.payment_method !== "credit_card") return `Chargeback só vale para venda no cartão. Esta foi paga com ${methodLabel(sale.payment_method)}.`;
+  if ((type === "medpix" || type === "pre_med_pix") && !isPixMethod(sale.payment_method)) return `${typeLabel(type)} só vale para venda no Pix. Esta foi paga com ${methodName(sale.payment_method)}.`;
+  if (type === "chargeback" && !isCardMethod(sale.payment_method)) return `Chargeback só vale para venda no cartão. Esta foi paga com ${methodName(sale.payment_method)}.`;
   return null;
 }
 
-const PAID = new Set(["approved", "paid", "completed", "partially_refunded"]);
+/** Situações em que o servidor aceita abrir disputa (`open_dispute_core`) e reembolsar (`admin_refund_transaction`). */
+const DISPUTE_OK = new Set(["approved", "paid", "completed"]);
+const REFUND_OK = new Set(["approved", "paid", "completed", "partially_refunded"]);
 export const remainingOf = (s: Pick<SaleHit, "amount" | "refunded_amount">) => Math.max(0, Math.round((s.amount - s.refunded_amount) * 100) / 100);
 
 /** Motivo de a venda não poder receber uma disputa nova, ou `null`. */
 export function saleBlockedForDispute(s: SaleHit): string | null {
   if (s.is_simulated) return "Venda simulada não gera disputa.";
-  if (s.open_dispute) return "Já existe uma disputa em aberto nesta venda.";
-  if (!PAID.has(s.status) && s.status !== "disputed") return "Esta venda não está paga.";
+  if (s.open_dispute || s.status === "disputed") return "Já existe uma disputa em aberto nesta venda.";
   if (remainingOf(s) <= 0) return "Esta venda já foi toda reembolsada.";
+  if (!DISPUTE_OK.has(s.status)) return "Esta venda não está paga.";
   return null;
 }
 export function saleBlockedForRefund(s: SaleHit): string | null {
   if (s.is_simulated) return "Venda simulada não é reembolsada.";
   if (s.open_dispute || s.status === "disputed") return "Venda em disputa: decida a disputa antes de reembolsar.";
   if (s.pending_refund) return "Já existe um reembolso aguardando confirmação nesta venda.";
-  if (!PAID.has(s.status)) return "Esta venda não está paga.";
   if (remainingOf(s) <= 0) return "Esta venda já foi toda reembolsada.";
+  if (!REFUND_OK.has(s.status)) return "Esta venda não está paga.";
   return null;
 }
 
@@ -204,6 +205,13 @@ export function checkRefund(sale: SaleHit | null, amount: number, reason: string
   return null;
 }
 
+/** Texto curto do reembolso digitado: só aparece com um valor que o servidor aceitaria. */
+export function refundScope(sale: Pick<SaleHit, "amount" | "refunded_amount">, amount: number): string | null {
+  const left = remainingOf(sale);
+  if (!(amount > 0) || amount > left + 0.001) return null;
+  return amount < left - 0.001 ? "Reembolso parcial: a venda e o acesso do comprador continuam." : "Reembolso total: o acesso do comprador é removido e as comissões são estornadas.";
+}
+
 export function checkDecision(outcome: "seller" | "buyer", note: string, fee: number, amount: number): string | null {
   if (note.trim().length < 5) return "Escreva a justificativa da decisão (mínimo 5 caracteres).";
   if (outcome === "buyer") {
@@ -213,17 +221,127 @@ export function checkDecision(outcome: "seller" | "buyer", note: string, fee: nu
   return null;
 }
 
-/** Texto do que a decisão provoca no saldo do seller — mostrado antes de confirmar. */
-export function decisionEffect(outcome: "seller" | "buyer", d: Pick<DisputeItem, "held_amount" | "type">, fee: number, fmt: (n: number) => string): string {
-  if (outcome === "seller") return `O seller ganha: ${fmt(d.held_amount)} voltam para o saldo dele e a venda volta a ser aprovada.`;
-  const feeText = fee > 0 ? ` e uma taxa de ${fmt(fee)} é debitada` : "";
-  return `O seller perde: ${fmt(d.held_amount)} deixam o saldo dele${feeText}. A venda vira chargeback e as comissões de quem participou dela são estornadas.`;
+/* ───────── o que a decisão faz no saldo ───────── */
+
+/** Regra de Configurações: a taxa da venda volta (true) ou fica com a plataforma (false). `null` = não deu para ler. */
+export interface FeePolicy { refund: boolean | null; dispute: boolean | null }
+export function parseFeePolicy(raw: unknown): FeePolicy {
+  const o = isObj(raw) ? raw : {};
+  const b = (v: unknown) => (typeof v === "boolean" ? v : null);
+  return { refund: b(o.return_fee), dispute: b(o.dispute_return_fee) };
+}
+/** A regra que vale para o tipo: disputa de reembolso segue a chave do reembolso; MED e chargeback, a de disputa. */
+export const feeReturned = (type: string, p: FeePolicy | null | undefined): boolean | null => (p ? (type === "refund" ? p.refund : p.dispute) : null);
+
+/** Parte da taxa da venda que o servidor debita a mais quando a regra não devolve (`dispute_fee_keep_<id>`). */
+export function keptFeeOf(tx: { amount: number; fee_amount: number; refunded_amount: number } | null | undefined): number | null {
+  if (!tx || !(tx.amount > 0)) return null;
+  return Math.round((tx.fee_amount * (tx.amount - tx.refunded_amount) / tx.amount) * 100) / 100;
+}
+
+export interface DecisionPlan {
+  /** Frases do que acontece, na ordem. */
+  lines: string[];
+  /** Quanto sai do saldo do seller com esta decisão; `null` quando não dá para saber o total (regra ou venda não lidas). */
+  debit: number | null;
+  /** Uma frase para a confirmação de senha. */
+  summary: string;
+}
+
+/**
+ * O que a decisão provoca, com os números que o servidor usa (`handle_dispute_balance`): o líquido congelado na
+ * abertura, a taxa da venda quando a regra manda ficar com ela e a taxa da disputa informada.
+ */
+export function decisionPlan(
+  outcome: "seller" | "buyer",
+  d: Pick<DisputeItem, "held_amount" | "type" | "amount">,
+  fee: number,
+  ctx: { returned: boolean | null; keptFee: number | null },
+  fmt: (n: number) => string,
+): DecisionPlan {
+  if (outcome === "seller") {
+    return {
+      lines: [`${fmt(d.held_amount)} voltam para o saldo do seller.`, "A venda volta a ser aprovada.", "A decisão é definitiva."],
+      debit: 0,
+      summary: `O seller ganha: ${fmt(d.held_amount)} voltam para o saldo dele.`,
+    };
+  }
+  const lines = [`${fmt(d.held_amount)} que estavam congelados desde a abertura.`];
+  let debit: number | null = d.held_amount;
+  if (ctx.returned === false) {
+    if (ctx.keptFee !== null) {
+      if (ctx.keptFee > 0) lines.push(`Sai também ${fmt(ctx.keptFee)} da taxa da venda, que a regra de Configurações não devolve.`);
+      debit = debit + ctx.keptFee;
+    } else {
+      lines.push("Sai também a parte da taxa da venda, que a regra de Configurações não devolve.");
+      debit = null;
+    }
+  } else if (ctx.returned === null) {
+    lines.push("A taxa da venda pode sair também, conforme a regra de Configurações (não foi possível ler a regra agora).");
+    debit = null;
+  }
+  const disputeFee = fee > 0 ? fee : 0;
+  if (disputeFee > 0) { lines.push(`É debitada a taxa da disputa de ${fmt(disputeFee)}.`); if (debit !== null) debit += disputeFee; }
+  if (d.type === "refund") lines.push("A venda fica como reembolsada, o acesso do comprador é removido e nasce um pedido em Reembolsos a confirmar para você devolver o dinheiro ao comprador.");
+  else lines.push("A venda vira chargeback, o acesso do comprador é removido e as comissões de quem participou dela são estornadas. Não nasce pedido de repasse.");
+  lines.push("A decisão é definitiva.");
+  if (debit !== null) debit = Math.round(debit * 100) / 100;
+  return { lines, debit, summary: debit !== null ? `O seller perde: saem ${fmt(debit)} do saldo dele.` : `O seller perde: saem pelo menos ${fmt(d.held_amount + disputeFee)} do saldo dele.` };
 }
 
 /** Tipo que serve para a venda escolhida (Pix → MED Pix, cartão → chargeback, o resto → reembolso). Mantém o atual se já combina. */
 export function fitType(current: DisputeType, sale: Pick<SaleHit, "payment_method">): DisputeType {
   if (!typeProblem(current, sale)) return current;
-  return sale.payment_method === "pix" ? "medpix" : sale.payment_method === "credit_card" ? "chargeback" : "refund";
+  return isPixMethod(sale.payment_method) ? "medpix" : isCardMethod(sale.payment_method) ? "chargeback" : "refund";
 }
 
 export const shortId = (id: string) => id.slice(0, 8);
+
+/* ───────── tela ───────── */
+
+/** Tipo com que cada id do menu abre a tela (`disputes`, se o coordenador criar o item único, abre com todos). */
+export function typeForTab(tab: string | null | undefined): TypeFilter {
+  if (tab === "chargeback") return "chargeback";
+  if (tab === "refunds") return "refund";
+  if (tab === "premed") return "pre_med_pix";
+  if (tab === "medpix") return "medpix";
+  return "all";
+}
+
+/** Fio da linha: vermelho com o prazo vencido, âmbar a menos de 48 h. */
+export function deadlineTone(d: Pick<DisputeItem, "status" | "response_deadline" | "seller_response">, now = Date.now()): "bad" | "warn" | undefined {
+  const dl = deadlineInfo(d, now);
+  return dl?.tone === "destructive" ? "bad" : dl?.tone === "warning" ? "warn" : undefined;
+}
+
+/** Página que ainda existe depois que a lista encolheu (decidir a última de uma página). */
+export const lastPage = (total: number, size = PAGE_SIZE) => Math.max(1, Math.ceil(total / size));
+
+/** Limite de resultados da busca de venda no servidor (`admin_search_sales`). */
+export const SALE_SEARCH_LIMIT = 15;
+
+/** Pedaços de um texto com os endereços http(s) separados, para virar link seguro. */
+export function linkify(text: string): { text: string; href?: string }[] {
+  const out: { text: string; href?: string }[] = [];
+  const re = /https?:\/\/[^\s<>"']+/gi;
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    const raw = m[0].replace(/[),.;:!?]+$/, "");
+    const at = m.index ?? 0;
+    if (at > last) out.push({ text: text.slice(last, at) });
+    out.push({ text: raw, href: raw });
+    last = at + raw.length;
+  }
+  if (last < text.length) out.push({ text: text.slice(last) });
+  return out;
+}
+
+/**
+ * Erro do servidor para a tela. As mensagens das funções de disputa já vêm em português e às vezes trazem um valor
+ * ("passa do que ainda pode ser reembolsado (R$ 1.404,00)"), que o `friendlyError` confundiria com o código 404.
+ */
+export function disputeError(e: unknown, fallback: string, friendly: (e: unknown, f: string) => string): string {
+  const raw = e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message ?? "") : typeof e === "string" ? e : "";
+  if (raw && raw.length <= 160 && /R\$\s?\d|\d+,\d{2}/.test(raw) && !/relation|column|constraint|pg_|postgres|jwt/i.test(raw)) return raw;
+  return friendly(e, fallback);
+}

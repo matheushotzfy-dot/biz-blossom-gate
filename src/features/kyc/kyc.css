@@ -1,0 +1,4 @@
+/* Campo do motivo da reprovação (painel da equipe). Regras antigas forçam a cor da borda de todo textarea com
+   !important; o estado de erro precisa vencê-las. Classe sem a palavra "border" no nome (ver AGENTS.md). */
+textarea.kyc-reason.kyc-reason { border: 1px solid hsl(var(--border)) !important; }
+textarea.kyc-reason.kyc-reason[aria-invalid="true"] { border-color: hsl(var(--destructive)) !important; }

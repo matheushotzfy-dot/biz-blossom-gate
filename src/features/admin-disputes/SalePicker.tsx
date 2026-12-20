@@ -7,7 +7,7 @@ import { useDebouncedValue } from "@/features/admin-antifraud/antifraudModel";
 import { brl } from "@/features/admin-finance/types";
 import { friendlyError } from "@/lib/friendlyError";
 import { cn } from "@/lib/utils";
-import { SALE_SEARCH_MIN, dateLabel, methodLabel, parseSales, remainingOf, saleBlockedForDispute, saleBlockedForRefund, shortId, type SaleHit } from "./disputesModel";
+import { SALE_SEARCH_LIMIT, SALE_SEARCH_MIN, dateLabel, methodLabel, parseSales, remainingOf, saleBlockedForDispute, saleBlockedForRefund, shortId, type SaleHit } from "./disputesModel";
 
 /** Venda escolhida: um cartão com os dados e "Trocar". */
 export function SaleSummary({ sale, onClear }: { sale: SaleHit; onClear?: () => void }) {
@@ -28,7 +28,7 @@ export function SaleSummary({ sale, onClear }: { sale: SaleHit; onClear?: () => 
 }
 
 /** Busca a venda por e-mail ou nome do comprador, CPF/CNPJ ou ID — no lugar de pedir o ID colado na mão. */
-export function SalePicker({ value, onChange, mode }: { value: SaleHit | null; onChange: (sale: SaleHit | null) => void; mode: "dispute" | "refund" }) {
+export function SalePicker({ value, onChange, mode, error }: { value: SaleHit | null; onChange: (sale: SaleHit | null) => void; mode: "dispute" | "refund"; /** Erro do campo (ex.: "Escolha a venda."), mostrado logo abaixo dele. */ error?: string | null }) {
   const [term, setTerm] = useState("");
   const debounced = useDebouncedValue(term.trim());
   const ready = debounced.length >= SALE_SEARCH_MIN;
@@ -53,10 +53,11 @@ export function SalePicker({ value, onChange, mode }: { value: SaleHit | null; o
       <div className="relative">
         <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <input id="sale-search" className="vp-field" style={{ paddingLeft: 42 }} autoComplete="off" value={term} onChange={(e) => setTerm(e.target.value)}
-          placeholder="E-mail ou nome do comprador, CPF ou ID da venda" aria-describedby="sale-search-msg" />
+          placeholder="E-mail ou nome do comprador, CPF ou ID da venda" aria-describedby="sale-search-msg" aria-invalid={error ? true : undefined} />
       </div>
       <div id="sale-search-msg" aria-live="polite">
-        {!ready && <FieldHint>Digite pelo menos {SALE_SEARCH_MIN} caracteres. Só vendas pagas de verdade aparecem.</FieldHint>}
+        {error && <p role="alert" className="mt-1.5 text-[12.5px] font-medium text-destructive">{error}</p>}
+        {!ready && !error && <FieldHint>Digite pelo menos {SALE_SEARCH_MIN} caracteres. A busca traz as vendas mais recentes, em qualquer situação.</FieldHint>}
         {ready && q.isFetching && <p className="mt-2 flex items-center gap-2 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Procurando…</p>}
         {ready && q.isError && !q.isFetching && (
           <p role="alert" className="mt-2 text-[13px] font-medium text-destructive">
@@ -64,6 +65,7 @@ export function SalePicker({ value, onChange, mode }: { value: SaleHit | null; o
           </p>
         )}
         {ready && !q.isFetching && !q.isError && q.data && hits.length === 0 && <FieldHint>Nenhuma venda encontrada para “{debounced}”.</FieldHint>}
+        {ready && !q.isFetching && !q.isError && hits.length >= SALE_SEARCH_LIMIT && <FieldHint>Mostrando as {SALE_SEARCH_LIMIT} mais recentes. Se a venda não está aqui, busque pelo e-mail completo, CPF ou código da venda.</FieldHint>}
       </div>
       {hits.length > 0 && (
         <ul className="mt-2 max-h-[280px] space-y-2 overflow-y-auto overscroll-contain pr-1">
@@ -78,7 +80,7 @@ export function SalePicker({ value, onChange, mode }: { value: SaleHit | null; o
                     <span className="truncate text-[14px] font-semibold text-foreground">{s.customer_name || s.customer_email || "Comprador sem nome"}</span>
                     <span className="shrink-0 text-[14px] font-bold tabular-nums text-foreground">{brl(s.amount)}</span>
                   </span>
-                  <span className="truncate text-[12.5px] text-muted-foreground">{s.customer_email}, {s.product_name || "Produto"}, {s.seller_name || "Seller"}</span>
+                  <span className="truncate text-[12.5px] text-muted-foreground">{[s.customer_name ? s.customer_email : null, s.product_name || "Produto", s.seller_name || "Seller"].filter(Boolean).join(", ")}</span>
                   <span className="text-[12.5px] text-muted-foreground">{methodLabel(s.payment_method)}, {dateLabel(s.created_at)}, venda {shortId(s.id)}</span>
                   {blocked && <span className="text-[12.5px] font-medium text-destructive">{blocked}</span>}
                 </button>

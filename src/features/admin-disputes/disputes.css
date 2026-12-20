@@ -1,0 +1,33 @@
+/* Disputas do admin (prefixo dsp-). Só tokens do kit (--au-*): claro e escuro saem dos mesmos nomes. */
+
+/* Situação na tabela: etiqueta e, embaixo, o prazo. */
+.dsp-state { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.dsp-when { font-size: 12.5px; color: var(--au-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dsp-when[data-tone="bad"] { color: var(--au-bad); font-weight: 600; }
+.dsp-when[data-tone="warn"] { color: var(--au-warn); font-weight: 600; }
+
+/* Texto livre da ficha (motivo, defesa, justificativa). */
+.dsp-text, .au-sheet-sec > p.dsp-text { margin: 0; font-size: 14px; line-height: 1.55; color: var(--au-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.au-sheet-sec > .dsp-text + .dsp-meta { margin-top: 6px; }
+.dsp-meta, .au-sheet-sec > p.dsp-meta { margin: 0; font-size: 12.5px; color: var(--au-soft); }
+.dsp-none, .au-sheet-sec > p.dsp-none { margin: 0; font-size: 13.5px; color: var(--au-soft); }
+.dsp-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.dsp-gap, .au-sheet-sec > .dsp-gap { margin-top: 16px; }
+
+/* Histórico: fio vertical com um ponto por registro. */
+.dsp-log { margin: 0; padding: 0 0 0 18px; list-style: none; position: relative; }
+.dsp-log::before { content: ""; position: absolute; left: 4px; top: 6px; bottom: 6px; width: 1px; background: var(--au-line); }
+.dsp-log li { position: relative; padding-bottom: 14px; }
+.dsp-log li:last-child { padding-bottom: 0; }
+.dsp-log li::before { content: ""; position: absolute; left: -17px; top: 6px; width: 7px; height: 7px; border-radius: 999px; background: var(--au-ink); }
+.dsp-log b { display: block; font-size: 13.5px; font-weight: 600; color: var(--au-ink); }
+.dsp-log span { display: block; font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.dsp-log p { margin: 2px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--au-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* O que a decisão faz: lista curta dentro do popup. */
+.dsp-plan { margin: 0; padding: 14px 16px; border-radius: 14px; background: hsl(var(--muted) / .55); }
+.dsp-plan[data-tone="bad"] { background: hsl(var(--destructive) / .07); }
+.dsp-plan b { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 700; color: var(--au-ink); font-variant-numeric: tabular-nums; }
+.dsp-plan ul { margin: 0; padding-left: 18px; list-style: disc; }
+.dsp-plan li { font-size: 13.5px; line-height: 1.5; color: var(--au-ink); }
+.dsp-plan li + li { margin-top: 2px; }

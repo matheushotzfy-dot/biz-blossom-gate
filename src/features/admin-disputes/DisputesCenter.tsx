@@ -1,50 +1,72 @@
 import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Clock, Lock, Loader2, Plus, Scale, Search, ShieldCheck, Undo2, X, CheckCheck } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Plus, ShieldCheck, Undo2 } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import AdminPager from "@/components/admin/AdminPager";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
-import { useDebouncedValue } from "@/features/admin-antifraud/antifraudModel";
-import { brl } from "@/features/admin-finance/types";
+import {
+  AdminButton, AdminPage, DataTable, EmptyState, FilterSelect, Notice, Pager, ResultCount, SearchInput, Stat, StatRow, Toolbar, ViewTabs,
+  count, money, useAdminShell, type BadgeSpec, type ViewTab,
+} from "@/features/admin-ui";
+import { SellerSheet } from "@/features/admin-finance/SellerSheet";
+import { TransactionSheet } from "@/features/admin-transactions/TransactionSheet";
+import { friendlyError } from "@/lib/friendlyError";
 import { uniqueChannelName } from "@/lib/realtime";
-import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel, PremiumSegmented } from "@/pages/admin/tabs/AdminPremium";
 import { DisputeSheet } from "./DisputeSheet";
-import { DisputesCards, DisputesTable } from "./DisputesList";
+import { disputeCardMeta, disputeColumns, disputeRowLabel } from "./DisputesList";
 import { OpenDisputeDialog } from "./OpenDisputeDialog";
 import { RefundDialog } from "./RefundDialog";
-import { PAGE_COPY, PAGE_SIZE, STATUS_PILLS, TYPES, parseDisputesPage, type DisputeItem, type StatusFilter, type TypeFilter } from "./disputesModel";
+import { PAGE_SIZE, TYPES, deadlineTone, lastPage, type DisputeItem, type StatusFilter, type TypeFilter } from "./disputesModel";
+import { DISPUTES_KEY, useDisputeSale, useDisputesOverview, useDisputesPage } from "./useDisputeData";
+import "./disputes.css";
 
-interface Props { initialType?: TypeFilter; onNavigate?: (tab: string) => void }
+interface Props {
+  /** Tipo com que a tela abre (vem do item do menu: MED Pix, Chargeback, Reembolsos, Pré-MED). Dá para trocar na barra. */
+  initialType?: TypeFilter;
+  /** Troca de tela do admin (o toast do reembolso leva para Reembolsos a confirmar). Sem ele, usa o da casca. */
+  onNavigate?: (tab: string) => void;
+}
 
-/** MED Pix, pré-MED, chargeback e reembolsos: um lugar só, lido do servidor por página, com o valor congelado e a decisão registrada com senha. */
+const TYPE_OPTIONS: { value: TypeFilter; label: string }[] = [{ value: "all", label: "Todos os tipos" }, ...TYPES.map((t) => ({ value: t.value as TypeFilter, label: t.label }))];
+
+const EMPTY_TEXT: Record<StatusFilter, string> = {
+  active: "Nenhuma disputa em aberto",
+  seller: "Nenhuma disputa decidida a favor do seller",
+  buyer: "Nenhuma disputa decidida contra o seller",
+  all: "Nenhuma disputa registrada",
+};
+
+function useDebounced(value: string, ms = 300) {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = window.setTimeout(() => setV(value), ms); return () => window.clearTimeout(t); }, [value, ms]);
+  return v;
+}
+
+/**
+ * Disputas: MED Pix, Pré-MED, chargeback e reembolso contestado numa tela só, lida do servidor por página. O valor
+ * contestado fica congelado no saldo do seller até a decisão, registrada com senha.
+ */
 export default function DisputesCenter({ initialType = "all", onNavigate }: Props) {
   const qc = useQueryClient();
+  const shell = useAdminShell();
+  const navigate = onNavigate ?? shell.navigate;
   const [type, setType] = useState<TypeFilter>(initialType);
   const [status, setStatus] = useState<StatusFilter>("active");
   const [search, setSearch] = useState("");
-  const debounced = useDebouncedValue(search.trim());
+  const debounced = useDebounced(search.trim());
   const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [open, setOpen] = useState<DisputeItem | null>(null);
+  const [saleOf, setSaleOf] = useState<DisputeItem | null>(null);
+  const [sellerOf, setSellerOf] = useState<string | null>(null);
   const [openDialog, setOpenDialog] = useState(false);
   const [refundDialog, setRefundDialog] = useState(false);
 
-  useEffect(() => { setType(initialType); setStatus("active"); setPage(1); }, [initialType]);
-
-  const q = useQuery({
-    queryKey: ["admin-disputes", type, status, debounced, page],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_admin_disputes_page" as never, { _type: type === "all" ? null : type, _status: status, _search: debounced || null, _page: page, _page_size: PAGE_SIZE } as never);
-      if (error) throw error;
-      return parseDisputesPage(data);
-    },
-    placeholderData: keepPreviousData,
-  });
+  const q = useDisputesPage(type, status, debounced, page);
+  const overview = useDisputesOverview(type);
+  const sale = useDisputeSale(saleOf?.transaction_id ?? null);
 
   useEffect(() => {
     const ch = supabase.channel(uniqueChannelName("admin-disputes-center"))
-      .on("postgres_changes", { event: "*", schema: "public", table: "disputes" }, () => { void qc.invalidateQueries({ queryKey: ["admin-disputes"] }); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "disputes" }, () => { void qc.invalidateQueries({ queryKey: DISPUTES_KEY }); })
       .subscribe();
     return () => { void supabase.removeChannel(ch); };
   }, [qc]);
@@ -52,83 +74,103 @@ export default function DisputesCenter({ initialType = "all", onNavigate }: Prop
   const items = q.data?.items ?? [];
   const total = q.data?.total ?? 0;
   const s = q.data?.summary;
-  const counts = q.data?.typeCounts;
+  const o = overview.data;
+
+  /* decidir a última disputa de uma página: a página deixa de existir e a lista volta para a última */
+  useEffect(() => {
+    if (q.data && !q.isPlaceholderData && items.length === 0 && total > 0 && page > lastPage(total)) setPage(lastPage(total));
+  }, [q.data, q.isPlaceholderData, items.length, total, page]);
+
+  /* venda que não carregou: avisa e não abre ficha vazia */
+  useEffect(() => {
+    if (!saleOf) return;
+    if (sale.isError) { toast.error("Não foi possível abrir a venda.", { description: friendlyError(sale.error, "Tente de novo em instantes.") }); setSaleOf(null); }
+    else if (sale.isSuccess && !sale.data) { toast.error("Venda não encontrada."); setSaleOf(null); }
+  }, [saleOf, sale.isError, sale.isSuccess, sale.data, sale.error]);
+
   const now = useMemo(() => Date.now(), [q.dataUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
-  const selected: DisputeItem | null = useMemo(() => items.find((i) => i.id === selectedId) ?? null, [items, selectedId]);
+  const columns = useMemo(() => disputeColumns({ now, onOpen: setOpen, onOpenSale: setSaleOf, onOpenSeller: (d) => setSellerOf(d.seller_user_id) }), [now]);
 
-  const copy = PAGE_COPY[type];
-  const filtersActive = status !== "active" || !!debounced;
-  const clear = () => { setStatus("active"); setSearch(""); setPage(1); };
-  const n = (v?: number) => (v === undefined ? "—" : v.toLocaleString("pt-BR"));
-  const pending = q.isError ? "Indisponível" : "Carregando…";
+  const filtersActive = type !== "all" || !!search.trim();
+  const clear = () => { setType("all"); setSearch(""); setPage(1); };
+  const pending = overview.isError ? "Indisponível" : "Carregando";
 
-  const heroStatus = !s ? (q.isError ? { tone: "destructive" as const, label: "Não foi possível carregar" } : { tone: "neutral" as const, label: "Carregando…" })
-    : s.overdue > 0 ? { tone: "destructive" as const, label: `${s.overdue} com prazo vencido`, pulse: true }
-      : s.active > 0 ? { tone: "warning" as const, label: `${s.active} em aberto` } : { tone: "success" as const, label: "Nada em aberto" };
+  const badge: BadgeSpec | null = !o ? (overview.isError ? { tone: "bad", label: "Não foi possível carregar" } : null)
+    : o.overdue > 0 ? { tone: "bad", label: `${count(o.overdue)} com prazo vencido`, pulse: true }
+      : o.active > 0 ? { tone: "warn", label: `${count(o.active)} em aberto` } : { tone: "good", label: "Nada em aberto" };
 
-  const withCount = (label: string, c?: number) => (c === undefined ? label : `${label} · ${c.toLocaleString("pt-BR")}`);
-  const typePills = useMemo<{ value: TypeFilter; label: string }[]>(() => [
-    { value: "all", label: withCount("Todos", counts?.all) },
-    ...TYPES.map((t) => ({ value: t.value as TypeFilter, label: withCount(t.label, counts?.[t.value]) })),
-  ], [counts]);
-  const statusPills = useMemo(() => STATUS_PILLS.map((p) => ({
-    ...p, label: withCount(p.label, s ? (p.value === "active" ? s.active : p.value === "seller" ? s.seller : p.value === "buyer" ? s.buyer : s.all) : undefined),
-  })), [s]);
+  const tabs: ViewTab<StatusFilter>[] = [
+    { value: "active", label: "Em aberto", count: s?.active },
+    { value: "seller", label: "A favor do seller", count: s?.seller },
+    { value: "buyer", label: "Contra o seller", count: s?.buyer },
+    { value: "all", label: "Todas", count: s?.all },
+  ];
+  const goActive = () => { setStatus("active"); setPage(1); };
+  const listError = q.isError && !q.data;
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader eyebrow="Financeiro" title={copy.title} subtitle={copy.subtitle} status={heroStatus}
-        actions={<>
-          <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => setRefundDialog(true)}><Undo2 className="h-3.5 w-3.5" /> Reembolsar venda</Button>
-          <Button type="button" size="sm" className="gap-1.5" onClick={() => setOpenDialog(true)}><Plus className="h-3.5 w-3.5" /> Abrir disputa</Button>
-        </>} />
+    <AdminPage
+      title="Disputas"
+      description="O valor contestado fica congelado no saldo do seller até a sua decisão."
+      badge={badge}
+      actions={<>
+        <AdminButton icon={Undo2} onClick={() => setRefundDialog(true)}>Reembolsar venda</AdminButton>
+        <AdminButton variant="primary" icon={Plus} onClick={() => setOpenDialog(true)}>Abrir disputa</AdminButton>
+      </>}
+    >
+      <StatRow cols={4} label={type === "all" ? "Números das disputas, todos os tipos" : `Números das disputas de ${TYPE_OPTIONS.find((t) => t.value === type)?.label}`}>
+        <Stat label="Em aberto" value={o ? count(o.active) : "—"} onClick={goActive} actionLabel="Ver as disputas em aberto"
+          hint={o ? `${count(o.open)} aguardando defesa, ${count(o.in_review)} em análise` : pending} />
+        <Stat label="Prazo vencido" value={o ? count(o.overdue) : "—"} tone={o && o.overdue > 0 ? "bad" : o && o.soon > 0 ? "warn" : "neutral"}
+          hint={o ? (o.soon > 0 ? `${count(o.soon)} ${o.soon === 1 ? "vence" : "vencem"} em 48 h` : "Nenhum vence em 48 h") : pending} />
+        <Stat label="Congelado nos sellers" value={o ? money(o.held) : "—"} hint={o ? `de ${money(o.active_amount)} contestados` : pending} />
+        <Stat label="Perdido pelos sellers" value={o ? money(o.lost_amount) : "—"}
+          hint={o ? `${count(o.buyer)} ${o.buyer === 1 ? "decidida" : "decididas"} contra${o.fees > 0 ? `, ${money(o.fees)} em taxas` : ""}` : pending} />
+      </StatRow>
 
-      <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={Scale} label="Em aberto" value={n(s?.active)} tone={s && s.active > 0 ? "warning" : "neutral"}
-          sub={s ? `${s.open} ${s.open === 1 ? "nova" : "novas"}, ${s.in_review} em análise` : pending} />
-        <PremiumMetric icon={Lock} label="Congelado nos sellers" value={s ? brl(s.held) : "—"} tone="info" sub={s ? `de ${brl(s.active_amount)} contestados` : pending} />
-        <PremiumMetric icon={Clock} label="Prazo vencido" value={n(s?.overdue)} tone={s && s.overdue > 0 ? "destructive" : s && s.soon > 0 ? "warning" : "neutral"}
-          sub={s ? (s.soon > 0 ? `${s.soon} vence${s.soon === 1 ? "" : "m"} em 48 h` : "nenhum vence em 48 h") : pending} />
-        <PremiumMetric icon={CheckCheck} label="Já decididas" value={s ? (s.seller + s.buyer).toLocaleString("pt-BR") : "—"}
-          sub={s ? `${s.seller} a favor, ${s.buyer} contra` : pending} />
-      </PremiumMetricGrid>
+      <ViewTabs<StatusFilter> label="Situação das disputas" value={status} onChange={(v) => { setStatus(v); setPage(1); }} tabs={tabs} panelId="dsp-lista" />
 
-      <PremiumPanel title="Disputas" icon={Scale}>
-        <div className="mb-4 space-y-3">
-          <PremiumSegmented<TypeFilter> value={type} onChange={(v) => { setType(v); setPage(1); }} options={typePills} />
-          <div className="flex flex-wrap items-center gap-3">
-            <PremiumSegmented<StatusFilter> value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusPills} />
-            <div className="relative min-w-[240px] max-w-md flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input aria-label="Buscar disputas" placeholder="Seller, comprador, e-mail ou ID da venda" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} style={{ paddingLeft: 40 }}
-                className="h-10 w-full rounded-xl border border-border bg-muted/30 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary/40 focus:outline-none" />
-            </div>
-            {filtersActive && <Button type="button" variant="ghost" size="sm" className="gap-1" onClick={clear}><X className="h-3.5 w-3.5" /> Limpar filtros</Button>}
-          </div>
-        </div>
+      <Toolbar end={<>
+        {filtersActive && <AdminButton variant="quiet" size="sm" onClick={clear}>Limpar filtros</AdminButton>}
+        {s && <ResultCount>{count(total)} {total === 1 ? "disputa" : "disputas"}</ResultCount>}
+      </>}>
+        <SearchInput label="Buscar disputa" placeholder="Seller, comprador, e-mail ou código da venda" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
+        <FilterSelect<TypeFilter> label="Filtrar por tipo" value={type} onChange={(v) => { setType(v); setPage(1); }} options={TYPE_OPTIONS} />
+      </Toolbar>
 
-        {q.isError && !q.isFetching ? (
-          <ErrorBlock title="Não foi possível carregar as disputas." error={q.error} onRetry={() => void q.refetch()} />
-        ) : q.isPending ? (
-          <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando as disputas…</p>
-        ) : items.length === 0 ? (
-          <div>
-            <PremiumEmpty icon={ShieldCheck} title={filtersActive ? "Nada por aqui" : status === "active" ? "Nenhuma disputa em aberto" : "Nenhuma disputa neste filtro"}
-              subtitle={filtersActive ? "Nenhuma disputa bate com esses filtros." : "Quando um comprador contestar uma venda, ela aparece aqui com o valor congelado."} />
-            {filtersActive && <div className="-mt-8 pb-6 text-center"><Button type="button" variant="outline" size="sm" onClick={clear}>Limpar filtros</Button></div>}
-          </div>
-        ) : (
-          <div aria-busy={q.isPlaceholderData} className={q.isPlaceholderData ? "opacity-60 transition-opacity" : undefined}>
-            <DisputesTable rows={items} now={now} onOpen={(d) => setSelectedId(d.id)} />
-            <DisputesCards rows={items} now={now} onOpen={(d) => setSelectedId(d.id)} />
-            <AdminPager page={page} pageSize={PAGE_SIZE} totalCount={total} onPageChange={setPage} loading={q.isFetching} />
-          </div>
-        )}
-      </PremiumPanel>
+      {q.isError && q.data && !q.isFetching && (
+        <Notice tone="warn" action={{ label: "Tentar de novo", onClick: () => void q.refetch() }}>Não foi possível atualizar a lista. Esta é a última leitura.</Notice>
+      )}
 
-      <DisputeSheet item={selected} onClose={() => setSelectedId(null)} />
+      <div id="dsp-lista" role="tabpanel" aria-label="Lista de disputas">
+        <DataTable<DisputeItem>
+          caption="Disputas"
+          columns={columns}
+          rows={items}
+          rowKey={(d) => d.id}
+          onRowClick={setOpen}
+          rowLabel={disputeRowLabel}
+          rowTone={(d) => deadlineTone(d, now)}
+          cardMeta={(d) => disputeCardMeta(d, now)}
+          loading={q.isPending}
+          stale={q.isPlaceholderData}
+          error={listError && !q.isFetching ? { title: "Não foi possível carregar as disputas.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch() } : null}
+          empty={filtersActive
+            ? <EmptyState icon={ShieldCheck} title="Nenhuma disputa com esses filtros" text="Troque o tipo ou a busca." action={{ label: "Limpar filtros", onClick: clear }} />
+            : <EmptyState icon={ShieldCheck} title={EMPTY_TEXT[status]}
+              text={status === "active" ? "Para registrar uma contestação que chegou do banco ou da operadora, use Abrir disputa." : undefined}
+              action={status === "active" ? { label: "Abrir disputa", onClick: () => setOpenDialog(true) } : undefined} />}
+          footer={<Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} busy={q.isFetching} noun="disputas" />}
+        />
+      </div>
+
+      <DisputeSheet seed={open} onClose={() => setOpen(null)} onOpenSale={setSaleOf} onOpenSeller={(d) => setSellerOf(d.seller_user_id)} />
+      <TransactionSheet tx={saleOf && sale.data ? sale.data : null} onClose={() => setSaleOf(null)}
+        sellerOf={() => ({ name: saleOf?.seller_name ?? "Seller", email: saleOf?.seller_email })}
+        productOf={() => saleOf?.product_name || "Produto"} />
+      <SellerSheet userId={sellerOf} onClose={() => setSellerOf(null)} />
       <OpenDisputeDialog open={openDialog} defaultType={type} onClose={() => setOpenDialog(false)} />
-      <RefundDialog open={refundDialog} onClose={() => setRefundDialog(false)} onNavigate={onNavigate} />
-    </div>
+      <RefundDialog open={refundDialog} onClose={() => setRefundDialog(false)} onNavigate={navigate} />
+    </AdminPage>
   );
 }

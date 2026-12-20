@@ -46,7 +46,7 @@ describe("navegação do admin", () => {
     const ids = (q: string) => searchSections(NAV_SECTIONS, q).flatMap((s) => s.items.map((i) => i.id));
     expect(ids("comissoes")).toEqual(["staff-commissions"]);
     expect(ids("  SAQUES ")).toEqual(["withdrawals"]);
-    expect(ids("risco")).toEqual(["risk-compliance", "abuse-metrics", "medpix", "chargeback", "refunds", "premed"]);
+    expect(ids("risco")).toEqual(["risk-compliance", "abuse-metrics", "disputes"]);
     expect(ids("zzz")).toEqual([]);
     expect(searchSections(NAV_SECTIONS, "")).toBe(NAV_SECTIONS);
   });
@@ -79,5 +79,20 @@ describe("compactBRL", () => {
     expect(compactBRL(12_450)).toBe("R$ 12,5 mil");
     expect(compactBRL(2_300_000)).toBe("R$ 2,3 mi");
     expect(compactBRL(NaN)).toBe("R$ 0,00");
+  });
+});
+
+describe("as quatro abas de disputa viraram Disputas", () => {
+  it("os endereços antigos abrem a tela nova e marcam Disputas no menu", async () => {
+    const { canOpenTab, canonicalTab, resolveActiveTab, tabPlace, NAV_SECTIONS } = await import("@/pages/admin/adminNav");
+    const admin = { isEmployee: false, hasSupportPerm: false };
+    for (const id of ["medpix", "chargeback", "refunds", "premed"]) {
+      expect(canOpenTab(id, admin)).toBe(true);
+      expect(resolveActiveTab(id, admin)).toBe(id);
+      expect(canonicalTab(id)).toBe("disputes");
+      expect(tabPlace(id)).toEqual({ section: "Risco", label: "Disputas" });
+    }
+    expect(NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.id)).filter((id) => ["medpix", "chargeback", "refunds", "premed"].includes(id))).toEqual([]);
+    expect(canOpenTab("medpix", { isEmployee: true, hasSupportPerm: true })).toBe(false);
   });
 });

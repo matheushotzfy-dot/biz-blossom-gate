@@ -5,8 +5,9 @@ import { cn } from "@/lib/utils";
 import { KycDocViewer } from "./KycDocViewer";
 import {
   ACCOUNT_STATUS_LABEL, KYC_DOC_LABEL, MAX_REASON, REJECT_PRESETS, SUBMISSION_STATUS_LABEL,
-  formatDocNumber, formatPhone, missingTypes, reasonProblem, waitingLabel,
+  formatDocNumber, formatPhone, missingTypes, reasonProblem, reviewOpenError, waitingLabel,
 } from "./kycReviewModel";
+import "./kyc.css";
 import { useKycReview } from "./useKycReview";
 
 export type Decision = "approve" | "reject";
@@ -43,10 +44,12 @@ export function KycReviewPanel({ sellerId, onDecide, decideLabel, approveSlot, s
 
   if (q.isPending) return <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Abrindo a verificação…</p>;
   if (q.isError || !q.data) {
+    const e = reviewOpenError(q.error);
     return (
       <div className="flex flex-col items-start gap-3 py-8" role="alert">
         <p className="text-[14px] font-semibold text-foreground">Não foi possível abrir esta verificação.</p>
-        <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold text-foreground" style={{ border: "1px solid hsl(var(--border))" }} onClick={() => void q.refetch()}><RefreshCw className="h-3.5 w-3.5" />Tentar de novo</button>
+        <p className="text-[13px] text-muted-foreground">{e.text}</p>
+        {e.retry && <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold text-foreground" style={{ border: "1px solid hsl(var(--border))" }} onClick={() => void q.refetch()}><RefreshCw className="h-3.5 w-3.5" />Tentar de novo</button>}
       </div>
     );
   }
@@ -54,6 +57,8 @@ export function KycReviewPanel({ sellerId, onDecide, decideLabel, approveSlot, s
   const r = q.data;
   const s = r.seller;
   const missing = missingTypes(r);
+  // Documento obrigatório sem link assinado: quem analisa não consegue ver, então não aprova.
+  const unseen = r.documents.filter((d) => r.required.includes(d.type) && !r.urls[d.path]);
   const decidable = s.status === "pending_review";
   const latest = r.submissions[0] ?? null;
   const problem = mode === "reject" ? reasonProblem(reason) : null;
@@ -94,7 +99,7 @@ export function KycReviewPanel({ sellerId, onDecide, decideLabel, approveSlot, s
         <h3 id="kyc-data" className="mb-2.5 text-[14px] font-semibold text-foreground">Cadastro para comparar</h3>
         <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2.5 sm:grid-cols-2">
           <Field label="Nome completo" value={s.fullName} onCopy={copy} />
-          <Field label={s.documentType === "cnpj" ? "CNPJ" : "CPF"} value={formatDocNumber(s.documentType, s.documentNumber)} mono onCopy={() => copy(s.documentNumber)} />
+          <Field label={s.documentType === "cnpj" ? "CNPJ" : "CPF"} value={formatDocNumber(s.documentType, s.documentNumber)} mono onCopy={() => copy((s.documentNumber ?? "").replace(/\D/g, ""))} />
           {s.documentType === "cnpj" && <Field label="Razão social" value={s.companyName} />}
           <Field label="E-mail" value={s.email} onCopy={copy} />
           <Field label="Telefone" value={formatPhone(s.phone)} />
@@ -112,6 +117,12 @@ export function KycReviewPanel({ sellerId, onDecide, decideLabel, approveSlot, s
         {missing.length > 0 && (
           <p className="mb-3 flex items-start gap-2 rounded-[12px] bg-destructive/10 px-3.5 py-2.5 text-[13px] font-medium text-destructive">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />Falta: {missing.map((t) => KYC_DOC_LABEL[t].toLowerCase()).join(", ")}.
+          </p>
+        )}
+        {unseen.length > 0 && (
+          <p role="alert" className="mb-3 flex flex-wrap items-center gap-2 rounded-[12px] bg-destructive/10 px-3.5 py-2.5 text-[13px] font-medium text-destructive">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />Não foi possível abrir {unseen.length === 1 ? "um dos documentos" : `${unseen.length} documentos`}. Aprovar fica travado até eles abrirem.
+            <button type="button" className="font-semibold underline" disabled={q.resigning} onClick={() => void q.resign()}>Tentar de novo</button>
           </p>
         )}
         <KycDocViewer documents={r.documents} required={r.required} urls={r.urls} />
@@ -178,8 +189,7 @@ export function KycReviewPanel({ sellerId, onDecide, decideLabel, approveSlot, s
               aria-invalid={!!(error && problem) || undefined}
               aria-describedby={error ? `kyc-reason-err-${sellerId}` : undefined}
               autoFocus
-              className="max-h-[30dvh] w-full resize-y rounded-[12px] bg-background px-3.5 py-3 text-[14px] text-foreground placeholder:text-muted-foreground focus:outline-none"
-              style={{ border: `1px solid hsl(var(--${error && problem ? "destructive" : "border"}))` }}
+              className="kyc-reason max-h-[30dvh] w-full resize-y rounded-[12px] bg-background px-3.5 py-3 text-[14px] text-foreground placeholder:text-muted-foreground focus:outline-none"
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[12px] tabular-nums text-muted-foreground">{reason.trim().length}/{MAX_REASON}</span>
@@ -194,7 +204,7 @@ export function KycReviewPanel({ sellerId, onDecide, decideLabel, approveSlot, s
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             {approveSlot}
-            <button type="button" className="inline-flex h-10 items-center gap-1.5 rounded-[10px] bg-primary px-4 text-[13.5px] font-semibold text-primary-foreground disabled:opacity-60" onClick={() => void run("approve")} disabled={!!busy || !r.canApprove || missing.length > 0}>
+            <button type="button" className="inline-flex h-10 items-center gap-1.5 rounded-[10px] bg-primary px-4 text-[13.5px] font-semibold text-primary-foreground disabled:opacity-60" onClick={() => void run("approve")} disabled={!!busy || !r.canApprove || missing.length > 0 || unseen.length > 0}>
               {busy === "approve" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}Aprovar verificação
             </button>
             <button type="button" className="inline-flex h-10 items-center gap-1.5 rounded-[10px] px-4 text-[13.5px] font-semibold text-destructive disabled:opacity-60" style={{ border: "1px solid hsl(var(--destructive) / .4)" }} onClick={() => { setMode("reject"); setError(null); }} disabled={!!busy || !r.canReject}>

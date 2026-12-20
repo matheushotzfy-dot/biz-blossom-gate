@@ -764,3 +764,79 @@ Para o coordenador levar ao `AGENTS.md` (substitui o bullet "Área do aluno (`/m
 - `videoKind` de `courseModel.ts` (trocado por `playbackOf` sobre `describeVideo`). O curso do aluno não usa mais `Sheet` do kit, `SignedFileLink` nem `useCourseFileUrl` (as peças continuam existindo para outras telas).
 - Toasts de erro na área do aluno (viraram mensagem na tela).
 - Atalho de setas para trocar de aula.
+
+
+## Admin: Verificações (`kyc`), kit novo (2026-12-19)
+
+Arquivos: `src/features/admin-kyc/` — `KycCenter.tsx` (página), `kycColumns.tsx` (colunas e linha do celular),
+`KycReviewSheet.tsx` (ficha), `KycDecisionDialogs.tsx` (popups de aprovar e reprovar), `kycAdmin.ts` (regras puras),
+`kycAdminApi.ts` (leituras e decisões), `adminKyc.css` (prefixo `ak-`). Apagado: `KycQueueList.tsx`.
+Compartilhados mexidos: `features/kyc/{useKycReview.ts,kycReviewModel.ts,KycDocViewer.tsx,KycReviewPanel.tsx,SellerKycDocs.tsx}` e `kyc.css` (novo).
+Teste: `src/test/kyc-review.test.tsx` (32 casos: modelo, regras da aba e a tela).
+
+## Como a tela funciona
+- `AdminPage` com "Analisar a mais antiga" (busca a página 1 de `pending_review` pelo `fetchQuery` e abre a primeira).
+  4 números sem clique; `ViewTabs` de situação; busca "Nome ou e-mail" (300 ms); `DataTable` com linha clicável e
+  "Analisar" só na em análise; nada de menu por linha (não cabia em 820px; as ações ficam no menu da ficha).
+- URL: `situacao` (sem ela = em análise) e `verificacao=<id>` (abre a ficha). `SellerKycDocs` (Sellers → Conta) tem
+  "Abrir análise", que troca para `?tab=kyc&verificacao=<id>`.
+- "Todas" fica sem contagem: o `summary` do servidor não conta bloqueadas.
+- Página vazia com `total > 0` volta para a última página (`pageAfterShrink`).
+- Falha de atualização com dados na tela vira `Notice` com a hora da lista; só sem dados aparece o `ErrorState`.
+
+## Ficha
+- `useKycReview` agora tem `gcTime: 0` e `retry: false`: cada abertura grava `kyc_review_open` e conta no limite, e o
+  documento completo não fica no cache depois de fechar. Links assinados renovados a cada 10 min (`resign`, sem reler a
+  ficha); documento sem link → aviso com "Tentar de novo" e Aprovar travado.
+- Depois de decidir a ficha mostra o resultado e "Analisar a próxima" (não abre sozinha). O resultado só vale para o
+  seller decidido (`shownResult` no `KycCenter`): a URL troca um instante depois do estado, e sem isso a ficha relia a
+  análise de quem acabou de ser decidido (o teste "aprovar confirma…" pega).
+- "Abrir a ficha do seller" reaproveita `<SellerSheet>` de `admin-finance` (fecha a ficha da verificação antes).
+
+## Decisões
+- Aprovar: SEMPRE abre `ApproveDialog` (nome + "Gerente da carteira"). Chama `admin_approve_seller_decision`
+  (`as never`: ainda não está em `types.ts`) com `_manager_mode` e `_expected_status` = situação mostrada. Opções em
+  `managerOptions`: com gerente atual → "Manter X" (padrão) ou "Passar para Y"; sem → "Gerente padrão: X", "Sem gerente"
+  (de verdade, modo `none`) ou "Vincular a Y"; leitura do atual falhou → `default` (o servidor mantém o atual se houver).
+  Senha só quando o servidor pede; cancelar a senha deixa o popup aberto com aviso. O texto do resultado vem da resposta
+  do servidor (`managerOutcome`).
+- Reprovar: `RejectDialog`, motivos prontos só do tipo de conta (`presetsFor`), 5 a 500. Antes de chamar
+  `admin_reject_kyc`, relê `profiles.account_status` e não manda nada se mudou (a RPC não confere: pedido ao banco).
+- A função nova não existir no servidor vira mensagem própria (`decisionError`), sem voltar para a antiga (que trocaria
+  "Sem gerente" pelo padrão).
+
+## Painel da equipe (`KycReviewPanel`)
+Continua com o desenho antigo (é usado fora do admin). Ganhou: erro de abertura traduzido sem nova tentativa no limite,
+aviso e trava quando o link de um documento falha, borda vermelha do motivo por classe (`kyc.css`), copiar documento
+só com dígitos.
+
+## Preview
+`mockClient.ts`: `admin_approve_seller_decision` (`?kauth=1` pede senha, `?kstale=1` finge decisão de outra pessoa) e
+um vínculo da Juliana (d001) com o Matheus para mostrar "Manter". Capturas em `/home/claude/capturas/admin-kyc-*.png`.
+
+## Pendente
+- `kyc` fora de `MIGRATED_TABS` (casca congelada): até entrar, a aba fica dentro do embrulho legado.
+- Anterior/próximo dentro da ficha ("3 de 12") não foi feito: ficou o "Analisar a próxima" depois de decidir.
+- Decisão em dois lugares (Verificações e Sellers, `useKycDecision`) continua; Sellers é de outra fatia.
+
+
+## Disputas do admin (MED Pix, Chargeback, Reembolsos, Pré-MED) no kit novo
+
+Arquivos: `src/features/admin-disputes/` (`DisputesCenter.tsx`, `DisputesList.tsx` = colunas/menu/linha do celular, `DisputeSheet.tsx`, `DecisionDialog.tsx` (novo), `OpenDisputeDialog.tsx`, `RefundDialog.tsx`, `SalePicker.tsx`, `useDisputeData.ts` (novo, todas as consultas), `disputesModel.ts`, `parts.tsx`, `disputes.css` (novo, prefixo `dsp-`)). Testes: `src/test/admin-disputes.test.tsx` (28). Mock do preview: bloco "Disputas do admin" no fim de `src/__preview__/mockClient.ts` (vendas das disputas de exemplo e `get_refund_fee_policy`; `?dfee=1` simula a regra que fica com a taxa).
+
+## Como a tela funciona
+- Uma tela só, título "Disputas", nos quatro ids. `typeForTab(id)` (model) dá o tipo inicial; `disputes` (se o coordenador criar o item único) abre com todos. O tipo é um `FilterSelect` trocável; a situação são `ViewTabs` (Em aberto, A favor do seller, Contra o seller, Todas) com as contagens do filtro atual (`summary`, que respeita tipo e busca).
+- Números do topo e etiqueta do cabeçalho: consulta própria `["admin-disputes","overview",tipo]` com `_search` nulo e `_page_size` 1 (não mudam com a busca; seguem o tipo).
+- A ficha (`DetailSheet`) recebe a linha clicada como `seed` e relê a disputa pelo id (`useDisputeOne`: a busca do servidor também procura pelo id, `_status all`, `_type null`). Por isso ela não fecha quando a linha sai da página e mostra "foi decidida enquanto a ficha estava aberta" quando outra pessoa decide. O canal em tempo real invalida `["admin-disputes"]` inteiro: lista, números, ficha, histórico e venda.
+- A venda vem de `transactions` (`select("*")`, mesmo caminho da ficha do seller) e serve para a ficha da venda (`TransactionSheet`, sem `onNavigate`), o telefone do comprador e a parte da taxa na decisão. A ficha do seller é a `SellerSheet` de sempre. As duas abrem por cima da ficha da disputa (ordem de abertura).
+- Decisão em popup próprio (`DecisionDialog`): quem ganha, taxa (só se perde), justificativa, e o bloco "Sai do saldo do seller: R$ X" calculado por `decisionPlan` = congelado + taxa da venda quando a regra de Configurações não devolve (`get_refund_fee_policy`: `return_fee` para tipo reembolso, `dispute_return_fee` para MED/chargeback; parte da taxa = `fee × (valor − reembolsado) / valor`, igual a `handle_dispute_balance`) + taxa da disputa. Regra não lida = não mostra total ("pelo menos"). Reembolso perdido: toast e aviso na ficha com "Abrir Reembolsos a confirmar" (o pedido nasce no banco, migration `20261220060000`). MED/chargeback perdido: "Não nasce pedido de repasse". Senha sempre (`useSensitiveConfirm`), como antes.
+- Erros do servidor passam por `disputeError` (mensagem com valor em reais não vira "Registro não encontrado" do `friendlyError`).
+
+## Armadilhas
+- `.au-sheet-sec > p` do kit pinta todo `<p>` filho direto de cinza 13px: as classes `dsp-text`/`dsp-meta`/`dsp-none` repetem o seletor com mais peso.
+- Itens de `disputesModel.ts`/`parts.tsx` usados por ~20 telas (`ToneTag`, `Info`, `Tone`, `dateLabel`, `typeLabel`, `methodLabel`, `statusInfo`) continuam iguais. `PAGE_COPY` e `decisionEffect` saíram (só esta tela usava).
+- Regras de venda espelham o servidor: disputa só em `approved/paid/completed` (não mais `partially_refunded`/`disputed`); reembolso também em `partially_refunded`; cartão aceita `credit_card`, `card`, `cartao` sem diferenciar maiúsculas.
+- Testes: o menu "Mais ações" abre com `keyDown Enter` no gatilho; o canal em tempo real do mock guarda o callback em `globalThis.__dspRealtime`.
+
+## Como testar
+`/home/claude/bin/testes src/test/admin-disputes.test.tsx`; capturas `/home/claude/capturas/admin-disputas-*.png` (`?tab=medpix|chargeback|refunds|premed`).

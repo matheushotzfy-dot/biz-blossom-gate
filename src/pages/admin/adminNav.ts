@@ -5,10 +5,10 @@
  */
 import {
   Shield, Zap, LayoutDashboard, Users, Package, AlertTriangle,
-  RotateCcw, ShieldAlert, CreditCard, ArrowDownToLine, Tag, GraduationCap,
+  ShieldAlert, CreditCard, ArrowDownToLine, Tag, GraduationCap,
   Activity, Settings, Bell, MessageSquare, UserCog, Coins, Bug, UserX, ShieldCheck,
   Package2, BarChart3, Trophy, Target, Gauge, Clock, Link as LinkIcon, PackageCheck,
-  TrendingUp, Wrench, Flag, Repeat, Share2, Handshake, Undo2, IdCard, Wallet, Inbox, ScrollText, ShieldQuestion, Award,
+  TrendingUp, Wrench, Flag, Repeat, Share2, Handshake, IdCard, Wallet, Inbox, ScrollText, Award,
   type LucideIcon,
 } from "lucide-react";
 import { differenceInCalendarDays, endOfDay, startOfDay, subDays } from "date-fns";
@@ -69,10 +69,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { id: "risk-compliance", label: "Antifraude", icon: ShieldCheck, employeeAccess: false, keywords: ["anti-fraude", "blacklist", "bloqueio", "velocidade"] },
       { id: "abuse-metrics", label: "Abuso e logins", icon: ShieldAlert, employeeAccess: false, keywords: ["tentativas de login", "ip", "auth"] },
-      { id: "medpix", label: "MED Pix", icon: AlertTriangle, employeeAccess: false, keywords: ["devolucao pix", "disputa"] },
-      { id: "chargeback", label: "Chargeback", icon: RotateCcw, employeeAccess: false, keywords: ["contestacao", "disputa", "cartao"] },
-      { id: "refunds", label: "Reembolsos", icon: Undo2, employeeAccess: false, keywords: ["estorno", "devolucao"] },
-      { id: "premed", label: "Pré-MED", icon: ShieldQuestion, employeeAccess: false, keywords: ["pre med", "disputa"] },
+      { id: "disputes", label: "Disputas", icon: AlertTriangle, employeeAccess: false, keywords: ["med pix", "pre med", "chargeback", "reembolso", "contestacao", "estorno", "devolucao pix", "disputa"] },
     ],
   },
   {
@@ -111,7 +108,12 @@ export const TABBAR_IDS = ["god-mode", "withdrawals", "sellers", "transactions"]
 /** Nome curto na barra de baixo, quando o do menu não cabe. */
 export const TABBAR_LABEL: Record<string, string> = { "god-mode": "Início" };
 
-export const ALL_TAB_IDS = new Set(NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.id)));
+/** Endereços antigos que abrem uma tela do menu já filtrada (as quatro abas de disputa viraram "Disputas"). */
+export const TAB_ALIASES: Readonly<Record<string, string>> = { medpix: "disputes", chargeback: "disputes", refunds: "disputes", premed: "disputes" };
+/** Id do item do menu de uma aba (o próprio id, ou o da tela que o apelido abre). */
+export function canonicalTab(tabId: string): string { return TAB_ALIASES[tabId] ?? tabId; }
+
+export const ALL_TAB_IDS = new Set([...NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.id)), ...Object.keys(TAB_ALIASES)]);
 export const EMPLOYEE_ALLOWED_TABS = new Set(NAV_SECTIONS.flatMap((s) => s.items.filter((i) => i.employeeAccess).map((i) => i.id)));
 export const DEFAULT_TAB = "god-mode";
 
@@ -121,7 +123,8 @@ export interface Access { isEmployee: boolean; hasSupportPerm: boolean }
 export function canOpenTab(tabId: string, { isEmployee, hasSupportPerm }: Access): boolean {
   if (!ALL_TAB_IDS.has(tabId)) return false;
   if (!isEmployee) return true;
-  return EMPLOYEE_ALLOWED_TABS.has(tabId) || (tabId === "support" && hasSupportPerm);
+  const id = canonicalTab(tabId);
+  return EMPLOYEE_ALLOWED_TABS.has(id) || (id === "support" && hasSupportPerm);
 }
 
 /** Aba que de fato abre para o `?tab=` da URL: desconhecida ou proibida cai na Visão geral (liberada para todos). */
@@ -160,7 +163,8 @@ export function searchTabs(sections: NavSection[], query: string): TabHit[] {
 
 /** Seção e nome de uma tela, para o caminho do cabeçalho. */
 export function tabPlace(tabId: string): { section: string; label: string } | null {
-  for (const s of NAV_SECTIONS) { const item = s.items.find((i) => i.id === tabId); if (item) return { section: s.label, label: item.label }; }
+  const id = canonicalTab(tabId);
+  for (const s of NAV_SECTIONS) { const item = s.items.find((i) => i.id === id); if (item) return { section: s.label, label: item.label }; }
   return null;
 }
 

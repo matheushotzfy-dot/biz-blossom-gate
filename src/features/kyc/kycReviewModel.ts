@@ -183,11 +183,12 @@ export function waitingLabel(iso: string | null, now = Date.now()): string {
   return `há ${d} ${d === 1 ? "dia" : "dias"}`;
 }
 
-export function formatDocNumber(type: "cpf" | "cnpj", value: string | null): string {
+/** Documento com pontuação; sem número volta `null` (a tela mostra "Não informado" e não oferece copiar). */
+export function formatDocNumber(type: "cpf" | "cnpj", value: string | null): string | null {
   const d = (value ?? "").replace(/\D/g, "");
   if (type === "cpf" && d.length === 11) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
   if (type === "cnpj" && d.length === 14) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
-  return value ?? "—";
+  return value && value.trim() ? value : null;
 }
 
 /** (44) 99888-7766; número fora do padrão brasileiro volta como veio. */
@@ -206,13 +207,31 @@ export function formatBytes(n: number): string {
 
 /** Erros das ações de análise em português. */
 export function reviewActionError(err: unknown): string {
+  // A ordem importa: "not authorized" e afins vêm depois das mensagens mais específicas.
   const raw = (err as { message?: string } | null)?.message ?? "";
   if (/reautentica|recent/i.test(raw)) return "Confirme sua senha para continuar.";
   if (/reason required/i.test(raw)) return "Explique o motivo em pelo menos 5 caracteres.";
-  if (/not pending/i.test(raw)) return "Esta conta não está mais esperando análise. Atualize a fila.";
+  if (/not pending|não está mais esperando/i.test(raw)) return "Esta conta não está mais esperando análise. Atualize a fila.";
   if (/access denied|admin only|not authorized/i.test(raw)) return "Você não tem permissão para analisar esta conta.";
   if (/not applied/i.test(raw)) return "A decisão não foi aplicada. Atualize e tente de novo.";
   if (/rate limit/i.test(raw)) return "Muitas aberturas seguidas. Espere alguns minutos.";
+  if (/not an active manager/i.test(raw)) return "Esse gerente não está mais ativo. Escolha outro ou deixe sem gerente.";
+  if (/escolha o gerente/i.test(raw)) return "Escolha o gerente que vai receber a conta.";
+  if (/seller not found/i.test(raw)) return "Esta conta não existe mais. Atualize a fila.";
+  if (/target is not seller/i.test(raw)) return "Esta conta é da equipe, não de um seller. A verificação não se aplica.";
   if (/fetch|network/i.test(raw)) return "Sem conexão. Tente de novo.";
   return "Não foi possível concluir. Tente de novo.";
+}
+
+/**
+ * Erro ao ABRIR a ficha (`get_kyc_review`). Cada tentativa conta no limite de aberturas, então no limite a tela
+ * não oferece "Tentar de novo" (só gastaria mais aberturas).
+ */
+export function reviewOpenError(err: unknown): { text: string; retry: boolean } {
+  const raw = (err as { message?: string } | null)?.message ?? "";
+  if (/rate limit/i.test(raw)) return { text: "Você abriu muitas verificações em pouco tempo. Espere alguns minutos e abra de novo.", retry: false };
+  if (/access denied|not authorized|admin only/i.test(raw)) return { text: "Sua conta não tem permissão para abrir esta verificação.", retry: false };
+  if (/seller not found/i.test(raw)) return { text: "Esta conta não existe mais.", retry: false };
+  if (/fetch|network/i.test(raw)) return { text: "Sem conexão com o servidor. Confira a internet e tente de novo.", retry: true };
+  return { text: "Tente de novo em instantes.", retry: true };
 }

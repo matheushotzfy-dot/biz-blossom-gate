@@ -24,7 +24,8 @@ describe("contratos de segurança", () => {
   it("observação interna do admin não volta para profiles (o seller lê a própria linha inteira)", () => {
     const offenders = source.filter((f) => /from\("profiles"\)\s*\.update\(\{[^}]*admin_notes/.test(f.text)).map((f) => f.path);
     expect(offenders).toEqual([]);
-    expect(lastMigrationWith(/seller_admin_notes/)).toMatch(/trg_zz_clear_profile_admin_notes/);
+    // A última migration que cita o gatilho tem de criá-lo (nenhuma depois o derruba).
+    expect(lastMigrationWith(/trg_zz_clear_profile_admin_notes/)).toMatch(/CREATE TRIGGER trg_zz_clear_profile_admin_notes/);
   });
 
   it("os pixels do checkout saem de uma view que o visitante consegue ler, sem token", () => {
@@ -137,7 +138,9 @@ describe("contratos do teste de ponta a ponta", () => {
 });
 
 describe("contratos da auditoria de 2026-11-28", () => {
-  const audit = () => lastMigrationWith(/admin_ban_seller\(_target uuid, _reason text\)/);
+  // Arquivo da auditoria de 2026-11-28 (trata de vários assuntos); o banimento é conferido na definição mais nova.
+  const audit = () => readFileSync(join(ROOT, "supabase", "migrations", "20261128100000_auditoria_seguranca_banco.sql"), "utf8");
+  const banFn = () => lastMigrationWith(/FUNCTION app_private\.admin_ban_seller\(_target uuid, _reason text\)/);
   const notices = () => lastMigrationWith(/guard_notification_update/);
 
   it("produto desativado ou apagado pela equipe não volta pelas mãos do seller", () => {
@@ -166,8 +169,9 @@ describe("contratos da auditoria de 2026-11-28", () => {
     const sql = audit();
     expect(sql).toMatch(/coupon_ip:/);
     expect(sql).toMatch(/assert_recent_auth\(\);/);
-    expect(sql).toMatch(/banned_until = now\(\) \+ interval '100 years'/);
-    expect(sql).toMatch(/PERFORM app_private\.revoke_user_sessions\(_target\)/);
+    expect(banFn()).toMatch(/assert_recent_auth\(\);/);
+    expect(banFn()).toMatch(/banned_until = now\(\) \+ interval '100 years'/);
+    expect(banFn()).toMatch(/PERFORM app_private\.revoke_user_sessions\(_target\)/);
     expect(sql).toMatch(/GRANT EXECUTE ON FUNCTION public\.revoke_user_sessions\(uuid\) TO service_role/);
     const ban = source.find((f) => f.path.endsWith("SellerSheet.tsx"))?.text ?? "";
     expect(ban).toMatch(/rpc\("admin_ban_seller"/);

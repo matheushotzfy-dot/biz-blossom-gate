@@ -1,82 +1,82 @@
-import { Button } from "@/components/ui/button";
-import { brl } from "@/features/admin-finance/types";
-import { cn } from "@/lib/utils";
-import { ToneTag } from "./parts";
-import { dateLabel, deadlineInfo, isActive, methodLabel, shortId, statusInfo, typeLabel, type DisputeItem } from "./disputesModel";
+import { Copy, CreditCard, UserRound } from "lucide-react";
+import { AdminButton, IdentityCell, MoneyCell, RowActions, RowMenu, StatusBadge, money, type Column, type RowMenuItem, type Tone } from "@/features/admin-ui";
+import { copyText } from "@/components/seller-ui/copy";
+import { dateLabel, deadlineInfo, deadlineTone, isActive, shortId, statusInfo, typeLabel, type DisputeItem, type Tone as OldTone } from "./disputesModel";
+import "./disputes.css";
 
-const DL_TEXT = { destructive: "text-destructive", warning: "text-warning", info: "text-info", success: "text-success", neutral: "text-muted-foreground" } as const;
+/** Tom antigo do modelo (usado por outras telas) para o tom do kit. */
+export const kitTone = (t: OldTone): Tone => (t === "success" ? "good" : t === "warning" ? "warn" : t === "destructive" ? "bad" : t === "info" ? "info" : "neutral");
 
-function Status({ d, now }: { d: DisputeItem; now: number }) {
-  const st = statusInfo(d); const dl = deadlineInfo(d, now);
+/** "17/12 às 01:36": sem o ano, que só ocupa espaço na tabela. */
+export const shortDate = (iso: string | null) => dateLabel(iso).replace(/\/\d{4} às/, " às");
+
+export const buyerOf = (d: Pick<DisputeItem, "buyer_name" | "buyer_email">) => d.buyer_name || d.buyer_email || "Comprador sem nome";
+
+/** Etiqueta da situação e, embaixo, o prazo (ativa) ou o dia da decisão (encerrada). */
+export function DisputeState({ d, now }: { d: DisputeItem; now: number }) {
+  const st = statusInfo(d);
+  const dl = deadlineInfo(d, now);
+  const tone = deadlineTone(d, now);
   return (
-    <div className="space-y-1">
-      <ToneTag tone={st.tone}>{st.label}</ToneTag>
-      {dl && st.label !== dl.label && <p className={cn("text-[12.5px] font-medium", DL_TEXT[dl.tone])}>{dl.label}</p>}
-      {!isActive(d) && d.resolved_at && <p className="text-[12.5px] text-muted-foreground">em {dateLabel(d.resolved_at)}</p>}
-    </div>
-  );
-}
-const Money = ({ d }: { d: DisputeItem }) => (
-  <>
-    <p className="text-[15px] font-bold tabular-nums text-foreground">{brl(d.amount)}</p>
-    {isActive(d) && d.held_amount > 0 && <p className="text-[12.5px] text-muted-foreground">{brl(d.held_amount)} congelados</p>}
-    {d.status === "resolved_buyer" && d.fee_amount > 0 && <p className="text-[12.5px] text-muted-foreground">+ taxa {brl(d.fee_amount)}</p>}
-  </>
-);
-const Sale = ({ d }: { d: DisputeItem }) => (
-  <>
-    <p className="truncate text-[14px] font-semibold text-foreground">{d.seller_name}</p>
-    <p className="truncate text-[13px] text-muted-foreground">{d.product_name || "Produto"}, {methodLabel(d.payment_method)}, venda {shortId(d.transaction_id)}</p>
-    <p className="truncate text-[13px] text-muted-foreground">Comprador: {d.buyer_name || d.buyer_email || "sem nome"}</p>
-  </>
-);
-const Action = ({ d, onOpen }: { d: DisputeItem; onOpen: (d: DisputeItem) => void }) => (
-  <Button type="button" size="sm" variant={isActive(d) ? "default" : "outline"} className="h-8 text-[12px]" onClick={() => onOpen(d)}
-    aria-label={`${isActive(d) ? "Analisar" : "Ver"} ${typeLabel(d.type)} de ${d.seller_name}`}>
-    {isActive(d) ? "Analisar" : "Ver detalhes"}
-  </Button>
-);
-
-export function DisputesTable({ rows, now, onOpen }: { rows: DisputeItem[]; now: number; onOpen: (d: DisputeItem) => void }) {
-  return (
-    <div className="hidden overflow-x-auto rounded-[12px] border border-border/60 xl:block">
-      <table className="w-full border-collapse text-left">
-        <thead><tr className="border-b border-border bg-muted/25 text-[12px] font-medium text-muted-foreground">
-          {["Tipo", "Valor", "Seller e venda", "Situação", "Aberta em", ""].map((h, i) => <th key={h + i} className="whitespace-nowrap px-4 py-3">{h}</th>)}
-        </tr></thead>
-        <tbody>
-          {rows.map((d) => (
-            <tr key={d.id} className={cn("border-b border-border/40 align-top last:border-b-0", !isActive(d) && "text-foreground/85")}>
-              <td className="whitespace-nowrap px-4 py-3.5 text-[14px] font-semibold text-foreground">{typeLabel(d.type)}</td>
-              <td className="whitespace-nowrap px-4 py-3.5"><Money d={d} /></td>
-              <td className="max-w-[340px] px-4 py-3.5"><Sale d={d} /></td>
-              <td className="px-4 py-3.5"><Status d={d} now={now} /></td>
-              <td className="whitespace-nowrap px-4 py-3.5 text-[13px] text-muted-foreground">{dateLabel(d.created_at)}</td>
-              <td className="px-4 py-3.5 text-right"><Action d={d} onOpen={onOpen} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <span className="dsp-state">
+      <StatusBadge tone={kitTone(st.tone)}>{st.label}</StatusBadge>
+      {dl && dl.label !== "Defesa enviada" && <span className="dsp-when" data-tone={tone}>{dl.label}</span>}
+      {!isActive(d) && d.resolved_at && <span className="dsp-when">em {shortDate(d.resolved_at)}</span>}
+    </span>
   );
 }
 
-export function DisputesCards({ rows, now, onOpen }: { rows: DisputeItem[]; now: number; onOpen: (d: DisputeItem) => void }) {
+export interface RowTools {
+  now: number;
+  onOpen: (d: DisputeItem) => void;
+  onOpenSale?: (d: DisputeItem) => void;
+  onOpenSeller?: (d: DisputeItem) => void;
+}
+
+/** "Mais ações" de uma disputa: abrir a venda e o seller nas fichas de sempre, copiar códigos. */
+export function disputeMenu(d: DisputeItem, t: Pick<RowTools, "onOpenSale" | "onOpenSeller">): RowMenuItem[] {
+  return [
+    ...(t.onOpenSale ? [{ label: "Abrir a venda", icon: CreditCard, onSelect: () => t.onOpenSale?.(d) }] : []),
+    ...(t.onOpenSeller && d.seller_user_id ? [{ label: "Abrir a ficha do seller", icon: UserRound, onSelect: () => t.onOpenSeller?.(d) }] : []),
+    { label: "Copiar código da venda", icon: Copy, separatorBefore: !!(t.onOpenSale || t.onOpenSeller), onSelect: () => { void copyText(d.transaction_id, "Código da venda copiado"); } },
+    { label: "Copiar código da disputa", icon: Copy, onSelect: () => { void copyText(d.id, "Código da disputa copiado"); } },
+  ];
+}
+
+export function disputeColumns(t: RowTools): Column<DisputeItem>[] {
+  return [
+    { key: "seller", header: "Seller e venda", cell: (d) => <IdentityCell primary={d.seller_name} secondary={`${d.product_name || "Produto"}, venda ${shortId(d.transaction_id)}`} /> },
+    { key: "type", header: "Tipo e abertura", card: "hide", cell: (d) => <IdentityCell primary={<span style={{ fontWeight: 500 }}>{typeLabel(d.type)}</span>} secondary={shortDate(d.created_at)} /> },
+    { key: "buyer", header: "Comprador", cell: (d) => <IdentityCell primary={<span style={{ fontWeight: 500 }}>{buyerOf(d)}</span>} secondary={d.buyer_name ? d.buyer_email ?? undefined : undefined} /> },
+    { key: "state", header: "Situação", card: "hide", cell: (d) => <DisputeState d={d} now={t.now} /> },
+    {
+      key: "amount", header: "Valor", align: "end", card: "aside",
+      cell: (d) => <MoneyCell value={money(d.amount)} tone={isActive(d) ? undefined : "soft"}
+        sub={isActive(d) && d.held_amount > 0 ? `${money(d.held_amount)} congelados` : d.status === "resolved_buyer" && d.fee_amount > 0 ? `mais ${money(d.fee_amount)} de taxa` : undefined} />,
+    },
+    {
+      key: "act", header: "", align: "end", width: 1,
+      cell: (d) => (
+        <RowActions>
+          {isActive(d) && <AdminButton size="sm" onClick={() => t.onOpen(d)} aria-label={`Analisar ${typeLabel(d.type)} de ${d.seller_name}`}>Analisar</AdminButton>}
+          <RowMenu label={`Mais ações da disputa de ${d.seller_name}`} items={disputeMenu(d, t)} />
+        </RowActions>
+      ),
+    },
+  ];
+}
+
+/** Linha de apoio da ficha do celular: situação, tipo e prazo. */
+export function disputeCardMeta(d: DisputeItem, now: number) {
+  const st = statusInfo(d);
+  const dl = deadlineInfo(d, now);
   return (
-    <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))] xl:hidden">
-      {rows.map((d) => (
-        <li key={d.id} className="flex min-w-0 flex-col gap-3 rounded-[12px] border border-border/60 p-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0"><p className="text-[12.5px] font-medium text-muted-foreground">{typeLabel(d.type)}</p><Money d={d} /></div>
-            <Status d={d} now={now} />
-          </div>
-          <div className="min-w-0"><Sale d={d} /></div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-3">
-            <p className="text-[12.5px] text-muted-foreground">Aberta em {dateLabel(d.created_at)}</p>
-            <Action d={d} onOpen={onOpen} />
-          </div>
-        </li>
-      ))}
-    </ul>
+    <>
+      <StatusBadge tone={kitTone(st.tone)}>{st.label}</StatusBadge>
+      <span>{typeLabel(d.type)}</span>
+      {dl && dl.label !== "Defesa enviada" ? <span className="dsp-when" data-tone={deadlineTone(d, now)}>{dl.label}</span> : <span>{shortDate(d.created_at)}</span>}
+    </>
   );
 }
+
+export const disputeRowLabel = (d: DisputeItem) => `Abrir ${typeLabel(d.type)} de ${d.seller_name}, ${money(d.amount)}`;

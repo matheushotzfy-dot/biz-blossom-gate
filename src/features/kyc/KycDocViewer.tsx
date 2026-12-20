@@ -13,7 +13,13 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR"
  * falta), aviso quando a mesma imagem foi enviada em dois lugares e visualizador com zoom, giro e navegação.
  * PDF abre em outra aba (o storage não pode ser incorporado na página por causa do CSP).
  */
-export function KycDocViewer({ documents, required, urls }: { documents: KycDocument[]; required: KycDocType[]; urls: Record<string, string> }) {
+export function KycDocViewer({ documents, required, urls, notices = true }: {
+  documents: KycDocument[];
+  required: KycDocType[];
+  urls: Record<string, string>;
+  /** `false`: quem usa mostra o aviso de arquivo repetido do seu jeito (o admin usa `Notice`). */
+  notices?: boolean;
+}) {
   const [openIdx, setOpenIdx] = useState<number | null>(null);
   const byType = new Map(documents.map((d) => [d.type, d]));
   const viewable = required.map((t) => byType.get(t)).filter((d): d is KycDocument => !!d && !isPdf(d));
@@ -28,7 +34,7 @@ export function KycDocViewer({ documents, required, urls }: { documents: KycDocu
 
   return (
     <div className="space-y-3">
-      {dups.map((g) => (
+      {notices && dups.map((g) => (
         <p key={g.join("-")} role="alert" className="flex items-start gap-2 rounded-[12px] bg-warning/10 px-3.5 py-2.5 text-[13px] font-medium text-warning">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           O mesmo arquivo foi enviado como {g.map((t) => KYC_DOC_LABEL[t].toLowerCase()).join(" e ")}. Confira antes de aprovar.
@@ -41,14 +47,14 @@ export function KycDocViewer({ documents, required, urls }: { documents: KycDocu
           return (
             <li key={type} className="min-w-0 overflow-hidden rounded-[14px] bg-card" style={{ border: "1px solid hsl(var(--border))" }}>
               {d ? (
-                <button type="button" onClick={() => open(d)} disabled={!url} className="group block w-full text-left" aria-label={`Abrir ${KYC_DOC_LABEL[type]}`}>
+                <button type="button" onClick={() => open(d)} disabled={!url} className="group block w-full text-left" aria-label={url ? `Abrir ${KYC_DOC_LABEL[type]}` : `${KYC_DOC_LABEL[type]}: o link do arquivo não foi gerado`}>
                   <span className="relative block aspect-[4/3] w-full overflow-hidden bg-muted/40">
                     {isPdf(d) ? (
                       <span className="grid h-full w-full place-items-center text-muted-foreground"><span className="flex flex-col items-center gap-1.5"><FileText className="h-9 w-9 text-primary" aria-hidden /><span className="text-[12px] font-semibold">PDF, abre em outra aba</span></span></span>
                     ) : url ? (
                       <img src={url} alt={KYC_DOC_LABEL[type]} loading="lazy" className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]" />
                     ) : (
-                      <span className="grid h-full w-full place-items-center text-muted-foreground"><ImageOff className="h-7 w-7" aria-hidden /></span>
+                      <span className="grid h-full w-full place-items-center text-muted-foreground"><span className="flex flex-col items-center gap-1.5"><ImageOff className="h-7 w-7" aria-hidden /><span className="text-[12px] font-semibold">Não abriu</span></span></span>
                     )}
                   </span>
                   <span className="block px-3 py-2.5">

@@ -18,14 +18,15 @@ import { LayoutDashboard } from "lucide-react";
 import { todayInSaoPaulo } from "@/components/period/periodMeta";
 import { AdminButton, AdminShell, AdminShellContext, Notice, ShellGate, SkeletonRows, type AdminShellInfo, type ShellNavItem, type ShellQueue } from "@/features/admin-ui";
 import { useAdminQueues } from "@/features/admin-ui/adminQueues";
-import { canOpenTab, resolveActiveTab, searchTabs, sectionsFor, tabPlace, PERIOD_TABS, SECTION_ICONS, TABBAR_IDS, TABBAR_LABEL } from "./adminNav";
+import { canOpenTab, canonicalTab, resolveActiveTab, searchTabs, sectionsFor, tabPlace, PERIOD_TABS, SECTION_ICONS, TABBAR_IDS, TABBAR_LABEL } from "./adminNav";
+import { typeForTab } from "@/features/admin-disputes/disputesModel";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 
 /**
  * Telas já refeitas no kit novo (`src/features/admin-ui`). As outras são embrulhadas em `.admin-shell`, que aproxima
  * do desenho novo o que elas escreveram à mão. Ao migrar uma aba, ponha o id aqui.
  */
-export const MIGRATED_TABS: ReadonlySet<string> = new Set(["god-mode", "transactions", "withdrawals", "refund-approvals", "sellers", "top-sellers", "inactive-sellers", "employees", "managers", "staff-commissions", "staff-requests"]);
+export const MIGRATED_TABS: ReadonlySet<string> = new Set(["god-mode", "transactions", "withdrawals", "refund-approvals", "sellers", "top-sellers", "inactive-sellers", "employees", "managers", "staff-commissions", "staff-requests", "kyc", "disputes", "medpix", "chargeback", "refunds", "premed"]);
 
 const AdminOverviewTab = lazy(() => import("./tabs/AdminOverviewTab"));
 const AdminSellersTab = lazy(() => import("./tabs/AdminSellersTab"));
@@ -336,7 +337,7 @@ export default function AdminDashboard() {
       <AdminShell
         tag={isEmployee ? "equipe" : "admin"}
         sections={shellSections}
-        activeId={activeTab}
+        activeId={canonicalTab(activeTab)}
         onNavigate={go}
         search={(q) => searchTabs(allSections, q)}
         tabbar={tabbar}
@@ -404,10 +405,10 @@ export default function AdminDashboard() {
                   <FinancialMetricsPanel profiles={profiles} />
                 </div>
               )}
-              {["medpix", "refunds", "chargeback", "premed"].includes(activeTab) && isAdmin && (
+              {["disputes", "medpix", "refunds", "chargeback", "premed"].includes(activeTab) && isAdmin && (
                 <DisputesCenter
                   onNavigate={(id) => go(id)}
-                  initialType={activeTab === "refunds" ? "refund" : activeTab === "premed" ? "pre_med_pix" : activeTab === "chargeback" ? "chargeback" : "medpix"}
+                  initialType={typeForTab(activeTab)}
                 />
               )}
               {activeTab === "employees" && isAdmin && <AdminEmployeesTab profiles={profiles} onReload={loadData} />}

@@ -1,0 +1,40 @@
+/* Aba Verificações do admin. Prefixo `ak-`, só tokens do kit (`--au-*`) e do tema. Nenhuma classe com a palavra
+   "border" no nome (a regra legada `[class*="border"]` repinta a borda). */
+
+/* Motivo da reprovação: o estado de erro precisa vencer a borda do `vp-field` (o reset legado usa !important). */
+html.vp-seller textarea.vp-field.ak-reason[aria-invalid="true"] { border-color: hsl(var(--destructive)) !important; }
+html.vp-seller textarea.vp-field.ak-reason[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px hsl(var(--destructive) / .18); }
+
+/* Avisos empilhados no topo da ficha. */
+.ak-notices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 16px; }
+.ak-notices:empty { display: none; }
+
+/* Lista "O que conferir" dentro do "Entenda". */
+.ak-check { margin: 0; padding: 0 0 0 18px; display: grid; gap: 4px; font-size: 13px; line-height: 1.45; }
+
+/* Envios: uma linha por envio, separada por fio. */
+.ak-subs { margin: 0; padding: 0; list-style: none; }
+.ak-subs > li { padding: 12px 0; font-size: 13.5px; line-height: 1.45; color: var(--au-ink); }
+.ak-subs > li + li { border-top: 1px solid var(--au-line); }
+.ak-subs > li:first-child { padding-top: 4px; }
+.ak-sub-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.ak-sub-head b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ak-sub-meta { margin-top: 2px; font-size: 12.5px; color: var(--au-soft); }
+.ak-sub-reason { margin-top: 4px; }
+
+/* Célula "Arquivos" da fila: âmbar quando falta. */
+.ak-files[data-short="true"] { color: var(--au-warn); font-weight: 600; }
+
+/* Linha do motivo da reprovada na tabela: uma linha só. */
+.ak-clip { display: block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Resultado depois de decidir. */
+.ak-done { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 20px; }
+.ak-done h3 { font-size: 15px; font-weight: 700; letter-spacing: -.01em; color: var(--au-ink); }
+.ak-done p { font-size: 14px; line-height: 1.5; color: var(--au-soft); }
+
+/* Entre 768 e 1099px a tabela fica apertada: nome e e-mail cortam com reticências (o texto inteiro fica no `title`
+   e na ficha). Abaixo de 768px a tabela vira ficha e nada corta. */
+@media (min-width: 768px) and (max-width: 1099px) {
+  .ak-fit { display: block; max-width: 168px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
