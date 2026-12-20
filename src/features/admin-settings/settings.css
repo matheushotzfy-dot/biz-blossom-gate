@@ -1,0 +1,57 @@
+/* Configurações do admin (prefixo `cfg-`). Só o que o kit não tem: campo com unidade, valor lido numa linha de
+   configuração e a lista do histórico. Tokens `--au-*` do kit; nenhuma classe com a palavra da borda no nome. */
+
+.cfg-pair { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 8px; }
+.cfg-num { position: relative; display: block; width: 136px; flex: none; }
+.cfg-num > span { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; font-size: 13px; color: var(--au-soft); pointer-events: none; }
+.cfg-num > span[data-side="start"] { left: 12px; }
+.cfg-num > span[data-side="end"] { right: 12px; }
+.cfg-num input.au-input.au-input.au-input { text-align: right; font-variant-numeric: tabular-nums; }
+.cfg-num[data-unit="brl"] input.au-input.au-input.au-input { padding-left: 38px; }
+.cfg-num[data-unit="pct"] input.au-input.au-input.au-input { padding-right: 30px; }
+.cfg-num[data-invalid="true"] input.au-input.au-input.au-input { border-color: var(--au-bad) !important; }
+.cfg-num[data-dirty="true"] input.au-input.au-input.au-input { border-color: hsl(var(--foreground) / .45) !important; font-weight: 600; }
+.cfg-field-label { display: block; margin: 0 0 4px; font-size: 12.5px; font-weight: 500; color: var(--au-soft); text-align: right; }
+.cfg-none { display: flex; align-items: center; justify-content: flex-end; width: 136px; height: var(--au-h); font-size: 13px; color: var(--au-soft); }
+
+.cfg-err { margin: 4px 0 0; font-size: 12.5px; font-weight: 600; color: var(--au-bad); }
+.cfg-value { font-size: 14px; font-weight: 700; color: var(--au-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cfg-value[data-soft="true"] { font-weight: 500; color: var(--au-soft); }
+.cfg-foot-lead { margin: 0 auto 0 0; font-size: 13px; color: var(--au-soft); }
+.cfg-foot-lead[data-tone="bad"] { color: var(--au-bad); font-weight: 600; }
+.cfg-stack { display: grid; gap: 20px; }
+.cfg-box-pad { padding: 4px 20px 16px; }
+
+/* Histórico na ficha lateral */
+.cfg-hist { margin: 0; padding: 0; list-style: none; }
+.cfg-hist > li { padding: 14px 0; }
+.cfg-hist > li + li { border-top: 1px solid hsl(var(--border) / .75); }
+.cfg-hist-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; }
+.cfg-hist-top b { font-size: 14px; font-weight: 600; color: var(--au-ink); }
+.cfg-hist-top span { font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.cfg-hist p { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--au-ink); overflow-wrap: anywhere; }
+.cfg-hist p[data-soft="true"] { color: var(--au-soft); }
+
+@media (max-width: 767px) {
+  .cfg-pair { justify-content: flex-start; width: 100%; }
+  .cfg-num, .cfg-none { width: calc(50% - 4px); }
+  .cfg-field-label { text-align: left; }
+  .cfg-none { justify-content: flex-start; }
+}
+
+/* Cabeçalho das colunas de taxa (computador) e rótulo de cada campo (celular). Larguras iguais às do `.cfg-num`. */
+.cfg-cols { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 20px 0; border-top: 1px solid hsl(var(--border) / .75); }
+.cfg-cols > span { width: 136px; font-size: 12.5px; font-weight: 600; color: var(--au-soft); text-align: right; }
+.cfg-cols + .au-set-row { border-top: 0; }
+.cfg-mlabel { display: none; }
+@media (max-width: 767px) {
+  .cfg-cols { display: none; }
+  .cfg-cols + .au-set-row { border-top: 1px solid hsl(var(--border) / .75); }
+  .cfg-num { padding-top: 20px; }
+  .cfg-mlabel { position: absolute; top: 0; left: 0; display: block; font-size: 12.5px; font-weight: 600; color: var(--au-soft); }
+  .cfg-num > span { top: 20px; }
+  .cfg-none { margin-top: 20px; }
+}
+/* Taxa só percentual fora dos meios conhecidos: o campo fica na coluna do percentual. */
+.cfg-gap { display: block; width: 136px; flex: none; }
+@media (max-width: 767px) { .cfg-gap { display: none; } }

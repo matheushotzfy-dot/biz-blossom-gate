@@ -20,13 +20,12 @@ import { AdminButton, AdminShell, AdminShellContext, Notice, ShellGate, Skeleton
 import { useAdminQueues } from "@/features/admin-ui/adminQueues";
 import { canOpenTab, canonicalTab, resolveActiveTab, searchTabs, sectionsFor, tabPlace, PERIOD_TABS, SECTION_ICONS, TABBAR_IDS, TABBAR_LABEL } from "./adminNav";
 import { typeForTab } from "@/features/admin-disputes/disputesModel";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 
 /**
  * Telas já refeitas no kit novo (`src/features/admin-ui`). As outras são embrulhadas em `.admin-shell`, que aproxima
  * do desenho novo o que elas escreveram à mão. Ao migrar uma aba, ponha o id aqui.
  */
-export const MIGRATED_TABS: ReadonlySet<string> = new Set(["god-mode", "transactions", "withdrawals", "refund-approvals", "sellers", "top-sellers", "inactive-sellers", "employees", "managers", "staff-commissions", "staff-requests", "kyc", "disputes", "medpix", "chargeback", "refunds", "premed"]);
+export const MIGRATED_TABS: ReadonlySet<string> = new Set(["god-mode", "transactions", "withdrawals", "refund-approvals", "sellers", "top-sellers", "inactive-sellers", "employees", "managers", "staff-commissions", "staff-requests", "kyc", "settings", "acquirers-panel", "fin-metrics", "disputes", "medpix", "chargeback", "refunds", "premed"]);
 
 const AdminOverviewTab = lazy(() => import("./tabs/AdminOverviewTab"));
 const AdminSellersTab = lazy(() => import("./tabs/AdminSellersTab"));
@@ -37,7 +36,7 @@ const DisputesCenter = lazy(() => import("@/features/admin-disputes/DisputesCent
 const RefundApprovalsTab = lazy(() => import("@/features/admin-finance/RefundApprovalsTab"));
 const StaffRequestsTab = lazy(() => import("@/features/admin-finance/StaffRequestsTab"));
 const AcquirersPanel = lazy(() => import("@/features/admin-finance/AcquirersPanel"));
-const FinancialMetricsPanel = lazy(() => import("@/features/admin-finance/FinancialMetricsPanel").then((m) => ({ default: m.FinancialMetricsPanel })));
+const FinancialMetricsTab = lazy(() => import("@/features/admin-finance/FinancialMetricsPanel"));
 const AdminTransactionsTab = lazy(() => import("./tabs/AdminTransactionsTab"));
 const AdminWithdrawalsTab = lazy(() => import("./tabs/AdminWithdrawalsTab"));
 const CouponsCenter = lazy(() => import("@/features/admin-coupons/CouponsCenter"));
@@ -396,15 +395,7 @@ export default function AdminDashboard() {
               {activeTab === "refund-approvals" && isAdmin && <RefundApprovalsTab />}
               {activeTab === "staff-requests" && isAdmin && <StaffRequestsTab profiles={profiles} />}
               {activeTab === "acquirers-panel" && isAdmin && <AcquirersPanel profiles={profiles} />}
-              {activeTab === "fin-metrics" && isAdmin && (
-                <div className="space-y-6">
-                  <AdminPageHeader
-                    title="Métricas financeiras"
-                    subtitle="Quanto entra, quanto sai e cada tipo de taxa, por período, seller e adquirente. O período daqui é próprio."
-                  />
-                  <FinancialMetricsPanel profiles={profiles} />
-                </div>
-              )}
+              {activeTab === "fin-metrics" && isAdmin && <FinancialMetricsTab profiles={profiles} />}
               {["disputes", "medpix", "refunds", "chargeback", "premed"].includes(activeTab) && isAdmin && (
                 <DisputesCenter
                   onNavigate={(id) => go(id)}

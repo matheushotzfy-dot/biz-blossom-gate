@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, MailCheck } from "lucide-react";
+import { MailCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
-import { PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
+import { Notice, SettingGroup, SettingRow } from "@/features/admin-ui";
 import { ReasonDialog } from "./ReasonDialog";
 import { SETTINGS_KEY, callRpc } from "./settingsApi";
-import { REASON_PRESETS, whenLabel, type SettingsData } from "./settingsModel";
+import { REASON_PRESETS, changedBy, type SettingsData } from "./settingsModel";
+import "./settings.css";
+
+/** O risco de deixar a confirmação desligada, numa frase (usado aqui e no aviso do topo de Configurações). */
+export const SIGNUP_RISK = "Sem confirmação de e-mail, qualquer pessoa cria conta com o e-mail de um comprador e recebe o acesso aos cursos dele.";
 
 export function SignupPanel({ data }: { data: SettingsData }) {
   const qc = useQueryClient();
@@ -16,24 +20,13 @@ export function SignupPanel({ data }: { data: SettingsData }) {
   const ask = (next: boolean) => { setLast(next); setTarget(next); };
 
   return (
-    <PremiumPanel title="Cadastro" icon={MailCheck}>
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0 flex-1 basis-[280px]">
-          <label htmlFor="settings-email-verification" className="text-[14.5px] font-semibold text-foreground">Exigir confirmação de e-mail</label>
-          <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">
-            {on ? "Quem cria conta precisa clicar no link enviado por e-mail antes de entrar." : "Quem cria conta entra na hora, sem confirmar o e-mail."}
-            {data.signup.configured && data.signup.updatedAt && ` Alterado ${whenLabel(data.signup.updatedAt)}${data.signup.updatedBy ? `, por ${data.signup.updatedBy}` : ""}.`}
-          </p>
-        </div>
-        <Switch id="settings-email-verification" checked={on} onCheckedChange={(v) => ask(v)} aria-label="Exigir confirmação de e-mail" />
-      </div>
-
+    <SettingGroup title="Cadastro" description="Como uma conta nova entra no painel.">
+      <SettingRow htmlFor="settings-email-verification" label="Exigir confirmação de e-mail"
+        hint={<>{on ? "Quem cria conta precisa clicar no link enviado por e-mail antes de entrar." : "Quem cria conta entra na hora, sem confirmar o e-mail."}{data.signup.configured && data.signup.updatedAt ? ` ${changedBy("Alterado", data.signup.updatedAt, data.signup.updatedBy)}` : ""}</>}
+        control={<Switch id="settings-email-verification" checked={on} onCheckedChange={(v) => ask(v)} aria-label="Exigir confirmação de e-mail" />} />
       {!on && (
-        <div role="note" className="mt-4 flex items-start gap-3 rounded-xl bg-warning/10 p-4 shadow-[inset_0_0_0_1px_hsl(var(--warning)/.35)]">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-          <p className="text-[13px] leading-relaxed text-foreground/90">
-            Com isso desligado, qualquer pessoa pode criar uma conta com o e-mail de um comprador e receber o acesso aos cursos dele. A entrega de acesso procura contas pelo e-mail. Deixe desligado só enquanto não houver envio de e-mail funcionando.
-          </p>
+        <div className="cfg-box-pad">
+          <Notice tone="warn" details={<p>A entrega de acesso procura contas pelo e-mail do comprador. Deixe desligado só enquanto não houver envio de e-mail funcionando: ligado sem envio, ninguém novo consegue entrar.</p>}>{SIGNUP_RISK}</Notice>
         </div>
       )}
 
@@ -53,6 +46,6 @@ export function SignupPanel({ data }: { data: SettingsData }) {
             : "Quem criar conta daqui para frente entra sem confirmar o e-mail. Qualquer pessoa pode usar o e-mail de um comprador e receber o conteúdo dele."}
         </p>
       </ReasonDialog>
-    </PremiumPanel>
+    </SettingGroup>
   );
 }

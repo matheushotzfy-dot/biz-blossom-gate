@@ -10,7 +10,7 @@ import { ReasonDialog } from "@/features/admin-settings/ReasonDialog";
 import { SellerPicker } from "@/features/admin-settings/SellerPicker";
 import { callRpc } from "@/features/admin-settings/settingsApi";
 import { RESERVE_KEY } from "./reserveApi";
-import { RESERVE_METHODS, checkDraft, ruleSummary, sameRule, toDraft, type DraftErrors, type ReserveDraft, type ReserveMethod, type ReserveRule, type ReserveScope } from "./reserveModel";
+import { RESERVE_METHODS, checkDraft, ruleSummary, sameRule, toDraft, type DraftErrors, type ReserveDraft, type ReserveMethod, type ReserveRule, type ReserveScope, type ReserveSeller } from "./reserveModel";
 
 const PRESETS = ["Ajuste de risco", "Conta nova", "Histórico de disputas", "Acordo comercial"] as const;
 
@@ -25,7 +25,11 @@ export interface ReserveDialogState {
 }
 
 /** Editor da retenção de saldo: a regra geral e, se quiser, uma própria por forma de pagamento. */
-export function ReserveDialog({ state, onClose, keptCount = 0, onSaved }: { state: ReserveDialogState | null; onClose: () => void; keptCount?: number; onSaved?: () => void }) {
+export function ReserveDialog({ state, onClose, keptCount = 0, onSaved, existing }: {
+  state: ReserveDialogState | null; onClose: () => void; keptCount?: number; onSaved?: () => void;
+  /** Regras próprias já conhecidas: escolher um seller que já tem regra preenche o formulário com a dele, em vez de sobrescrever às cegas. */
+  existing?: ReserveSeller[];
+}) {
   const qc = useQueryClient();
   const [draft, setDraft] = useState<ReserveDraft>(() => toDraft({ general_pct: 0, general_days: 30, pix_pct: null, pix_days: null, card_pct: null, card_days: null, boleto_pct: null, boleto_days: null }));
   const [seller, setSeller] = useState<SellerHit | null>(null);
@@ -37,10 +41,13 @@ export function ReserveDialog({ state, onClose, keptCount = 0, onSaved }: { stat
 
   const s = state ?? last;
   const global = s?.target === "global";
+  // seller escolhido na busca que já tem regra própria: o formulário passa a mostrar a regra dele
+  const picked = !global && !s?.seller && seller ? existing?.find((x) => x.user_id === seller.user_id) ?? null : null;
+  useEffect(() => { if (picked) setDraft(toDraft(picked)); }, [picked?.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
   const checked = checkDraft(draft);
   const errors: DraftErrors = "errors" in checked ? checked.errors : {};
   const rule = "rule" in checked ? checked.rule : null;
-  const unchanged = !!rule && !!s && sameRule(rule, s.rule) && (global ? scope === "new" || keptCount === 0 : s.own === true);
+  const unchanged = !!rule && !!s && (picked ? sameRule(rule, picked) : sameRule(rule, s.rule) && (global ? scope === "new" || keptCount === 0 : s.own === true));
   const problem = !global && !seller ? "Escolha o seller." : !rule ? "Corrija os campos marcados." : unchanged ? "Nada mudou na regra." : null;
   const who = global ? "da plataforma" : `de ${seller?.name ?? "seller"}`;
 
@@ -66,7 +73,10 @@ export function ReserveDialog({ state, onClose, keptCount = 0, onSaved }: { stat
           {seller?.email && seller.email !== seller.name && <p className="text-[13px] text-muted-foreground">{seller.email}</p>}
         </div>
       ) : (
-        <SellerPicker id="reserve-seller" value={seller} onChange={setSeller} error={touched && !seller ? "Escolha o seller." : null} />
+        <div>
+          <SellerPicker id="reserve-seller" value={seller} onChange={setSeller} error={touched && !seller ? "Escolha o seller." : null} />
+          {picked && <p className="mt-2 text-[13px] text-muted-foreground">Este seller já tem regra própria ({ruleSummary(picked)}). Ela aparece abaixo para você alterar.</p>}
+        </div>
       ))}
 
       <fieldset>
@@ -121,7 +131,8 @@ export function ReserveDialog({ state, onClose, keptCount = 0, onSaved }: { stat
           </p>
         </div>
       )}
-      {touched && problem && rule && <p role="alert" className="text-[13px] font-medium text-destructive">{problem}</p>}
+      {/* "Escolha o seller." já aparece embaixo da busca: aqui só o que não tem outro lugar */}
+      {touched && problem && rule && (global || seller) && <p role="alert" className="text-[13px] font-medium text-destructive">{problem}</p>}
     </ReasonDialog>
   );
 }

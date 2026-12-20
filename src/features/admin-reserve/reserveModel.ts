@@ -163,3 +163,13 @@ export function sellerHold(my: MyReserve, method: ReserveMethod): { active: bool
   const active = r.pct > 0 && (method !== "card" || r.days > my.cardReleaseDays);
   return { active, pct: active ? r.pct : 0, days: r.days, text: active ? `${fmtPct(r.pct)} de cada venda fica retido por ${fmtDays(r.days)}` : "Sem retenção" };
 }
+
+// ───────────── histórico na tela de Configurações ─────────────
+
+/** A última mudança da regra da plataforma que o servidor mandou (as 20 mais recentes, de todas as regras). */
+export const lastGlobalChange = (history: ReserveHistoryItem[]): ReserveHistoryItem | null =>
+  history.filter((h) => h.entity_id === "global" && h.action === "reserve_set").sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0))[0] ?? null;
+
+/** As mudanças de retenção no formato do histórico de Configurações. */
+export const reserveHistoryEntries = (history: ReserveHistoryItem[]) =>
+  history.map((h) => { const l = describeReserveHistory(h); return { id: `r-${h.id}`, at: h.created_at, admin: h.admin, title: l.title, detail: l.detail, reason: l.reason, topic: "reserve" as const }; });

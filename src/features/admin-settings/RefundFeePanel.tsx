@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Undo2 } from "lucide-react";
+import { Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
-import { PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
+import { Notice, SettingGroup, SettingRow, SkeletonRows, money } from "@/features/admin-ui";
 import { ReasonDialog } from "./ReasonDialog";
 import { SETTINGS_KEY, callRpc } from "./settingsApi";
-import { whenLabel } from "./settingsModel";
+import { changedBy } from "./settingsModel";
+import "./settings.css";
 
 export const REFUND_FEE_KEY = ["admin-settings", "refund-fee"] as const;
 export interface FeeRule { returnFee: boolean; updatedAt: string | null; updatedBy: string | null }
@@ -30,7 +31,7 @@ export function refundExample(returnFee: boolean, amount = 100, fee = 6) {
   return { amount, fee, sellerDebit: returnFee ? net : amount, platformKeeps: returnFee ? 0 : fee };
 }
 
-const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const brl = money;
 
 const RULES: Record<RuleId, {
   label: string; on: string; off: string; rpc: string; scope: string;
@@ -74,44 +75,29 @@ export function RefundFeePanel() {
     const m = RULES[id];
     const ex = refundExample(rule.returnFee);
     return (
-      <div key={id} className="py-4 first:pt-0 last:pb-0">
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0 flex-1 basis-[280px]">
-            <label htmlFor={`settings-fee-${id}`} className="text-[14.5px] font-semibold text-foreground">{m.label}</label>
-            <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">
-              {rule.returnFee ? m.on : m.off}
-              {rule.updatedAt && ` Alterado ${whenLabel(rule.updatedAt)}${rule.updatedBy ? `, por ${rule.updatedBy}` : ""}.`}
-            </p>
-          </div>
-          <Switch id={`settings-fee-${id}`} checked={rule.returnFee} onCheckedChange={(v) => { setAsk({ rule: id, next: v }); setOpen(true); }} aria-label={m.label} />
-        </div>
-        <p className="mt-2.5 text-[13px] text-foreground">
-          Venda de {brl(ex.amount)} com taxa de {brl(ex.fee)}: saem <strong className="font-semibold tabular-nums">{brl(ex.sellerDebit)}</strong> do saldo do seller e a plataforma fica com <strong className="font-semibold tabular-nums">{brl(ex.platformKeeps)}</strong>.
-        </p>
-      </div>
+      <SettingRow key={id} htmlFor={`settings-fee-${id}`} label={m.label}
+        hint={<>
+          {rule.returnFee ? m.on : m.off}{rule.updatedAt ? ` ${changedBy("Alterado", rule.updatedAt, rule.updatedBy)}` : ""}
+          <span style={{ display: "block", marginTop: 4, color: "var(--au-ink)" }}>
+            Venda de {brl(ex.amount)} com taxa de {brl(ex.fee)}: saem <strong className="font-semibold tabular-nums">{brl(ex.sellerDebit)}</strong> do saldo do seller e a plataforma fica com <strong className="font-semibold tabular-nums">{brl(ex.platformKeeps)}</strong>.
+          </span>
+        </>}
+        control={<Switch id={`settings-fee-${id}`} checked={rule.returnFee} onCheckedChange={(v) => { setAsk({ rule: id, next: v }); setOpen(true); }} aria-label={m.label} />} />
     );
   };
 
   return (
-    <PremiumPanel title="Taxa em reembolso, MED e chargeback" icon={Undo2}>
-      {q.isLoading ? (
-        <p className="flex items-center gap-2 py-3 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando as regras…</p>
-      ) : q.isError || !policy ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-foreground">
-          <span>Não foi possível carregar as regras de taxa.</span>
-          <button type="button" className="font-semibold text-primary hover:underline" onClick={() => void q.refetch()}>Tentar de novo</button>
-        </div>
-      ) : (
-        <>
-          <div className="divide-y divide-border">
+    <SettingGroup title="Taxa em reembolso, MED e chargeback"
+      description="Cada chave vale para o que acontecer depois da troca. Reembolso parcial segue a proporção; em MED e chargeback a taxa só entra na conta se o seller perder.">
+      {q.isLoading ? <SkeletonRows rows={2} label="Carregando as regras" />
+        : q.isError || !policy ? (
+          <div className="cfg-box-pad"><Notice tone="bad" action={{ label: "Tentar de novo", onClick: () => void q.refetch(), busy: q.isFetching }}>Não foi possível carregar as regras de taxa.</Notice></div>
+        ) : (
+          <>
             {row("refund", policy)}
             {row("dispute", policy.dispute)}
-          </div>
-          <p className="mt-4 text-[12.5px] leading-snug text-muted-foreground">
-            Cada chave vale para o que acontecer depois da troca. Reembolso parcial segue a proporção. Em MED e chargeback o líquido já fica congelado na abertura; a taxa só entra na conta se o seller perder.
-          </p>
-        </>
-      )}
+          </>
+        )}
 
       <ReasonDialog open={open} onClose={() => setOpen(false)} icon={<Undo2 className="h-5 w-5" />}
         title={ask.next ? meta.askOn : meta.askOff}
@@ -129,6 +115,6 @@ export function RefundFeePanel() {
             : "O seller passa a ser debitado do valor inteiro, taxa incluída. O que já foi decidido não muda."}
         </p>
       </ReasonDialog>
-    </PremiumPanel>
+    </SettingGroup>
   );
 }

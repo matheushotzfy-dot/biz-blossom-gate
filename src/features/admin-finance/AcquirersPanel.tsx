@@ -1,152 +1,193 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Landmark, Loader2, Network, Users } from "lucide-react";
+import { Landmark, Shuffle } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel, premiumTable } from "@/pages/admin/tabs/AdminPremium";
+import { ChoiceGrid, FieldLabel } from "@/components/seller-ui/form";
+import {
+  AdminButton, AdminPage, DataTable, DetailSheet, EmptyState, IdentityCell, InfoList, MoneyCell, Notice, ResultCount, Segmented, SheetSection, Stat, StatRow,
+  StatusBadge, Toolbar, count, money, percent, useLastValue, type Column, type Tone,
+} from "@/features/admin-ui";
+import type { SellerHit } from "@/features/admin-referrals/referralsModel";
+import { ReasonDialog } from "@/features/admin-settings/ReasonDialog";
+import { SellerPicker } from "@/features/admin-settings/SellerPicker";
+import { friendlyError } from "@/lib/friendlyError";
 import type { Tables } from "@/integrations/supabase/types";
-import { cn } from "@/lib/utils";
-import { brl, rpcErrorMessage } from "./types";
-import { SellerSelect } from "./SellerSelect";
-import { useSensitiveConfirm } from "./useSensitiveConfirm";
+import { rpcErrorMessage } from "./types";
 
 export interface AcqRow { id: string; name: string; is_active: boolean; priority: number | null; allow_failover: boolean; health_status: string | null; is_default: boolean; fee_percent: number; fee_fixed: number; sellers: number; tx_total: number; tx_paid: number; gross: number; acquirer_fee: number }
 interface Overview { default_id: string | null; sellers_on_default: number; acquirers: AcqRow[] }
+interface SellerAcq { current: { id?: string; name: string } | null }
 
-const HEALTH: Record<string, { label: string; cls: string }> = {
-  online: { label: "Online", cls: "border-success/40 bg-success/10 text-success" },
-  degraded: { label: "Instável", cls: "border-warning/40 bg-warning/10 text-warning" },
-  offline: { label: "Fora do ar", cls: "border-destructive/40 bg-destructive/10 text-destructive" },
-  maintenance: { label: "Em manutenção", cls: "border-border bg-muted/40 text-muted-foreground" },
+/** Janela fixa da tabela (a função recebe o período; a tela usa sempre os últimos 30 dias e diz isso). */
+export const ACQ_WINDOW_DAYS = 30;
+
+const HEALTH: Record<string, { label: string; tone: Tone }> = {
+  online: { label: "Online", tone: "good" },
+  degraded: { label: "Instável", tone: "warn" },
+  offline: { label: "Fora do ar", tone: "bad" },
+  maintenance: { label: "Em manutenção", tone: "neutral" },
 };
-/** Estado mostrado na tabela: desligada vence a saúde reportada. */
-export function acquirerStatus(a: Pick<AcqRow, "is_active" | "health_status">): { label: string; cls: string } {
-  if (!a.is_active) return { label: "Desligada", cls: "border-border bg-muted/40 text-muted-foreground" };
-  return HEALTH[a.health_status ?? "online"] ?? { label: a.health_status ?? "Online", cls: "border-border bg-muted/40 text-muted-foreground" };
+/** Situação mostrada na tabela: desligada vence a saúde reportada; valor que o banco não conhece não aparece cru. */
+export function acquirerStatus(a: Pick<AcqRow, "is_active" | "health_status">): { label: string; tone: Tone } {
+  if (!a.is_active) return { label: "Desligada", tone: "neutral" };
+  return HEALTH[a.health_status ?? "online"] ?? { label: "Situação desconhecida", tone: "neutral" };
 }
+/** Papel na ordem: a padrão é a primeira ativa da lista; "reserva" é a marcação `allow_failover` da adquirente ativa. */
+export const acquirerRole = (a: Pick<AcqRow, "is_default" | "is_active" | "allow_failover">) =>
+  a.is_default ? "Padrão agora" : a.is_active && a.allow_failover ? "Reserva" : null;
+export const conversion = (paid: number, total: number) => (total > 0 ? (paid * 100) / total : 0);
 
-/** Default + backup acquirers, per-seller assignment with history (recorded server-side). */
-export default function AcquirersPanel({ profiles }: { profiles: Tables<"profiles">[] }) {
-  const qc = useQueryClient();
-  const [seller, setSeller] = useState("");
-  const [target, setTarget] = useState("default");
-  const [reason, setReason] = useState("");
-  const [formError, setFormError] = useState("");
-  const { confirm, dialog } = useSensitiveConfirm();
+type Filter = "all" | "active" | "off";
+
+/** Adquirentes: ordem, situação e desempenho dos últimos 30 dias, e a troca da adquirente de um seller. */
+export default function AcquirersPanel(_props: { profiles?: Tables<"profiles">[] }) {
+  const [filter, setFilter] = useState<Filter>("all");
+  const [open, setOpen] = useState<AcqRow | null>(null);
+  const [swap, setSwap] = useState(false);
 
   const q = useQuery({ queryKey: ["acq-overview"], staleTime: 30_000, queryFn: async () => {
-    const to = new Date(); const from = new Date(Date.now() - 30 * 86400000);
+    const to = new Date(); const from = new Date(Date.now() - ACQ_WINDOW_DAYS * 86400000);
     const { data, error } = await supabase.rpc("get_acquirer_overview", { _from: from.toISOString(), _to: to.toISOString() });
     if (error) throw new Error(rpcErrorMessage(error));
     return data as unknown as Overview;
   } });
 
-  const acquirers = q.data?.acquirers ?? [];
-  const active = acquirers.filter((a) => a.is_active);
-  const current = profiles.find((p) => p.user_id === seller);
-  const currentName = current?.acquirer_id ? acquirers.find((a) => a.id === current.acquirer_id)?.name ?? "adquirente que não existe mais" : "Padrão da plataforma";
-  const sellerName = current?.full_name || current?.email || "o seller";
-  const targetName = target === "default" ? "a padrão da plataforma" : acquirers.find((a) => a.id === target)?.name ?? "a nova adquirente";
+  const all = q.data?.acquirers ?? [];
+  const active = all.filter((a) => a.is_active);
+  const rows = filter === "active" ? active : filter === "off" ? all.filter((a) => !a.is_active) : all;
+  const paid = all.reduce((n, a) => n + a.tx_paid, 0);
+  const tries = all.reduce((n, a) => n + a.tx_total, 0);
+  const def = all.find((a) => a.is_default);
+  const dash = q.isError ? "Indisponível" : "Carregando";
 
-  const assign = () => {
-    if (!seller) { setFormError("Escolha o seller."); return; }
-    if (reason.trim().length < 5) { setFormError("Explique o motivo em pelo menos 5 caracteres."); return; }
-    setFormError("");
-    confirm(`Trocar a adquirente de ${sellerName} para ${targetName}. Vendas antigas continuam marcadas na adquirente em que foram feitas.`, async () => {
-      const { error } = await supabase.rpc("admin_set_seller_acquirer", { _seller_id: seller, _new_acquirer_id: target === "default" ? undefined : target, _reason: reason.trim() });
-      if (error) { toast.error(rpcErrorMessage(error)); return; }
-      toast.success("Adquirente do seller atualizada"); setReason("");
-      void qc.invalidateQueries({ queryKey: ["acq-overview"] }); void qc.invalidateQueries({ queryKey: ["seller-acq"] });
-    });
-  };
+  const columns: Column<AcqRow>[] = [
+    { key: "name", header: "Adquirente", cell: (a) => <IdentityCell primary={a.name} secondary={acquirerRole(a) ?? undefined} /> },
+    { key: "order", header: "Ordem", tabular: true, card: "hide", cell: (a) => (a.priority ?? "Sem ordem") },
+    { key: "status", header: "Situação", card: "hide", cell: (a) => { const s = acquirerStatus(a); return <StatusBadge tone={s.tone}>{s.label}</StatusBadge>; } },
+    { key: "sellers", header: "Sellers", align: "end", tabular: true, cell: (a) => count(a.sellers) },
+    { key: "paid", header: "Aprovadas", align: "end", tabular: true, cell: (a) => `${count(a.tx_paid)} de ${count(a.tx_total)}` },
+    { key: "conv", header: "Conversão", align: "end", tabular: true, cell: (a) => percent(conversion(a.tx_paid, a.tx_total)) },
+    { key: "gross", header: "Volume", align: "end", card: "aside", cell: (a) => <MoneyCell value={money(a.gross)} tone={a.gross === 0 ? "soft" : undefined} /> },
+  ];
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <AdminPageHeader
-        eyebrow="Financeiro · Adquirentes"
-        title="Adquirentes"
-        subtitle="A padrão é a primeira ativa da lista. Se o seller não tiver adquirente própria, ou ela estiver fora do ar, a venda vai para a próxima reserva."
-      />
+    <AdminPage title="Adquirentes" description="Por onde as vendas são processadas. A padrão é a primeira ativa da lista."
+      actions={all.length > 0 ? <AdminButton variant="primary" icon={Shuffle} onClick={() => setSwap(true)}>Trocar adquirente de um seller</AdminButton> : undefined}>
+      <StatRow cols={4} label="Adquirentes">
+        <Stat label="Ativas" value={q.data ? count(active.length) : "—"} hint={q.data ? `de ${count(all.length)} ${all.length === 1 ? "cadastrada" : "cadastradas"}` : dash} tone={q.data && active.length === 0 ? "warn" : "neutral"} />
+        <Stat label="Padrão agora" value={q.data ? def?.name ?? "Nenhuma" : "—"} hint={q.data ? "primeira ativa da lista" : dash} />
+        <Stat label="Sellers na padrão" value={q.data ? count(q.data.sellers_on_default) : "—"} hint={q.data ? "sem adquirente própria" : dash} />
+        <Stat label="Conversão" value={q.data ? percent(conversion(paid, tries)) : "—"} hint={q.data ? `${count(paid)} aprovadas de ${count(tries)} em ${ACQ_WINDOW_DAYS} dias` : dash} />
+      </StatRow>
 
-      {q.isLoading ? <div className="flex h-32 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Carregando" /></div>
-      : q.isError ? (
-        <div role="alert" className="flex flex-col items-center gap-3 rounded-[12px] border border-destructive/30 bg-destructive/5 px-4 py-10 text-center">
-          <p className="text-[13px] font-semibold text-destructive">Não foi possível carregar as adquirentes.</p>
-          <p className="max-w-md text-[12px] text-muted-foreground">{(q.error as Error).message}</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void q.refetch()}>Tentar de novo</Button>
+      <Toolbar label="Filtrar adquirentes" end={<ResultCount>Desempenho dos últimos {ACQ_WINDOW_DAYS} dias</ResultCount>}>
+        <Segmented<Filter> label="Situação" value={filter} onChange={setFilter} options={[
+          { value: "all", label: "Todas", count: q.data ? all.length : null },
+          { value: "active", label: "Ativas", count: q.data ? active.length : null },
+          { value: "off", label: "Desligadas", count: q.data ? all.length - active.length : null },
+        ]} />
+      </Toolbar>
+
+      <DataTable<AcqRow> caption="Adquirentes, em ordem" columns={columns} rows={rows} rowKey={(a) => a.id}
+        onRowClick={setOpen} rowLabel={(a) => `Abrir ${a.name}`}
+        cardMeta={(a) => <><StatusBadge tone={acquirerStatus(a).tone}>{acquirerStatus(a).label}</StatusBadge><span>Ordem {a.priority ?? "sem ordem"}</span></>}
+        loading={q.isPending}
+        error={q.isError ? { title: "Não foi possível carregar as adquirentes.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch(), retrying: q.isFetching } : null}
+        empty={all.length === 0
+          ? <EmptyState icon={Landmark} title="Nenhuma adquirente cadastrada ainda" text="Sem adquirente os checkouts ficam indisponíveis e nenhuma cobrança é processada." />
+          : <EmptyState icon={Landmark} title="Nenhuma adquirente nesta situação" action={{ label: "Ver todas", onClick: () => setFilter("all") }} />} />
+
+      <AcquirerSheet row={open} onClose={() => setOpen(null)} />
+      <SwapDialog open={swap} onClose={() => setSwap(false)} acquirers={all} />
+    </AdminPage>
+  );
+}
+
+function AcquirerSheet({ row, onClose }: { row: AcqRow | null; onClose: () => void }) {
+  const a = useLastValue(row);
+  if (!a) return null;
+  const s = acquirerStatus(a);
+  return (
+    <DetailSheet open={!!row} onClose={onClose} title={a.name} subtitle={acquirerRole(a) ?? (a.is_active ? "Ativa" : "Desligada")} badge={{ tone: s.tone, label: s.label }}>
+      <div className="au-sheet-hero"><div><p>Volume aprovado em {ACQ_WINDOW_DAYS} dias</p><b>{money(a.gross)}</b></div></div>
+      <SheetSection title="Desempenho">
+        <InfoList items={[
+          { label: "Aprovadas", value: `${count(a.tx_paid)} de ${count(a.tx_total)}` },
+          { label: "Conversão", value: percent(conversion(a.tx_paid, a.tx_total)) },
+          { label: "Custo no período", value: money(a.acquirer_fee) },
+        ]} />
+      </SheetSection>
+      <SheetSection title="Cadastro">
+        <InfoList items={[
+          { label: "Ordem", value: a.priority ?? "Sem ordem" },
+          { label: "Taxa", value: `${Number(a.fee_percent ?? 0).toLocaleString("pt-BR")}% mais ${money(a.fee_fixed)}` },
+          { label: "Marcada como reserva", value: a.allow_failover ? "Sim" : "Não" },
+          { label: "Sellers com ela", value: count(a.sellers) },
+        ]} />
+      </SheetSection>
+      <SheetSection>
+        <Notice tone="info">Ligar, desligar, mudar a ordem e a taxa de uma adquirente ainda não são feitos por esta tela.</Notice>
+      </SheetSection>
+    </DetailSheet>
+  );
+}
+
+const PRESETS = ["Muitas recusas na adquirente atual", "Pedido do seller", "Teste de adquirente"] as const;
+
+/**
+ * Trocar a adquirente de um seller: busca no servidor (antes só os 2.000 perfis carregados pela casca), adquirente de
+ * hoje lida na hora (`get_seller_acquirer_history`, antes vinha do cache da casca e ficava velha depois de salvar),
+ * a mesma adquirente é recusada antes da senha, e motivo e senha passam pelo `ReasonDialog`.
+ */
+function SwapDialog({ open, onClose, acquirers }: { open: boolean; onClose: () => void; acquirers: AcqRow[] }) {
+  const qc = useQueryClient();
+  const [seller, setSeller] = useState<SellerHit | null>(null);
+  const [target, setTarget] = useState("default");
+  const [touched, setTouched] = useState(false);
+  useEffect(() => { if (open) { setSeller(null); setTarget("default"); setTouched(false); } }, [open]);
+
+  const cur = useQuery({
+    queryKey: ["acq-seller-current", seller?.user_id], enabled: open && !!seller, staleTime: 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("get_seller_acquirer_history", { _user_id: seller!.user_id });
+      if (error) throw new Error(rpcErrorMessage(error));
+      return (data ?? { current: null }) as unknown as SellerAcq;
+    },
+  });
+  // sem adquirente própria = "default"; resposta sem id cai no nome (nunca supõe que é a padrão)
+  const current = cur.data?.current ?? null;
+  const currentId = !cur.data ? null : !current ? "default" : current.id ?? acquirers.find((a) => a.name === current.name)?.id ?? null;
+  const active = acquirers.filter((a) => a.is_active);
+  const options = useMemo(() => [
+    { value: "default", label: "Padrão da plataforma", description: currentId === "default" ? "É a que ele usa hoje." : "Segue a primeira ativa da lista." },
+    ...active.map((a) => ({ value: a.id, label: a.name, description: currentId === a.id ? "É a que ele usa hoje." : acquirerStatus(a).label })),
+  ], [active, currentId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const targetName = target === "default" ? "a padrão da plataforma" : acquirers.find((a) => a.id === target)?.name ?? "a nova adquirente";
+  const problem = !seller ? "Escolha o seller." : cur.isPending ? "Carregando a adquirente atual." : cur.isError ? "Não foi possível ler a adquirente atual." : target === currentId ? "Esse seller já usa essa adquirente." : null;
+
+  return (
+    <ReasonDialog open={open} onClose={onClose} icon={<Shuffle className="h-5 w-5" />} title="Trocar adquirente de um seller"
+      subtitle="As vendas antigas continuam marcadas na adquirente em que foram feitas." confirmLabel="Salvar troca" reason="required" presets={PRESETS}
+      extraProblem={problem} onTouched={() => setTouched(true)}
+      confirmText={`Trocar a adquirente de ${seller?.name ?? "seller"} para ${targetName}. Vendas antigas continuam marcadas na adquirente em que foram feitas.`}
+      onSubmit={async (reason) => {
+        const { error } = await supabase.rpc("admin_set_seller_acquirer", { _seller_id: seller!.user_id, _new_acquirer_id: target === "default" ? undefined : target, _reason: reason });
+        if (error) throw new Error(rpcErrorMessage(error));
+        toast.success(`Adquirente de ${seller!.name} trocada para ${targetName}.`);
+        await Promise.all([qc.invalidateQueries({ queryKey: ["acq-overview"] }), qc.invalidateQueries({ queryKey: ["seller-acq"] }), qc.invalidateQueries({ queryKey: ["acq-seller-current"] })]);
+      }}>
+      <SellerPicker id="acq-seller" value={seller} onChange={setSeller} error={touched && !seller ? "Escolha o seller." : null} />
+      {seller && (
+        <div>
+          <FieldLabel hint={cur.isError ? undefined : cur.data ? `Hoje: ${cur.data.current?.name ?? "padrão da plataforma"}.` : "Lendo a adquirente de hoje."}>Nova adquirente</FieldLabel>
+          {cur.isError
+            ? <p role="alert" className="text-[13px] font-medium text-destructive">Não foi possível ler a adquirente atual. <button type="button" className="underline" onClick={() => void cur.refetch()}>Tentar de novo</button></p>
+            : <ChoiceGrid label="Nova adquirente" columns={1} value={target} onChange={setTarget} options={options} />}
+          {touched && problem && !cur.isError && !cur.isPending && <p role="alert" className="mt-1.5 text-[12.5px] font-medium text-destructive">{problem}</p>}
         </div>
-      ) : q.data && (
-        <>
-          <PremiumMetricGrid cols={3}>
-            <PremiumMetric icon={Landmark} label="Adquirentes ativas" value={String(active.length)} sub={`de ${acquirers.length} cadastradas`} tone={active.length > 0 ? "success" : "warning"} />
-            <PremiumMetric icon={Network} label="Padrão agora" value={acquirers.find((a) => a.is_default)?.name ?? "Nenhuma"} sub="primeira ativa da lista" />
-            <PremiumMetric icon={Users} label="Sellers na padrão" value={String(q.data.sellers_on_default)} sub="sem adquirente própria" />
-          </PremiumMetricGrid>
-
-          <PremiumPanel title="Ordem e desempenho" eyebrow="Últimos 30 dias" className="[&>div]:p-0">
-            {acquirers.length === 0 ? (
-              <PremiumEmpty icon={Landmark} title="Nenhuma adquirente cadastrada ainda" subtitle="Sem adquirente os checkouts ficam indisponíveis e nenhuma cobrança é processada. Quando houver, ela aparece aqui com a ordem de reserva." />
-            ) : (
-              <>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[820px] text-left text-[12.5px]">
-                    <thead className={premiumTable.headRow}><tr>{["Ordem", "Adquirente", "Status", "Sellers", "Aprovadas / total", "Conversão", "Volume", "Custo", "Taxa"].map((h, i) => <th key={h} className={cn(premiumTable.th, i > 2 && "text-right")}>{h}</th>)}</tr></thead>
-                    <tbody>
-                      {acquirers.map((a) => {
-                        const st = acquirerStatus(a);
-                        return (
-                          <tr key={a.id} className={cn(premiumTable.row, "tabular-nums")}>
-                            <td className={premiumTable.td}>{a.priority ?? "—"}</td>
-                            <td className={cn(premiumTable.td, "font-semibold")}>
-                              {a.name}
-                              {a.is_default && <span className="ml-2 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">Padrão</span>}
-                              {!a.is_default && a.is_active && a.allow_failover && <span className="ml-2 text-[11.5px] font-normal text-muted-foreground">Reserva</span>}
-                            </td>
-                            <td className={premiumTable.td}><span className={cn("rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold", st.cls)}>{st.label}</span></td>
-                            <td className={cn(premiumTable.td, "text-right")}>{a.sellers}</td>
-                            <td className={cn(premiumTable.td, "text-right")}>{a.tx_paid}/{a.tx_total}</td>
-                            <td className={cn(premiumTable.td, "text-right")}>{a.tx_total ? ((a.tx_paid * 100) / a.tx_total).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "0"}%</td>
-                            <td className={cn(premiumTable.td, "text-right")}>{brl(a.gross)}</td>
-                            <td className={cn(premiumTable.td, "text-right")}>{brl(a.acquirer_fee)}</td>
-                            <td className={cn(premiumTable.td, "text-right")}>{Number(a.fee_percent ?? 0).toLocaleString("pt-BR")}% + {brl(a.fee_fixed)}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="border-t border-border/50 px-5 py-3 text-[12px] text-muted-foreground">{q.data.sellers_on_default} {q.data.sellers_on_default === 1 ? "seller usa" : "sellers usam"} a padrão da plataforma.</p>
-              </>
-            )}
-          </PremiumPanel>
-        </>
       )}
-
-      <PremiumPanel title="Trocar adquirente de um seller">
-        <form className="space-y-4" noValidate onSubmit={(e) => { e.preventDefault(); assign(); }}>
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(3,minmax(0,1fr))]">
-            <div className="space-y-1"><Label className="text-[12px] font-medium text-muted-foreground">Seller</Label><SellerSelect profiles={profiles} value={seller} onChange={(v) => { setSeller(v); setFormError(""); }} /></div>
-            <div className="space-y-1"><Label className="text-[12px] font-medium text-muted-foreground">Nova adquirente</Label>
-              <Select value={target} onValueChange={setTarget}>
-                <SelectTrigger aria-label="Nova adquirente"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="default">Padrão da plataforma (com reserva)</SelectItem>
-                  {active.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
-                </SelectContent>
-              </Select></div>
-            <div className="space-y-1"><Label htmlFor="acq-reason" className="text-[12px] font-medium text-muted-foreground">Motivo</Label><Input id="acq-reason" maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); if (formError) setFormError(""); }} /></div>
-          </div>
-          {seller && <p className="text-[12.5px] text-muted-foreground">Hoje este seller usa: <span className="font-semibold text-foreground">{currentName}</span></p>}
-          {formError && <p role="alert" className="text-[12.5px] font-medium text-destructive">{formError}</p>}
-          <Button type="submit" disabled={!seller || q.isError}>Salvar troca</Button>
-        </form>
-      </PremiumPanel>
-      {dialog}
-    </div>
+    </ReasonDialog>
   );
 }

@@ -70,6 +70,14 @@ export const FEE_GROUPS: { id: FeeGroupId; title: string }[] = [
 ];
 
 export interface FeeLine extends FeeRow { label: string; hint?: string }
+
+/**
+ * "Taxa Boleto" só é lida como reserva quando "Taxa Fixa Boleto" não existe (`Taxas.tsx`): com as duas, a reserva
+ * nunca vale e a linha só confundia. Ela volta para a tela se um dia o fixo por venda deixar de existir.
+ */
+export const visibleFees = (fees: FeeRow[]): FeeRow[] =>
+  fees.some((f) => f.name === "Taxa Fixa Boleto") ? fees.filter((f) => f.name !== "Taxa Boleto") : fees;
+
 export function groupFees(fees: FeeRow[]): { id: FeeGroupId; title: string; lines: FeeLine[] }[] {
   const rank = (n: string) => Object.keys(FEE_META).indexOf(n);
   return FEE_GROUPS.map((g) => ({
@@ -81,6 +89,50 @@ export function groupFees(fees: FeeRow[]): { id: FeeGroupId; title: string; line
   })).filter((g) => g.lines.length > 0);
 }
 export const feeShortName = (name: string) => FEE_META[name]?.short ?? name;
+
+/** Uma linha da tela de taxas: a forma de pagamento com o percentual e o fixo lado a lado. */
+export interface FeeRowView { id: string; title: string; hint?: string; pct: FeeLine | null; fixed: FeeLine | null }
+const ROW_HINT: Partial<Record<FeeGroupId, string>> = {
+  withdrawal: "Descontada de cada saque pedido a partir de agora.",
+  other: "Para vendas que não são Pix, cartão nem boleto.",
+};
+
+/** Agrupa as taxas em linhas: Pix, Cartão, Boleto, Outros meios e Saque; taxa com nome desconhecido ganha a própria linha. */
+export function feeRows(fees: FeeRow[]): FeeRowView[] {
+  const rows: FeeRowView[] = [];
+  for (const g of groupFees(visibleFees(fees))) {
+    if (g.id === "extra") {
+      for (const l of g.lines) rows.push({ id: l.id, title: l.name, pct: l.fee_type === "percentage" ? l : null, fixed: l.fee_type === "fixed" ? l : null });
+      continue;
+    }
+    const pcts = g.lines.filter((l) => l.fee_type === "percentage");
+    const fixes = g.lines.filter((l) => l.fee_type === "fixed");
+    rows.push({ id: g.id, title: g.id === "withdrawal" ? "Saque" : g.title, hint: ROW_HINT[g.id], pct: pcts[0] ?? null, fixed: fixes[0] ?? null });
+    // mais de uma taxa do mesmo tipo no mesmo meio: as sobras ganham linha própria em vez de sumir
+    for (const l of [...pcts.slice(1), ...fixes.slice(1)]) rows.push({ id: l.id, title: `${g.title}, ${l.label.toLowerCase()}`, pct: l.fee_type === "percentage" ? l : null, fixed: l.fee_type === "fixed" ? l : null });
+  }
+  return rows;
+}
+
+export type FeeDraft = Record<string, string>;
+export const feeDraft = (fees: FeeRow[]): FeeDraft => Object.fromEntries(fees.map((f) => [f.id, feeInputText(f.value)]));
+
+/** Confere o rascunho inteiro: os erros por campo e a lista do que muda (na ordem da tela). */
+export function checkFeeDraft(fees: FeeRow[], draft: FeeDraft): { errors: Record<string, string>; changes: { fee: FeeRow; to: number }[] } {
+  const errors: Record<string, string> = {};
+  const changes: { fee: FeeRow; to: number }[] = [];
+  const order = feeRows(fees).flatMap((r) => [r.pct, r.fixed]).filter((f): f is FeeLine => !!f);
+  for (const f of order) {
+    const text = draft[f.id] ?? feeInputText(f.value);
+    const res = checkFee(text, f);
+    if ("error" in res) errors[f.id] = res.error;
+    else if (res.value !== f.value) changes.push({ fee: f, to: res.value });
+  }
+  return { errors, changes };
+}
+
+/** "Pix, percentual: de 5,99% para 4,99%" */
+export const feeChangeText = (c: { fee: FeeRow; to: number }) => `${feeShortName(c.fee.name)}: de ${fmtFee(c.fee.fee_type, c.fee.value)} para ${fmtFee(c.fee.fee_type, c.to)}`;
 
 export const feeLimit = (f: Pick<FeeRow, "fee_type" | "name">) => (f.fee_type === "percentage" ? 50 : f.name === "Taxa de Saque" ? 500 : 100);
 
@@ -113,8 +165,8 @@ export function checkTicket(value: number | null): string | null {
 
 export type TicketScope = "new" | "all";
 export const TICKET_SCOPES: { value: TicketScope; title: string; hint: (current: number, individual: number) => string }[] = [
-  { value: "new", title: "Só para quem criar conta depois", hint: (cur) => `Quem já tem conta continua com ${brl(cur)}.` },
-  { value: "all", title: "Para todos os sellers", hint: (_c, ind) => (ind > 0 ? `Apaga ${ind} ${ind === 1 ? "limite individual" : "limites individuais"}.` : "Ninguém tem limite individual hoje.") },
+  { value: "new", title: "Só para quem criar conta depois", hint: (cur) => `Quem já tem conta continua com ${brl(cur)}, guardado como limite próprio.` },
+  { value: "all", title: "Para todos os sellers", hint: (_c, ind) => (ind > 0 ? `Apaga ${ind} ${ind === 1 ? "limite próprio" : "limites próprios"}.` : "Ninguém tem limite próprio hoje.") },
 ];
 
 /* ───────── prazo do cartão ───────── */
@@ -137,7 +189,10 @@ export const REASON_PRESETS = {
 /* ───────── histórico ───────── */
 
 const d = (v: unknown) => (isObj(v) ? v : {});
-export interface HistoryLine { title: string; detail: string | null; reason: string | null }
+export type HistoryTopic = "fees" | "release" | "limits" | "refunds" | "crypto" | "reserve";
+export interface HistoryLine { title: string; detail: string | null; reason: string | null; topic: HistoryTopic }
+
+const fromTo = (a: string, b: string) => `De ${a} para ${b}`;
 
 export function describeHistory(h: HistoryItem): HistoryLine {
   const x = d(h.details);
@@ -145,24 +200,56 @@ export function describeHistory(h: HistoryItem): HistoryLine {
   switch (h.action) {
     case "platform_fee_update": {
       const kind: FeeKind = x.fee_type === "percentage" ? "percentage" : "fixed";
-      return { title: "Taxa alterada", detail: `${feeShortName(String(x.name ?? "Taxa"))}: ${fmtFee(kind, num(x.from))} → ${fmtFee(kind, num(x.to))}`, reason };
+      return { title: "Taxa alterada", detail: `${feeShortName(String(x.name ?? "Taxa"))}: de ${fmtFee(kind, num(x.from))} para ${fmtFee(kind, num(x.to))}`, reason, topic: "fees" };
     }
     case "custom_fees_reset": {
       const n = num(x.sellers);
-      return { title: "Taxas individuais zeradas", detail: `${n} ${n === 1 ? "seller voltou" : "sellers voltaram"} ao padrão`, reason };
+      return { title: "Taxas próprias zeradas", detail: `${n} ${n === 1 ? "seller voltou" : "sellers voltaram"} às taxas da plataforma`, reason, topic: "fees" };
     }
     case "max_ticket_set":
-      return { title: "Limite de ticket alterado", detail: `${brl(num(x.from))} → ${brl(num(x.to))}, ${x.scope === "all" ? "para todos" : "só para quem criar conta depois"}`, reason };
+      return { title: "Limite por venda alterado", detail: `${fromTo(brl(num(x.from)), brl(num(x.to)))}, ${x.scope === "all" ? "para todos" : "só para quem criar conta depois"}`, reason, topic: "limits" };
     case "card_release_set":
-      return { title: x.scope === "seller" ? "Prazo do cartão de um seller" : "Prazo padrão do cartão", detail: `${releaseLabel(num(x.from))} → ${releaseLabel(num(x.to))}`, reason };
+      return { title: x.scope === "seller" ? "Prazo do cartão de um seller" : "Prazo padrão do cartão", detail: fromTo(releaseLabel(num(x.from)), releaseLabel(num(x.to))), reason, topic: "release" };
     case "card_release_clear":
-      return { title: "Prazo individual removido", detail: `${releaseLabel(num(x.from))} → ${releaseLabel(num(x.to))} (padrão)`, reason };
+      return { title: "Prazo próprio removido", detail: `Voltou ao padrão, de ${releaseLabel(num(x.from))} para ${releaseLabel(num(x.to))}`, reason, topic: "release" };
     case "email_verification_set":
-      return { title: x.enabled === true ? "Confirmação de e-mail ligada" : "Confirmação de e-mail desligada", detail: null, reason };
+      return { title: x.enabled === true ? "Confirmação de e-mail ligada" : "Confirmação de e-mail desligada", detail: null, reason, topic: "limits" };
+    case "refund_fee_policy_set":
+      return { title: x.return_fee === false ? "Taxa fica com a plataforma no reembolso" : "Taxa volta a ser devolvida no reembolso", detail: null, reason, topic: "refunds" };
+    case "dispute_fee_policy_set":
+      return { title: x.return_fee === false ? "Taxa fica com a plataforma em MED e chargeback" : "Taxa volta a ser devolvida em MED e chargeback", detail: null, reason, topic: "refunds" };
+    case "crypto_terms_set":
+      return { title: "Condições do saque em cripto alteradas", detail: null, reason, topic: "crypto" };
     default:
-      return { title: "Mudança registrada", detail: null, reason };
+      return { title: "Mudança registrada", detail: null, reason, topic: "fees" };
   }
 }
+
+/** Uma entrada do histórico já pronta para a tela (configurações e retenção juntas). */
+export interface HistoryEntry { id: string; at: string; admin: string | null; title: string; detail: string | null; reason: string | null; topic: HistoryTopic }
+
+export const HISTORY_TOPICS: { value: "all" | HistoryTopic; label: string }[] = [
+  { value: "all", label: "Tudo" }, { value: "fees", label: "Taxas" }, { value: "release", label: "Prazo e retenção" }, { value: "limits", label: "Limite e cadastro" },
+];
+/** Prazo e retenção ficam juntos no filtro, como na tela. */
+export const topicMatches = (filter: "all" | HistoryTopic, topic: HistoryTopic) =>
+  filter === "all" || filter === topic || (filter === "release" && topic === "reserve");
+
+/** Junta e ordena do mais novo para o mais antigo. */
+export function mergeHistory(...lists: HistoryEntry[][]): HistoryEntry[] {
+  const seen = new Set<string>();
+  return lists.flat().filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)))
+    .sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+}
+
+export const settingsHistoryEntries = (items: HistoryItem[]): HistoryEntry[] =>
+  items.map((h) => { const l = describeHistory(h); return { id: `s-${h.id}`, at: h.created_at, admin: h.admin_name, title: l.title, detail: l.detail, reason: l.reason, topic: l.topic }; });
+
+/** "Alterado há 3 h, por Ana." */
+export const changedBy = (verb: string, at: string, by: string | null) => {
+  const when = whenLabel(at);
+  return `${verb} ${/^\d/.test(when) ? `em ${when}` : when}${by ? `, por ${by}` : ""}.`;
+};
 
 /** "há 3 min", "ontem às 14:05"… no horário de Brasília. */
 export function whenLabel(iso: string | null, now = Date.now()): string {

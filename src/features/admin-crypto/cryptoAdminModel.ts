@@ -44,11 +44,18 @@ export const toTermsDraft = (t: CryptoAdminTerms): TermsDraft => ({
   fee_pct: show(t.fee_pct), spread: show(t.spread, 4), quote_seconds: String(t.quote_seconds), min_usdt: show(t.min_usdt), first_limit: show(t.first_limit), daily_limit: show(t.daily_limit),
 });
 
-/** "5,5" e "5.5" valem; texto, vazio e número negativo não. */
-const read = (raw: string): number | null => {
-  const s = raw.trim().replace(/\./g, (m, i, all) => (all.includes(",") ? "" : m)).replace(",", ".");
+/**
+ * "5,5" e "5.5" valem; texto, vazio e número negativo não. Ponto seguido de grupos de três algarismos, sem vírgula,
+ * é milhar como no resto do painel ("10.000" = 10 mil, "1.000" = mil): antes virava casa decimal e "10.000" no
+ * limite do primeiro saque passava como R$ 10,00. "0.030" e "5.50" continuam decimais.
+ */
+export const readTermNumber = (raw: string): number | null => {
+  const t = raw.trim();
+  const thousands = !t.includes(",") && /^[1-9]\d{0,2}(\.\d{3})+$/.test(t);
+  const s = (thousands || t.includes(",") ? t.replace(/\./g, "") : t).replace(",", ".");
   return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null;
 };
+const read = readTermNumber;
 
 export function checkTermsDraft(d: TermsDraft): { terms: CryptoAdminTerms } | { errors: TermsErrors } {
   const v = { fee_pct: read(d.fee_pct), spread: read(d.spread), quote_seconds: read(d.quote_seconds), min_usdt: read(d.min_usdt), first_limit: read(d.first_limit), daily_limit: read(d.daily_limit) };

@@ -840,3 +840,56 @@ Arquivos: `src/features/admin-disputes/` (`DisputesCenter.tsx`, `DisputesList.ts
 
 ## Como testar
 `/home/claude/bin/testes src/test/admin-disputes.test.tsx`; capturas `/home/claude/capturas/admin-disputas-*.png` (`?tab=medpix|chargeback|refunds|premed`).
+
+
+## Admin: Configurações, Adquirentes e Métricas financeiras (kit novo, 2026-12-19)
+
+## Configurações (`settings`, `src/features/admin-settings/SettingsCenter.tsx`)
+- `AdminPage` + 4 números clicáveis (Taxa do Pix, Taxa do cartão, Prazo do cartão, Limite por venda) + aviso âmbar do
+  cadastro sem confirmação de e-mail (some na visão "Limite e cadastro", onde o mesmo aviso fica junto do interruptor)
+  + `ViewTabs`: Taxas, Prazo e retenção, Limite e cadastro, Reembolso e disputas, Saque em cripto, Exceções.
+- Ação do cabeçalho "Histórico" → `HistorySheet` (`HistoryPanel.tsx`): junta `get_admin_settings.history` e
+  `get_admin_reserve.history` (`mergeHistory`, `settingsHistoryEntries`, `reserveHistoryEntries`), filtro por assunto,
+  link para Auditoria. `describeHistory` já descreve `refund_fee_policy_set`, `dispute_fee_policy_set` e
+  `crypto_terms_set`, que o servidor ainda não manda. Nenhuma seta nos textos ("De X para Y").
+- Taxas (`FeesPanel.tsx`): rascunho do grupo inteiro (`feeDraft`/`checkFeeDraft`/`feeRows`), "Desfazer" e "Salvar taxas"
+  com UMA senha; depois chama `admin_set_platform_fee` uma vez por taxa, na ordem da tela. Falha no meio diz o que
+  ficou salvo. "Taxa Boleto" some quando "Taxa Fixa Boleto" existe (`visibleFees`; só é reserva em `Taxas.tsx`).
+  Taxa com nome desconhecido ganha linha própria. A taxa não pede motivo: a função não tem o parâmetro.
+- Prazo e retenção: `ReleaseDefaultRow` (`Segmented` D+1/7/15/30) e `ReservePanel` (agora `SettingGroup`). "Alterada
+  há…" da retenção vem de `lastGlobalChange(history)`: a linha global nasce com `updated_at` da migration.
+- Exceções: `ReleaseExceptions` e `ReserveExceptions` (`DataTable`; linha abre `SellerSheet`; "Alterar" + `RowMenu`
+  com "Abrir ficha do seller" e "Remover…"). `RESERVE_LIST_CAP = 100` (o servidor corta e não manda total).
+  `ReserveDialog` ganhou `existing`: escolher na busca um seller que já tem regra preenche com a dele.
+- `SellerDialog` (prazo próprio, também usado em `SellerSheetPanels`) barra o mesmo prazo antes da senha.
+  `TicketDialog` barra "para todos" + mesmo valor + ninguém com limite próprio.
+- CSS próprio em `settings.css` (prefixo `cfg-`). Campos de taxa: `.cfg-num`; cabeçalho de colunas `.cfg-cols`
+  (computador) e rótulo por campo `.cfg-mlabel` (celular).
+- Saque em cripto: `readTermNumber` (`cryptoAdminModel.ts`) lê "10.000" como 10 mil (antes 10).
+
+## Adquirentes (`acquirers-panel`, `src/features/admin-finance/AcquirersPanel.tsx`)
+- Ação principal "Trocar adquirente de um seller" → `ReasonDialog` com `SellerPicker` (servidor), adquirente atual lida
+  na hora por `get_seller_acquirer_history` (`current.id`; sem id compara pelo nome), `ChoiceGrid` das ativas, recusa a
+  mesma antes da senha. Não usa mais `profiles` da casca (prop mantida só por compatibilidade).
+- Tabela de 7 colunas + ficha (`AcquirerSheet`). Saúde desconhecida vira "Situação desconhecida". Período fixo de
+  30 dias escrito na barra (`ACQ_WINDOW_DAYS`).
+
+## Métricas financeiras (`fin-metrics`, `FinancialMetricsPanel.tsx` + `financialMetricsModel.ts` + `FinancialCharts.tsx`)
+- `FinancialMetricsPanel` é o corpo (também no painel do sócio, `allowSellerFilter={false}`); o default export
+  `FinancialMetricsTab` põe o `AdminPage`. `brDay`, `resolveRange`, `MAX_RANGE_DAYS` continuam exportados (usados por
+  `FinancialHistoryPanel` e `SellerRiskAnalysis`).
+- Período: usa `useAdminShell().period` se a aba entrar em `PERIOD_TABS`; senão `PeriodControl` próprio que guarda o
+  ATALHO (recalculado a cada render, não envelhece). `rangeToIso` = dias de São Paulo, fim exclusivo.
+- Com adquirente escolhida o terceiro número vira "Margem de taxas" (`result()`), porque saques e disputas não seguem
+  o filtro no banco; aviso de uma linha. Sem venda, só gráfico e tabela ficam vazios; extrato continua.
+- Gráfico único (Entradas ou Taxas). Extrato em três blocos (`finMetrics.css`, prefixo `fm-`). Tabela com três visões;
+  "Por seller" abre `SellerSheet`. "Exportar CSV" da visão aberta (`metricsCsv`, `;` e vírgula decimal, BOM).
+
+## Testes
+`admin-settings.test.tsx` (39), `admin-acquirers.test.tsx` (11), `financial-metrics-panel.test.tsx` (15),
+`reserve.test.tsx` (19), `admin-crypto.test.tsx` (8), `refund-fee-policy.test.tsx`, `crypto-withdraw.test.tsx`.
+Menus do Radix nos testes: abrir com `keyDown Enter` em loop (`openMenu`), como em `admin-staff-tab.test.tsx`.
+
+## Pendente na casca (congelada)
+`AdminDashboard.tsx`: pôr `settings`, `acquirers-panel`, `fin-metrics` em `MIGRATED_TABS` e trocar o bloco de
+`fin-metrics` (cabeçalho antigo + `m.FinancialMetricsPanel`) pelo default `FinancialMetricsTab`.

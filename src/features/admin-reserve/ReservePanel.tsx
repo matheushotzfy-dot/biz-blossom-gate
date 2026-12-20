@@ -1,132 +1,107 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
-import { brl } from "@/features/admin-finance/types";
+import {
+  AdminButton, DataTable, EmptyState, IdentityCell, Notice, RowActions, RowMenu, Section, SettingGroup, SettingRow, SkeletonRows, count, money, type Column,
+} from "@/features/admin-ui";
 import { ReasonDialog } from "@/features/admin-settings/ReasonDialog";
 import { callRpc } from "@/features/admin-settings/settingsApi";
-import { whenLabel } from "@/features/admin-settings/settingsModel";
-import { PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
+import { changedBy } from "@/features/admin-settings/settingsModel";
+import { friendlyError } from "@/lib/friendlyError";
 import { RESERVE_KEY, useAdminReserve } from "./reserveApi";
 import { ReserveDialog, type ReserveDialogState } from "./ReserveDialog";
-import { RESERVE_METHODS, describeReserveHistory, holdLabel, resolve, ruleSummary, type ReserveRule, type ReserveSeller } from "./reserveModel";
+import { RESERVE_METHODS, holdLabel, lastGlobalChange, resolve, ruleSummary, type ReserveRule, type ReserveSeller } from "./reserveModel";
+import "@/features/admin-settings/settings.css";
 
-/** A regra em quatro linhas: geral e cada forma de pagamento (com "segue a geral" quando não tem a própria). */
-export function RuleTable({ rule }: { rule: ReserveRule }) {
+/** O servidor corta a lista de regras próprias aqui e não manda o total (pedido ao coordenador). */
+export const RESERVE_LIST_CAP = 100;
+
+/**
+ * Retenção de saldo da plataforma: a regra geral e uma linha por forma de pagamento, quanto está retido agora e
+ * "Alterar regra". "Alterada há…" sai da última mudança da plataforma no histórico, porque a linha da regra nasce com
+ * a data da migration preenchida (antes a tela dizia "Alterada" sem ninguém ter alterado).
+ */
+export function ReservePanel() {
+  const q = useAdminReserve();
+  const [edit, setEdit] = useState<ReserveDialogState | null>(null);
+  const d = q.data;
+  const last = d ? lastGlobalChange(d.history) : null;
+
   return (
-    <dl className="divide-y divide-border/50 rounded-[16px] bg-muted/40 px-4">
-      <div className="flex items-center justify-between gap-4 py-3">
-        <dt className="text-[14px] font-semibold text-foreground">Regra geral</dt>
-        <dd className="text-[14px] font-semibold tabular-nums text-foreground">{holdLabel(rule.general_pct, rule.general_days)}</dd>
-      </div>
-      {RESERVE_METHODS.map((m) => {
-        const r = resolve(rule, m.id);
-        return (
-          <div key={m.id} className="flex items-center justify-between gap-4 py-3">
-            <dt className="text-[14px] text-foreground">{m.label}</dt>
-            <dd className="text-right text-[14px] tabular-nums">
-              {r.own ? <span className="font-semibold text-foreground">{holdLabel(r.pct, r.days)}</span> : <span className="text-muted-foreground">Segue a geral</span>}
-            </dd>
-          </div>
-        );
-      })}
-    </dl>
+    <SettingGroup title="Retenção de saldo"
+      description="Uma parte de cada venda fica retida por alguns dias antes de cair no saldo, como reserva para reembolsos e disputas. Vale para as vendas feitas depois da mudança."
+      footer={d ? <>
+        <p className="cfg-foot-lead">{last ? changedBy("Alterada", last.created_at, last.admin) : "Vale para quem não tem regra própria."}</p>
+        <AdminButton onClick={() => setEdit({ target: "global", seller: null, rule: d.global })}>Alterar regra</AdminButton>
+      </> : undefined}>
+      {!d ? (
+        q.isError
+          ? <div className="cfg-box-pad"><Notice tone="bad" action={{ label: "Tentar de novo", onClick: () => void q.refetch(), busy: q.isFetching }}>Não foi possível carregar a retenção de saldo. {friendlyError(q.error, "")}</Notice></div>
+          : <SkeletonRows rows={3} label="Carregando a regra" />
+      ) : (
+        <>
+          <SettingRow label="Regra geral" hint="Vale para toda forma de pagamento sem regra própria." control={<span className="cfg-value">{holdLabel(d.global.general_pct, d.global.general_days)}</span>} />
+          {RESERVE_METHODS.map((m) => {
+            const r = resolve(d.global, m.id);
+            return <SettingRow key={m.id} label={m.label} hint={m.id === "card" ? "No cartão a venda inteira já espera o prazo de liberação; a retenção só acrescenta algo se durar mais." : undefined}
+              control={r.own ? <span className="cfg-value">{holdLabel(r.pct, r.days)}</span> : <span className="cfg-value" data-soft="true">Segue a geral</span>} />;
+          })}
+          <SettingRow label="Retido agora" hint="Soma de todas as regras, inclusive as próprias de cada seller."
+            control={<span className="cfg-value" data-soft={d.heldCount === 0 ? "true" : undefined}>{d.heldCount === 0 ? "Nada retido" : `${money(d.heldTotal)} em ${count(d.heldCount)} ${d.heldCount === 1 ? "venda" : "vendas"}`}</span>} />
+          {d.keptCount > 0 && (
+            <SettingRow label="Contas na regra anterior" hint="Ficaram com a regra de antes na última mudança feita só para contas novas."
+              control={<span className="cfg-value">{count(d.keptCount)} {d.keptCount === 1 ? "conta" : "contas"}</span>} />
+          )}
+          <ReserveDialog state={edit} onClose={() => setEdit(null)} keptCount={d.keptCount} />
+        </>
+      )}
+    </SettingGroup>
   );
 }
 
-/** Painel de Configurações: retenção de saldo da plataforma, regras próprias por seller e as últimas mudanças. */
-export function ReservePanel() {
+/** Regras próprias de retenção: tabela com os sellers, "Alterar" e menu com "Remover regra própria". A linha abre a ficha do seller. */
+export function ReserveExceptions({ onOpenSeller }: { onOpenSeller: (userId: string) => void }) {
   const qc = useQueryClient();
   const q = useAdminReserve();
   const [edit, setEdit] = useState<ReserveDialogState | null>(null);
   const [remove, setRemove] = useState<ReserveSeller | null>(null);
   const [lastRemove, setLastRemove] = useState<ReserveSeller | null>(null);
   const d = q.data;
+  const rows = d?.sellers ?? [];
+  const capped = rows.length >= RESERVE_LIST_CAP;
+
+  const columns: Column<ReserveSeller>[] = [
+    { key: "who", header: "Seller", cell: (s) => <IdentityCell primary={s.name} secondary={s.email && s.email !== s.name ? s.email : undefined} /> },
+    { key: "rule", header: "Regra", cell: (s) => ruleSummary(s) },
+    {
+      key: "act", header: "", align: "end", cell: (s) => (
+        <RowActions>
+          <AdminButton size="sm" aria-label={`Alterar regra de ${s.name}`} onClick={() => setEdit({ target: "seller", seller: { user_id: s.user_id, name: s.name, email: s.email }, rule: s, own: true })}>Alterar</AdminButton>
+          <RowMenu label={`Mais ações da regra de ${s.name}`} items={[
+            { label: "Abrir ficha do seller", onSelect: () => onOpenSeller(s.user_id) },
+            { label: "Remover regra própria", danger: true, separatorBefore: true, onSelect: () => { setLastRemove(s); setRemove(s); } },
+          ]} />
+        </RowActions>
+      ),
+    },
+  ];
 
   return (
-    <PremiumPanel title="Retenção de saldo" icon={ShieldCheck}>
-      <p className="mb-5 max-w-3xl text-[13px] leading-relaxed text-muted-foreground">
-        Uma parte de cada venda fica retida por alguns dias antes de cair no saldo do seller, como reserva para reembolsos e disputas. A mudança vale só para as vendas feitas depois dela.
-      </p>
-
-      {!d ? (
-        q.isError ? <ErrorBlock title="Não foi possível carregar a retenção de saldo." error={q.error} onRetry={() => void q.refetch()} />
-          : <p className="flex items-center gap-2 py-6 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando a regra…</p>
-      ) : (
-        <>
-          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <div>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-[13px] font-semibold text-foreground">Regra da plataforma</h3>
-                  <p className="mt-0.5 text-[12.5px] text-muted-foreground">{d.global.updated_at ? `Alterada ${whenLabel(d.global.updated_at)}.` : "Ainda não alterada."}</p>
-                </div>
-                <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => setEdit({ target: "global", seller: null, rule: d.global })}><Pencil className="h-3.5 w-3.5" /> Alterar regra</Button>
-              </div>
-              <RuleTable rule={d.global} />
-              <p className="mt-3 text-[12.5px] leading-snug text-muted-foreground">
-                {d.heldCount === 0 ? "Nenhum valor retido por esta regra agora." : `${brl(d.heldTotal)} retidos agora, em ${d.heldCount} ${d.heldCount === 1 ? "venda" : "vendas"}.`}
-                {d.keptCount > 0 && ` ${d.keptCount} ${d.keptCount === 1 ? "conta ficou" : "contas ficaram"} com a regra anterior, da última mudança feita só para contas novas.`}
-              </p>
-            </div>
-
-            <div>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-[13px] font-semibold text-foreground">Regras próprias</h3>
-                  <p className="mt-0.5 text-[12.5px] text-muted-foreground">
-                    {d.sellers.length === 0 ? "Nenhum seller com regra definida pela equipe." : `${d.sellers.length} ${d.sellers.length === 1 ? "seller tem" : "sellers têm"} regra própria.`}
-                  </p>
-                </div>
-                <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => setEdit({ target: "seller", seller: null, rule: d.global })}><Plus className="h-3.5 w-3.5" /> Adicionar regra própria</Button>
-              </div>
-              {d.sellers.length > 0 && (
-                <ul className="divide-y divide-border/50">
-                  {d.sellers.map((s) => (
-                    <li key={s.user_id} className="flex items-center gap-3 py-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[14px] font-medium text-foreground">{s.name}</p>
-                        <p className="truncate text-[12.5px] text-muted-foreground">{ruleSummary(s)}</p>
-                      </div>
-                      <div className="flex shrink-0 gap-1">
-                        <Button type="button" variant="ghost" size="icon" className="h-9 w-9" title="Alterar regra" aria-label={`Alterar regra de ${s.name}`} onClick={() => setEdit({ target: "seller", seller: { user_id: s.user_id, name: s.name, email: s.email }, rule: s, own: true })}><Pencil className="h-4 w-4" /></Button>
-                        <Button type="button" variant="ghost" size="icon" className="h-9 w-9 text-destructive hover:text-destructive" title="Remover regra própria" aria-label={`Remover regra de ${s.name}`} onClick={() => { setLastRemove(s); setRemove(s); }}><Trash2 className="h-4 w-4" /></Button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-
-          {d.history.length > 0 && (
-            <div className="mt-6 border-t border-border/50 pt-5">
-              <h3 className="mb-2 text-[13px] font-semibold text-foreground">Últimas mudanças</h3>
-              <ol className="divide-y divide-border/50">
-                {d.history.slice(0, 6).map((h) => {
-                  const l = describeReserveHistory(h);
-                  return (
-                    <li key={h.id} className="py-3 first:pt-1 last:pb-0">
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-                        <p className="text-[14px] font-semibold text-foreground">{l.title}</p>
-                        <p className="text-[12.5px] text-muted-foreground">{whenLabel(h.created_at)}{h.admin ? `, por ${h.admin}` : ""}</p>
-                      </div>
-                      {l.detail && <p className="mt-0.5 text-[13px] text-foreground/85">{l.detail}</p>}
-                      {l.reason && <p className="mt-0.5 break-words text-[13px] text-muted-foreground">Motivo: {l.reason}</p>}
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          )}
-
-          <ReserveDialog state={edit} onClose={() => setEdit(null)} keptCount={d.keptCount} />
-          <RemoveReserveDialog seller={remove} last={lastRemove} onClose={() => setRemove(null)} globalRule={d.global} onDone={() => void qc.invalidateQueries({ queryKey: RESERVE_KEY })} />
-        </>
-      )}
-    </PremiumPanel>
+    <Section title="Retenção própria" count={d ? (capped ? `${RESERVE_LIST_CAP}+` : count(rows.length)) : undefined}
+      description="Sellers com uma regra definida pela equipe, no lugar da regra da plataforma."
+      action={d ? <AdminButton size="sm" onClick={() => setEdit({ target: "seller", seller: null, rule: d.global })}>Adicionar regra própria</AdminButton> : undefined}>
+      <DataTable<ReserveSeller> caption="Sellers com retenção própria" columns={columns} rows={rows} rowKey={(s) => s.user_id}
+        onRowClick={(s) => onOpenSeller(s.user_id)} rowLabel={(s) => `Abrir ficha de ${s.name}`}
+        loading={q.isPending}
+        error={q.isError ? { title: "Não foi possível carregar a retenção de saldo.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch(), retrying: q.isFetching } : null}
+        empty={<EmptyState icon={ShieldCheck} title="Nenhum seller com regra própria" text="Todos seguem a regra da plataforma." />}
+        footer={capped ? <span className="au-pager-text">Mostrando as {RESERVE_LIST_CAP} mudadas por último. Pode haver mais.</span> : undefined} />
+      {d && <>
+        <ReserveDialog state={edit} onClose={() => setEdit(null)} keptCount={d.keptCount} existing={d.sellers} />
+        <RemoveReserveDialog seller={remove} last={lastRemove} onClose={() => setRemove(null)} globalRule={d.global} onDone={() => void qc.invalidateQueries({ queryKey: RESERVE_KEY })} />
+      </>}
+    </Section>
   );
 }
 

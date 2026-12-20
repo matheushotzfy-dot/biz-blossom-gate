@@ -138,3 +138,23 @@ describe("admin: condições do saque em cripto", () => {
     expect(confirmSpy.mock.calls[0][0]).toMatch(/taxa de 4%, R\$ 0,05 em cima da cotação/);
   });
 });
+
+describe("admin: números das condições do cripto", () => {
+  it("ponto de milhar não vira casa decimal (antes '10.000' passava como R$ 10,00)", async () => {
+    const { readTermNumber, checkTermsDraft, toTermsDraft } = await import("@/features/admin-crypto/cryptoAdminModel");
+    expect(readTermNumber("10.000")).toBe(10000);
+    expect(readTermNumber("1.000")).toBe(1000);
+    expect(readTermNumber("6.000,50")).toBe(6000.5);
+    expect(readTermNumber("0.030")).toBe(0.03);
+    expect(readTermNumber("5.5")).toBe(5.5);
+    expect(readTermNumber("5,5")).toBe(5.5);
+    expect(readTermNumber("1.0000")).toBe(1);
+    expect(readTermNumber("abc")).toBeNull();
+    const base = { fee_pct: 5, spread: 0.03, quote_seconds: 90, min_usdt: 1, first_limit: 500, daily_limit: 6000 };
+    const out = checkTermsDraft({ ...toTermsDraft(base), first_limit: "10.000", daily_limit: "60.000" });
+    expect("terms" in out && out.terms).toMatchObject({ first_limit: 10000, daily_limit: 60000 });
+    // "6.000" no limite por dia não dá mais o erro falso de "menor que o primeiro saque"
+    const daily = checkTermsDraft({ ...toTermsDraft(base), daily_limit: "6.000" });
+    expect("terms" in daily && daily.terms.daily_limit).toBe(6000);
+  });
+});

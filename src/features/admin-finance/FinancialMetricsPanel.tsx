@@ -1,38 +1,23 @@
 import { useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  AlertTriangle, ArrowDownToLine, BadgePercent, CheckCircle2, Clock, Coins, Landmark, Loader2, MinusCircle,
-  PlusCircle, Receipt, RefreshCw, Scale, ShieldAlert, ShoppingBag, Snowflake, Tag, TrendingUp, Undo2, Wallet,
-} from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Download, Receipt } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { todayInSaoPaulo } from "@/components/period/periodMeta";
+import {
+  AdminButton, AdminPage, DataTable, EmptyState, ErrorState, FilterSelect, InfoList, MoneyCell, Notice, PeriodControl, Section, SellerFilter, SkeletonRows, Stat, StatRow,
+  Toolbar, ViewTabs, count, money, percent, useAdminShell, type AdminRange, type Column,
+} from "@/features/admin-ui";
+import type { SellerHit } from "@/features/admin-referrals/referralsModel";
+import { matchDatePreset, presetRange, type DatePresetId } from "@/pages/admin/adminNav";
+import { friendlyError } from "@/lib/friendlyError";
 import type { Tables } from "@/integrations/supabase/types";
-import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel, PremiumSegmented, premiumTable } from "@/pages/admin/tabs/AdminPremium";
-import { cn } from "@/lib/utils";
-import { brl, rpcErrorMessage } from "./types";
-import { SellerSelect } from "./SellerSelect";
-import { FinancialCharts } from "./FinancialCharts";
+import { FinancialChart, useFinancialSeries } from "./FinancialCharts";
+import { SellerSheet } from "./SellerSheet";
+import { dailyRows, methodRows, metricsCsv, noSales, outflowTotal, result, sellerRows, ymd, type Metrics, type TableRow } from "./financialMetricsModel";
+import { rpcErrorMessage } from "./types";
+import "./finMetrics.css";
 
-interface MethodRow { method: string; count: number; gross: number; fee: number; fee_percent: number; fee_fixed: number; acquirer_fee: number }
-interface Metrics {
-  totals: { count: number; all_count: number; conversion: number; gross: number; platform_fee: number; fee_percent: number; fee_fixed: number; acquirer_fee: number; seller_net: number; discounts: number; platform_profit: number };
-  methods: MethodRow[];
-  daily: { day: string; gross: number; fee: number; profit: number; count: number }[];
-  outflows: { refunds: number; chargebacks: number; dispute_holds: number; dispute_releases: number; adjust_credit: number; adjust_debit: number; med_lost: number; med_open: number; dispute_fees: number };
-  withdrawals: { paid_count: number; paid_amount: number; fee: number; pending_count: number; pending_amount: number; rejected_count: number };
-}
-
-const METHOD_LABEL: Record<string, string> = { pix: "Pix", card: "Cartão", credit_card: "Cartão", boleto: "Boleto", outro: "Outro" };
-const PRESETS = [
-  { value: "1", label: "Hoje" },
-  { value: "7", label: "7 dias" },
-  { value: "30", label: "30 dias" },
-  { value: "90", label: "90 dias" },
-  { value: "custom", label: "Personalizado" },
-];
 /** O banco recusa períodos maiores que isso. */
 export const MAX_RANGE_DAYS = 400;
 const DAY_MS = 86_400_000;
@@ -53,45 +38,36 @@ export function resolveRange(from: string, to: string): { error: string | null; 
   return { error: null, s: s.toISOString(), e: e.toISOString() };
 }
 
-function Group({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <section className="space-y-3" aria-label={title}>
-      <div>
-        <h3 className="font-display text-[14px] font-semibold tracking-tight text-foreground">{title}</h3>
-        {hint && <p className="mt-0.5 text-[12px] text-muted-foreground">{hint}</p>}
-      </div>
-      <PremiumMetricGrid cols={4}>{children}</PremiumMetricGrid>
-    </section>
-  );
+/** Intervalo do seletor (datas do calendário de São Paulo) para o que o banco recebe: do 00:00 do primeiro dia ao 00:00 do dia seguinte ao último, em -03:00. */
+export const rangeToIso = (range: AdminRange) => resolveRange(ymd(range.from), ymd(range.to));
+
+type View = "day" | "method" | "seller";
+const VIEW_FIRST: Record<View, string> = { day: "Dia", method: "Forma de pagamento", seller: "Seller" };
+
+/**
+ * Período próprio da tela. Guarda o atalho, não as datas: com a tela aberta de um dia para o outro, "Hoje" passa a
+ * ser o dia novo na próxima leitura (antes o atalho continuava aceso apontando para ontem).
+ */
+function useOwnPeriod(initial: DatePresetId = "30d") {
+  const [state, setState] = useState<{ preset: DatePresetId | null; range: AdminRange | null }>({ preset: initial, range: null });
+  const today = todayInSaoPaulo();
+  const range = state.preset ? presetRange(state.preset, today) : state.range!;
+  const onChange = (r: AdminRange) => { const p = matchDatePreset(r, todayInSaoPaulo()); setState(p ? { preset: p, range: null } : { preset: null, range: r }); };
+  return { range, onChange };
 }
 
-function SkeletonGrid() {
-  return (
-    <div className="space-y-6" role="status" aria-label="Carregando métricas">
-      {[0, 1, 2].map((g) => (
-        <div key={g} className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 sm:gap-4 xl:grid-cols-[repeat(4,minmax(0,1fr))]">
-          {[0, 1, 2, 3].map((i) => <div key={i} className="h-[104px] animate-pulse rounded-[12px] border border-border/60 bg-muted/30" />)}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** Platform money metrics by period, seller and acquirer. Values come from one server function. */
-export function FinancialMetricsPanel({ profiles, allowSellerFilter = true }: { profiles?: Tables<"profiles">[]; allowSellerFilter?: boolean }) {
-  const queryClient = useQueryClient();
-  const [preset, setPreset] = useState("30");
-  const [from, setFrom] = useState(() => brDay(new Date(Date.now() - 29 * DAY_MS)));
-  const [to, setTo] = useState(() => brDay(new Date()));
-  const [seller, setSeller] = useState("");
+/**
+ * Métricas financeiras (corpo): os números, o gráfico, o extrato e a tabela do período, por seller e adquirente.
+ * Também é usado pelo painel do sócio, sem o filtro de seller e sem a casca do admin.
+ */
+export function FinancialMetricsPanel({ allowSellerFilter = true }: { profiles?: Tables<"profiles">[]; allowSellerFilter?: boolean }) {
+  const shell = useAdminShell();
+  const own = useOwnPeriod();
+  const period = shell.period ?? own;
+  const [seller, setSeller] = useState<SellerHit | null>(null);
   const [acquirer, setAcquirer] = useState("all");
-
-  const pickPreset = (value: string) => {
-    setPreset(value);
-    if (value === "custom") return;
-    setFrom(brDay(new Date(Date.now() - (Number(value) - 1) * DAY_MS)));
-    setTo(brDay(new Date()));
-  };
+  const [view, setView] = useState<View>("day");
+  const [openSeller, setOpenSeller] = useState<string | null>(null);
 
   const acqs = useQuery({
     queryKey: ["acq-basic"], staleTime: 300_000,
@@ -102,138 +78,145 @@ export function FinancialMetricsPanel({ profiles, allowSellerFilter = true }: { 
     },
   });
 
-  const range = useMemo(() => resolveRange(from, to), [from, to]);
+  const range = rangeToIso(period.range);
+  const sellerId = allowSellerFilter ? seller?.user_id ?? "" : "";
+  const acq = acquirer === "all" ? "" : acquirer;
+  const byAcquirer = !!acq;
 
   const q = useQuery({
-    queryKey: ["fin-metrics", range.s, range.e, seller, acquirer], staleTime: 30_000, enabled: !range.error,
+    queryKey: ["fin-metrics", range.s, range.e, sellerId, acquirer], staleTime: 30_000, enabled: !range.error,
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_financial_metrics", { _from: range.s, _to: range.e, _seller: seller || undefined, _acquirer: acquirer === "all" ? undefined : acquirer });
+      const { data, error } = await supabase.rpc("get_financial_metrics", { _from: range.s, _to: range.e, _seller: sellerId || undefined, _acquirer: acq || undefined });
       if (error) throw new Error(rpcErrorMessage(error));
       return data as unknown as Metrics;
     },
   });
-
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["fin-series"] });
-    void q.refetch();
-  };
+  const series = useFinancialSeries(range.s, range.e, sellerId, acq, !range.error);
 
   const m = q.data;
-  const empty = !!m && m.totals.all_count === 0 && m.methods.length === 0;
-  const withSeller = allowSellerFilter && !!profiles;
+  const empty = !!m && noSales(m);
+  const res = m ? result(m, byAcquirer) : null;
+  const dash = q.isError ? "Indisponível" : "Carregando";
+
+  const rows: TableRow[] = useMemo(() => {
+    if (view === "seller") return series.data ? sellerRows(series.data) : [];
+    if (!m) return [];
+    return view === "day" ? dailyRows(m) : methodRows(m);
+  }, [view, m, series.data]);
+  const tableQ = view === "seller" ? series : q;
+
+  const columns: Column<TableRow>[] = [
+    { key: "label", header: VIEW_FIRST[view], cell: (r) => <span style={{ fontWeight: 600 }}>{r.label}</span> },
+    { key: "sales", header: "Vendas", align: "end", tabular: true, cell: (r) => count(r.sales) },
+    { key: "gross", header: "Volume", align: "end", card: "aside", cell: (r) => <MoneyCell value={money(r.gross)} /> },
+    { key: "fees", header: "Taxas", align: "end", tabular: true, cell: (r) => money(r.fees) },
+    ...(view === "seller" ? [] : [
+      { key: "cost", header: "Custo da adquirente", align: "end" as const, tabular: true, cell: (r: TableRow) => money(r.cost ?? 0) },
+      { key: "margin", header: "Margem de taxas", align: "end" as const, cell: (r: TableRow) => <MoneyCell value={money(r.margin ?? 0)} tone={(r.margin ?? 0) < 0 ? "bad" : undefined} /> },
+    ]),
+  ];
+
+  const exportCsv = () => {
+    if (rows.length === 0) { toast.error("Não há linhas para exportar nesta visão."); return; }
+    const url = URL.createObjectURL(new Blob([metricsCsv(VIEW_FIRST[view], rows)], { type: "text/csv;charset=utf-8;" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `metricas-${view === "day" ? "por-dia" : view === "method" ? "por-forma" : "por-seller"}-${ymd(period.range.from)}-a-${ymd(period.range.to)}.csv`; a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`${count(rows.length)} ${rows.length === 1 ? "linha exportada" : "linhas exportadas"}.`);
+  };
+
+  const acqOptions = [{ value: "all", label: "Todas as adquirentes" }, ...(acqs.data ?? []).map((a) => ({ value: a.id, label: a.name }))];
+  const allNote = byAcquirer ? " (todas as adquirentes)" : "";
 
   return (
-    <div className="space-y-6">
-      <section aria-label="Filtros" className="ax-toolbar">
-        <PremiumSegmented value={preset} options={PRESETS} onChange={pickPreset} />
-        <div className="space-y-1"><Label htmlFor="fm-from" className="text-[13px] font-medium text-muted-foreground">De</Label>
-          <Input id="fm-from" type="date" className="w-[150px]" value={from} max={to || undefined} onChange={(e) => { setPreset("custom"); setFrom(e.target.value); }} /></div>
-        <div className="space-y-1"><Label htmlFor="fm-to" className="text-[13px] font-medium text-muted-foreground">Até</Label>
-          <Input id="fm-to" type="date" className="w-[150px]" value={to} min={from || undefined} onChange={(e) => { setPreset("custom"); setTo(e.target.value); }} /></div>
-        {withSeller && (
-          <div className="min-w-[200px] flex-1 space-y-1"><Label className="text-[13px] font-medium text-muted-foreground">Seller</Label>
-            <SellerSelect profiles={profiles ?? []} value={seller} onChange={setSeller} allowAll /></div>
-        )}
-        <div className="min-w-[180px] flex-1 space-y-1"><Label className="text-[13px] font-medium text-muted-foreground">Adquirente</Label>
-          <Select value={acquirer} onValueChange={setAcquirer}>
-            <SelectTrigger aria-label="Adquirente"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todas</SelectItem>
-              {(acqs.data ?? []).map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <Button type="button" variant="outline" size="icon" onClick={refresh} disabled={q.isFetching} aria-label="Atualizar métricas" title="Atualizar métricas">
-          {q.isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-        </Button>
-        {acqs.isError && <p className="w-full text-xs text-muted-foreground">Não foi possível carregar a lista de adquirentes; o filtro "Todas" continua valendo.</p>}
-        {range.error && <p role="alert" className="w-full text-[13px] font-medium text-destructive">{range.error}</p>}
-      </section>
+    <div className="au-page-body">
+      <StatRow cols={4} label="Números do período">
+        <Stat label="Total que passou" value={m ? money(m.totals.gross) : "—"} hint={m ? (empty ? "Nenhuma venda no período" : `${count(m.totals.count)} aprovadas de ${count(m.totals.all_count)} tentativas`) : dash} />
+        <Stat label="Taxas que ficaram" value={m ? money(m.totals.platform_fee) : "—"} hint={m ? "Já sem a taxa devolvida em reembolso" : dash} />
+        <Stat label={res?.label ?? (byAcquirer ? "Margem de taxas" : "Lucro da plataforma")} value={res ? money(res.value) : "—"} hint={res?.hint ?? dash}
+          tone={res ? (res.value > 0 ? "good" : res.value < 0 ? "bad" : "neutral") : "neutral"} />
+        <Stat label="Saídas" value={m ? money(outflowTotal(m)) : "—"} hint={m ? "Reembolsos, chargebacks e MED" : dash} tone={m && outflowTotal(m) > 0 ? "bad" : "neutral"} />
+      </StatRow>
 
-      {!range.error && <FinancialCharts from={range.s} to={range.e} seller={seller} acquirer={acquirer === "all" ? undefined : acquirer} />}
+      {byAcquirer && <Notice tone="info">Saques, taxas de saque e taxas de disputa não seguem o filtro de adquirente: no extrato eles valem para todas.</Notice>}
+      {acqs.isError && <Notice tone="warn" action={{ label: "Tentar de novo", onClick: () => void acqs.refetch() }}>A lista de adquirentes não carregou; o filtro fica em todas.</Notice>}
+      {range.error && <Notice tone="bad">{range.error}</Notice>}
 
-      {range.error ? null
-      : q.isLoading ? <SkeletonGrid />
-      : q.isError ? (
-        <div role="alert" className="flex flex-col items-center gap-3 rounded-[12px] border border-destructive/30 bg-destructive/5 px-4 py-10 text-center">
-          <p className="text-[13px] font-semibold text-destructive">Não foi possível carregar as métricas.</p>
-          <p className="max-w-md text-[12px] text-muted-foreground">{(q.error as Error).message}</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void q.refetch()}>Tentar de novo</Button>
-        </div>
-      )
-      : m && (
-        empty ? <PremiumPanel><PremiumEmpty icon={Receipt} title="Nenhuma venda neste período" subtitle="Troque o período ou os filtros para ver os números." /></PremiumPanel> : (
+      <Toolbar label="Filtros das métricas" end={<AdminButton icon={Download} disabled={rows.length === 0} onClick={exportCsv}>Exportar CSV</AdminButton>}>
+        {!shell.period && <PeriodControl range={own.range} onChange={own.onChange} compact />}
+        {allowSellerFilter && <SellerFilter value={seller} onChange={setSeller} />}
+        <FilterSelect label="Filtrar por adquirente" value={acquirer} onChange={setAcquirer} options={acqOptions} />
+      </Toolbar>
+
+      {q.isError && !m ? (
+        <ErrorState title="Não foi possível carregar as métricas." text={friendlyError(q.error, "Tente de novo em instantes.")} onRetry={() => void q.refetch()} retrying={q.isFetching} />
+      ) : (
         <>
-          <Group title="Entradas" hint="Vendas aprovadas no período, incluindo as que depois foram reembolsadas ou contestadas (elas aparecem em Saídas).">
-            <PremiumMetric icon={Wallet} label="Total que passou" value={brl(m.totals.gross)} sub="vendas aprovadas" tone="primary" />
-            <PremiumMetric icon={ShoppingBag} label="Vendas aprovadas" value={String(m.totals.count)} sub={`de ${m.totals.all_count} tentativas`} />
-            <PremiumMetric icon={CheckCircle2} label="Conversão" value={`${m.totals.conversion.toLocaleString("pt-BR")}%`} sub="das tentativas" tone="success" />
-            <PremiumMetric icon={Coins} label="Líquido dos sellers" value={brl(m.totals.seller_net)} sub="depois das taxas" />
-          </Group>
-          <Group title="Taxas e lucro da plataforma">
-            <PremiumMetric icon={BadgePercent} label="Taxas cobradas" value={brl(m.totals.platform_fee)} sub="percentual + fixa" />
-            <PremiumMetric icon={BadgePercent} label="Taxa percentual" value={brl(m.totals.fee_percent)} />
-            <PremiumMetric icon={Receipt} label="Taxa fixa" value={brl(m.totals.fee_fixed)} />
-            <PremiumMetric icon={ArrowDownToLine} label="Taxas de saque" value={brl(m.withdrawals.fee)} sub="saques pagos" />
-            <PremiumMetric icon={Landmark} label="Custo das adquirentes" value={brl(m.totals.acquirer_fee)} tone="destructive" />
-            <PremiumMetric icon={Scale} label="Taxas de disputa" value={brl(m.outflows.dispute_fees)} />
-            <PremiumMetric icon={TrendingUp} label="Lucro da plataforma" value={brl(m.totals.platform_profit)} sub="depois dos custos" tone="success" />
-            <PremiumMetric icon={Tag} label="Descontos de cupom" value={brl(m.totals.discounts)} />
-          </Group>
-          <Group title="Saídas e saques">
-            <PremiumMetric icon={Undo2} label="Reembolsos" value={brl(m.outflows.refunds)} tone="destructive" />
-            <PremiumMetric icon={AlertTriangle} label="Chargebacks" value={brl(m.outflows.chargebacks)} tone="destructive" />
-            <PremiumMetric icon={ShieldAlert} label="MED perdido" value={brl(m.outflows.med_lost)} tone="destructive" />
-            <PremiumMetric icon={Snowflake} label="MED em aberto" value={brl(m.outflows.med_open)} sub="valor congelado agora" tone="warning" />
-            <PremiumMetric icon={ArrowDownToLine} label="Saques pagos" value={brl(m.withdrawals.paid_amount)} sub={`${m.withdrawals.paid_count} ${m.withdrawals.paid_count === 1 ? "saque" : "saques"}`} />
-            <PremiumMetric icon={Clock} label="Saques pendentes" value={brl(m.withdrawals.pending_amount)} sub={`${m.withdrawals.pending_count} ${m.withdrawals.pending_count === 1 ? "saque" : "saques"}`} tone="warning" />
-            <PremiumMetric icon={PlusCircle} label="Ajustes de crédito" value={brl(m.outflows.adjust_credit)} />
-            <PremiumMetric icon={MinusCircle} label="Ajustes de débito" value={brl(m.outflows.adjust_debit)} />
-          </Group>
+          <FinancialChart q={series} />
 
-          <PremiumPanel title="Por forma de pagamento" className="[&>div]:p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-[12.5px]">
-                <thead className={premiumTable.headRow}><tr>{["Método", "Vendas", "Volume", "Taxa total", "Taxa %", "Taxa fixa", "Custo adquirente", "Lucro"].map((h, i) => <th key={h} className={cn(premiumTable.th, i > 0 && "text-right")}>{h}</th>)}</tr></thead>
-                <tbody>
-                  {m.methods.length === 0 ? <tr><td colSpan={8} className="px-5 py-8 text-center text-muted-foreground">Sem vendas aprovadas no período</td></tr>
-                  : m.methods.map((r) => (
-                    <tr key={r.method} className={cn(premiumTable.row, "tabular-nums")}>
-                      <td className={cn(premiumTable.td, "font-semibold")}>{METHOD_LABEL[r.method] ?? r.method}</td>
-                      <td className={cn(premiumTable.td, "text-right")}>{r.count}</td>
-                      <td className={cn(premiumTable.td, "text-right")}>{brl(r.gross)}</td>
-                      <td className={cn(premiumTable.td, "text-right")}>{brl(r.fee)}</td>
-                      <td className={cn(premiumTable.td, "text-right")}>{brl(r.fee_percent)}</td>
-                      <td className={cn(premiumTable.td, "text-right")}>{brl(r.fee_fixed)}</td>
-                      <td className={cn(premiumTable.td, "text-right")}>{brl(r.acquirer_fee)}</td>
-                      <td className={cn(premiumTable.td, "text-right font-semibold")}>{brl(r.fee - r.acquirer_fee)}</td>
-                    </tr>))}
-                </tbody>
-              </table>
-            </div>
-          </PremiumPanel>
+          <Section boxed title="Extrato do período" description="Taxas percentual e fixa são as cobradas na venda, antes das devoluções. O lucro não desconta a comissão dos gerentes. Saques contam pelo dia do pedido; MED em aberto é o valor de agora.">
+            {!m ? <SkeletonRows rows={4} label="Carregando o extrato" /> : (
+              <div className="fm-ledger">
+                <section aria-label="Entradas">
+                  <h3>Entradas</h3>
+                  <InfoList items={[
+                    { label: "Vendas aprovadas", value: `${count(m.totals.count)} de ${count(m.totals.all_count)}` },
+                    { label: "Conversão", value: percent(m.totals.conversion) },
+                    { label: "Líquido dos sellers", value: money(m.totals.seller_net) },
+                    { label: "Descontos de cupom", value: money(m.totals.discounts) },
+                  ]} />
+                </section>
+                <section aria-label="Taxas e custos">
+                  <h3>Taxas e custos</h3>
+                  <InfoList items={[
+                    { label: "Taxa percentual cobrada", value: money(m.totals.fee_percent) },
+                    { label: "Taxa fixa cobrada", value: money(m.totals.fee_fixed) },
+                    { label: "Custo das adquirentes", value: money(m.totals.acquirer_fee) },
+                    { label: `Taxas de saque${allNote}`, value: money(m.withdrawals.fee) },
+                    { label: `Taxas de disputa${allNote}`, value: money(m.outflows.dispute_fees) },
+                  ]} />
+                </section>
+                <section aria-label="Saídas e saques">
+                  <h3>Saídas e saques</h3>
+                  <InfoList items={[
+                    { label: "Reembolsos", value: money(m.outflows.refunds) },
+                    { label: "Chargebacks", value: money(m.outflows.chargebacks) },
+                    { label: "MED perdido", value: money(m.outflows.med_lost) },
+                    { label: "MED em aberto hoje", value: money(m.outflows.med_open), tone: m.outflows.med_open > 0 ? "warn" : undefined },
+                    { label: `Saques pagos${allNote}`, value: `${money(m.withdrawals.paid_amount)} em ${count(m.withdrawals.paid_count)} ${m.withdrawals.paid_count === 1 ? "saque" : "saques"}` },
+                    { label: `Saques pendentes${allNote}`, value: `${money(m.withdrawals.pending_amount)} em ${count(m.withdrawals.pending_count)} ${m.withdrawals.pending_count === 1 ? "saque" : "saques"}` },
+                    { label: "Ajustes de crédito", value: money(m.outflows.adjust_credit) },
+                    { label: "Ajustes de débito", value: money(m.outflows.adjust_debit) },
+                  ]} />
+                </section>
+              </div>
+            )}
+          </Section>
 
-          <PremiumPanel title="Dia a dia" className="[&>div]:p-0">
-            <div className="max-h-80 overflow-auto">
-              <table className="w-full min-w-[480px] text-left text-[12.5px]">
-                <thead className={premiumTable.headRow}><tr>{["Dia", "Vendas", "Volume", "Taxas", "Lucro"].map((h, i) => <th key={h} className={cn(premiumTable.th, i > 0 && "text-right")}>{h}</th>)}</tr></thead>
-                <tbody>
-                  {m.daily.length === 0 ? <tr><td colSpan={5} className="px-5 py-8 text-center text-muted-foreground">Sem vendas aprovadas no período</td></tr>
-                  : m.daily.map((d) => (
-                    <tr key={d.day} className={cn(premiumTable.row, "tabular-nums")}>
-                      <td className={premiumTable.td}>{d.day.split("-").reverse().join("/")}</td>
-                      <td className={cn(premiumTable.td, "text-right")}>{d.count}</td>
-                      <td className={cn(premiumTable.td, "text-right")}>{brl(d.gross)}</td>
-                      <td className={cn(premiumTable.td, "text-right")}>{brl(d.fee)}</td>
-                      <td className={cn(premiumTable.td, "text-right font-semibold")}>{brl(d.profit)}</td>
-                    </tr>))}
-                </tbody>
-              </table>
-            </div>
-          </PremiumPanel>
+          <ViewTabs<View> label="Tabela do período" value={view} onChange={setView} panelId="fm-table" tabs={[
+            { value: "day", label: "Por dia" }, { value: "method", label: "Por forma de pagamento" }, { value: "seller", label: "Por seller" },
+          ]} />
+          <div id="fm-table" role="tabpanel" aria-label={`Tabela ${VIEW_FIRST[view].toLowerCase()}`}>
+            <DataTable<TableRow> caption={`Métricas por ${VIEW_FIRST[view].toLowerCase()}`} columns={columns} rows={rows} rowKey={(r) => r.key}
+              onRowClick={view === "seller" && allowSellerFilter ? (r) => r.sellerId && setOpenSeller(r.sellerId) : undefined}
+              rowLabel={view === "seller" ? (r) => `Abrir ficha de ${r.label}` : undefined}
+              loading={tableQ.isPending && !tableQ.isError}
+              error={tableQ.isError ? { title: "Não foi possível carregar esta tabela.", text: friendlyError(tableQ.error, "Tente de novo em instantes."), onRetry: () => void tableQ.refetch(), retrying: tableQ.isFetching } : null}
+              empty={<EmptyState icon={Receipt} title="Nenhuma venda neste período" text="Troque o período ou os filtros para ver as vendas." />}
+              footer={<span className="au-pager-text">{view === "seller" ? "Os 10 sellers com mais entradas no período." : view === "day" ? "Do dia mais novo para o mais antigo." : "Da forma com mais volume para a com menos."}</span>} />
+          </div>
         </>
-        )
       )}
+      {allowSellerFilter && <SellerSheet userId={openSeller} onClose={() => setOpenSeller(null)} />}
     </div>
+  );
+}
+
+/** A aba do admin: o cabeçalho da página e o corpo. */
+export default function FinancialMetricsTab({ profiles }: { profiles?: Tables<"profiles">[] }) {
+  return (
+    <AdminPage title="Métricas financeiras" description="Quanto entrou, quanto ficou com a plataforma e quanto saiu no período.">
+      <FinancialMetricsPanel profiles={profiles} />
+    </AdminPage>
   );
 }

@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bitcoin, Edit, Loader2 } from "lucide-react";
+import { Bitcoin } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
+import { AdminButton, Notice, SettingGroup, SettingRow, SkeletonRows, count, money } from "@/features/admin-ui";
 import { ReasonDialog } from "@/features/admin-settings/ReasonDialog";
 import { callRpc } from "@/features/admin-settings/settingsApi";
+import { changedBy } from "@/features/admin-settings/settingsModel";
 import { quotePreview } from "@/features/crypto-withdraw/cryptoModel";
-import { PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
+import { friendlyError } from "@/lib/friendlyError";
 import { ADMIN_CRYPTO_KEY, useAdminCryptoTerms } from "./cryptoAdminApi";
 import { cents, checkTermsDraft, pct, sameTerms, termsSummary, toTermsDraft, validity, type CryptoAdminState, type CryptoAdminTerms, type TermsDraft, type TermsErrors, type TermsKey } from "./cryptoAdminModel";
+import "@/features/admin-settings/settings.css";
 
-const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const brl = money;
 const usdt = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const PRESETS = ["Ajuste de mercado", "Ajuste de risco", "Acordo comercial"] as const;
 /** Preço de mercado usado só no exemplo da tela. */
@@ -22,9 +23,9 @@ function Example({ t }: { t: CryptoAdminTerms }) {
   const rate = Math.round((SAMPLE_PRICE + t.spread) * 10000) / 10000;
   const p = quotePreview(1000, t.fee_pct, rate);
   return (
-    <p className="text-[13px] leading-relaxed text-muted-foreground">
-      Exemplo com o USDT a {cents(SAMPLE_PRICE)} na Binance: num saque de {brl(1000)}, a taxa é {brl(p.fee)}, a cotação mostrada ao seller é {cents(rate)} e ele recebe <span className="font-semibold text-foreground">{usdt(p.usdt)} USDT</span>.
-    </p>
+    <span>
+      Com o USDT a {cents(SAMPLE_PRICE)} na Binance, num saque de {brl(1000)} a taxa é {brl(p.fee)}, a cotação mostrada ao seller é {cents(rate)} e ele recebe <strong className="font-semibold text-foreground">{usdt(p.usdt)} USDT</strong>.
+    </span>
   );
 }
 
@@ -41,37 +42,27 @@ export function CryptoTermsPanel() {
     ["Primeiro saque", brl(d.first_limit), "Teto do primeiro saque em cripto de cada conta."],
     ["Limite por dia", brl(d.daily_limit), "Soma dos pedidos pendentes e enviados no dia, por conta."],
   ] : [];
+  const accounts = d ? (d.enabled_sellers === 0 ? "Nenhuma conta liberada." : d.enabled_sellers === 1 ? "1 conta liberada." : `${count(d.enabled_sellers)} contas liberadas.`) : "";
 
   return (
-    <PremiumPanel title="Saque em cripto (USDT, rede TRON)" icon={Bitcoin}
-      action={d ? <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setEditing(true)}><Edit className="h-3.5 w-3.5" /> Alterar condições</Button> : undefined}>
-      <p className="mb-4 max-w-3xl text-[13px] leading-relaxed text-muted-foreground">
-        Vem desligado para todo mundo: você liga conta por conta, na ficha do seller. Estas condições valem para todas as contas liberadas e para os pedidos feitos depois da mudança; pedido já feito fica com a cotação que travou.
-      </p>
+    <SettingGroup title="Saque em cripto (USDT, rede TRON)"
+      description="Vem desligado: você libera conta por conta, na ficha do seller. Vale para os pedidos feitos depois da mudança; pedido já feito fica com a cotação que travou."
+      footer={d ? <>
+        <p className="cfg-foot-lead">{accounts}{d.pending > 0 ? ` ${d.pending === 1 ? "1 pedido esperando" : `${count(d.pending)} pedidos esperando`} o envio, em Saques.` : ""}{d.updated_at ? ` ${changedBy("Última mudança", d.updated_at, d.updated_by)}` : ""}</p>
+        <AdminButton onClick={() => setEditing(true)}>Alterar condições</AdminButton>
+      </> : undefined}>
       {!d ? (
-        q.isError ? <ErrorBlock title="Não foi possível carregar as condições do saque em cripto." error={q.error} onRetry={() => void q.refetch()} />
-          : <p className="flex items-center gap-2 py-4 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando…</p>
+        q.isError
+          ? <div className="cfg-box-pad"><Notice tone="bad" action={{ label: "Tentar de novo", onClick: () => void q.refetch(), busy: q.isFetching }}>Não foi possível carregar as condições do saque em cripto. {friendlyError(q.error, "")}</Notice></div>
+          : <SkeletonRows rows={3} label="Carregando as condições" />
       ) : (
         <>
-          <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-8 md:grid-cols-[repeat(2,minmax(0,1fr))] xl:grid-cols-[repeat(3,minmax(0,1fr))]">
-            {rows.map(([label, value, hint]) => (
-              <div key={label} className="border-t border-border/50 py-3.5">
-                <dt className="text-[13px] text-muted-foreground">{label}</dt>
-                <dd className="mt-0.5 text-[20px] font-bold tabular-nums text-foreground">{value}</dd>
-                <dd className="mt-1 text-[12.5px] leading-snug text-muted-foreground">{hint}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="mt-2 border-t border-border/50 pt-4"><Example t={d} /></div>
-          <p className="mt-3 text-[12.5px] text-muted-foreground">
-            {d.enabled_sellers === 0 ? "Nenhuma conta liberada." : d.enabled_sellers === 1 ? "1 conta liberada." : `${d.enabled_sellers} contas liberadas.`}
-            {d.pending > 0 ? ` ${d.pending === 1 ? "1 pedido esperando" : `${d.pending} pedidos esperando`} o envio, na aba Saques.` : ""}
-            {d.updated_by ? ` Última mudança por ${d.updated_by}${d.updated_at ? `, em ${new Date(d.updated_at).toLocaleDateString("pt-BR")}` : ""}.` : ""}
-          </p>
+          {rows.map(([label, value, hint]) => <SettingRow key={label} label={label} hint={hint} control={<span className="cfg-value">{value}</span>} />)}
+          <SettingRow label="Exemplo" hint={<Example t={d} />} control={null} />
           <TermsDialog open={editing} current={d} onClose={() => setEditing(false)} />
         </>
       )}
-    </PremiumPanel>
+    </SettingGroup>
   );
 }
 
@@ -119,7 +110,7 @@ function TermsDialog({ open, current, onClose }: { open: boolean; current: Crypt
           );
         })}
       </div>
-      {terms && <Example t={terms} />}
+      {terms && <p className="text-[13px] leading-relaxed text-muted-foreground"><Example t={terms} /></p>}
       {touched && problem && terms && <p role="alert" className="text-[13px] font-medium text-destructive">{problem}</p>}
     </ReasonDialog>
   );

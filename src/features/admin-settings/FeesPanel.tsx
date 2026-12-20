@@ -1,130 +1,130 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Percent, RotateCcw, Users } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { AdminButton, SettingGroup, SettingRow, count } from "@/features/admin-ui";
 import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
 import { friendlyError } from "@/lib/friendlyError";
-import { PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
 import { ReasonDialog } from "./ReasonDialog";
 import { SETTINGS_KEY, callRpc } from "./settingsApi";
-import { REASON_PRESETS, checkFee, feeInputText, feeShortName, fmtFee, groupFees, type FeeLine, type SettingsData } from "./settingsModel";
+import { REASON_PRESETS, checkFeeDraft, feeChangeText, feeDraft, feeRows, type FeeLine, type SettingsData } from "./settingsModel";
+import "./settings.css";
 
-export function FeesPanel({ data }: { data: SettingsData }) {
-  const [resetOpen, setResetOpen] = useState(false);
-  const groups = groupFees(data.fees);
-  const n = data.individualFeeSellers;
+/** Formas de pagamento que sempre têm percentual e fixo: falta de um deles aparece escrita. */
+const PAIRED = new Set(["pix", "card", "boleto"]);
+
+/** Campo de uma taxa: "R$" à esquerda ou "%" à direita, erro embaixo da linha. */
+function FeeInput({ fee, row, value, onChange, error, disabled }: { fee: FeeLine; row: string; value: string; onChange: (v: string) => void; error?: string; disabled?: boolean }) {
+  const pct = fee.fee_type === "percentage";
+  const id = `fee-${fee.id}`;
   return (
-    <PremiumPanel title="Taxas da plataforma" icon={Percent}>
-      <p className="mb-5 max-w-3xl text-[13px] leading-relaxed text-muted-foreground">
-        Valem para todo seller que não tem taxa própria e aparecem para ele em Taxas e prazos. A taxa de saque já vale nos próximos saques. As taxas de venda passam a ser cobradas quando o checkout tiver adquirente.
-      </p>
-      {groups.length === 0 ? (
-        <p className="py-6 text-[13px] text-muted-foreground">Nenhuma taxa cadastrada.</p>
-      ) : (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-12 gap-y-6 lg:grid-cols-[repeat(2,minmax(0,1fr))]">
-          {groups.map((g) => (
-            <section key={g.id} aria-label={g.title}>
-              <h3 className="mb-1 text-[13px] font-semibold text-foreground">{g.title}</h3>
-              <div className="divide-y divide-border/50">
-                {g.lines.map((f) => <FeeField key={f.id} fee={f} group={g.title} />)}
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
-
-      <div className="mt-6 flex flex-col gap-3 border-t border-border/50 pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
-          <Users className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-          <p className="text-[13px] leading-relaxed text-muted-foreground">
-            {n === 0
-              ? "Nenhum seller tem taxa própria: todos pagam as taxas acima."
-              : <>{n === 1 ? "1 seller tem taxa própria" : `${n} sellers têm taxa própria`}. Ela vale no lugar das taxas acima, até você tirar.</>}
-          </p>
-        </div>
-        <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5" disabled={n === 0} onClick={() => setResetOpen(true)}>
-          <RotateCcw className="h-3.5 w-3.5" /> Voltar todos ao padrão
-        </Button>
-      </div>
-      <ResetFeesDialog open={resetOpen} onClose={() => setResetOpen(false)} count={n} />
-    </PremiumPanel>
+    <span className="cfg-num" data-unit={pct ? "pct" : "brl"} data-invalid={error ? "true" : undefined}>
+      <b className="cfg-mlabel" aria-hidden>{pct ? "Percentual" : "Valor fixo"}</b>
+      {!pct && <span data-side="start" aria-hidden>R$</span>}
+      <input id={id} className="au-input" inputMode="decimal" autoComplete="off" value={value} disabled={disabled}
+        aria-label={`${row}: ${pct ? "percentual por venda" : fee.name === "Taxa de Saque" ? "valor por saque" : "valor fixo por venda"}`}
+        aria-invalid={!!error} aria-describedby={error ? `${id}-msg` : undefined} onChange={(e) => onChange(e.target.value)} />
+      {pct && <span data-side="end" aria-hidden>%</span>}
+    </span>
   );
 }
 
-function FeeField({ fee, group }: { fee: FeeLine; group: string }) {
+/**
+ * Taxas da plataforma: uma linha por forma de pagamento (percentual e fixo lado a lado) e a taxa de saque.
+ * Salva o conjunto de uma vez: uma senha e uma chamada `admin_set_platform_fee` por taxa que mudou, na ordem da tela.
+ * A função do banco não recebe motivo, então a tela não pede (pedido ao coordenador).
+ */
+export function FeesPanel({ data, onOpenExceptions }: { data: SettingsData; onOpenExceptions?: () => void }) {
   const qc = useQueryClient();
   const sensitive = useSensitiveConfirm("Confirme sua senha");
-  const [text, setText] = useState(feeInputText(fee.value));
+  const rows = useMemo(() => feeRows(data.fees), [data.fees]);
+  const initial = useMemo(() => feeDraft(data.fees), [data.fees]);
+  const [draft, setDraft] = useState(initial);
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setText(feeInputText(fee.value)); setShown(false); }, [fee.value]);
+  const [failure, setFailure] = useState<string | null>(null);
+  // valores novos do servidor (depois de salvar, ou de outra sessão) substituem o rascunho
+  useEffect(() => { setDraft(initial); setShown(false); }, [initial]);
 
-  const res = checkFee(text, fee);
-  const dirty = "value" in res ? res.value !== fee.value : text.trim() !== feeInputText(fee.value);
-  const error = shown && "error" in res ? res.error : null;
-  const id = `fee-${fee.id}`;
+  const { errors, changes } = checkFeeDraft(data.fees, draft);
+  const invalid = Object.keys(errors).length > 0;
+  const dirty = changes.length > 0 || Object.keys(draft).some((k) => draft[k].trim() !== initial[k]);
+  const set = (id: string, v: string) => { setDraft((d) => ({ ...d, [id]: v })); setFailure(null); };
+  const n = data.individualFeeSellers;
 
   const save = () => {
-    setShown(true);
-    if (!("value" in res) || res.value === fee.value) return;
-    const to = res.value;
-    const effect = fee.name === "Taxa de Saque" ? "Vale para os próximos saques." : "Vale para os sellers sem taxa própria.";
-    sensitive.confirm(`${feeShortName(fee.name)}: de ${fmtFee(fee.fee_type, fee.value)} para ${fmtFee(fee.fee_type, to)}. ${effect}`, async () => {
+    setShown(true); setFailure(null);
+    if (invalid || changes.length === 0) return;
+    const list = changes.map(feeChangeText).join("; ");
+    const withdrawal = changes.some((c) => c.fee.name === "Taxa de Saque");
+    sensitive.confirm(`${list}. ${withdrawal ? "A taxa de saque vale para os próximos saques; as outras" : "Vale"} para os sellers sem taxa própria.`, async () => {
       setBusy(true);
+      const done: string[] = [];
       try {
-        await callRpc("admin_set_platform_fee", { _id: fee.id, _value: to });
-        toast.success("Taxa salva.");
-        await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+        for (const c of changes) {
+          await callRpc("admin_set_platform_fee", { _id: c.fee.id, _value: c.to });
+          done.push(feeChangeText(c));
+        }
+        toast.success(changes.length === 1 ? "Taxa salva." : `${changes.length} taxas salvas.`);
       } catch (e) {
-        toast.error(friendlyError(e, "Não foi possível salvar. Nada mudou."));
-      } finally { setBusy(false); }
+        const why = friendlyError(e, "Não foi possível salvar.");
+        setFailure(done.length === 0 ? `${why} Nada mudou.` : `${why} Ficaram salvas: ${done.join("; ")}. As outras não mudaram.`);
+      } finally {
+        setBusy(false);
+        await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+      }
     });
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-      <div className="min-w-0 flex-1 basis-[170px]">
-        <label htmlFor={id} className="text-[14px] font-medium text-foreground">{fee.label}</label>
-        {fee.hint && <p className="mt-0.5 text-[12.5px] leading-snug text-muted-foreground">{fee.hint}</p>}
-      </div>
-      <form className="flex items-center gap-2" noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <div className="relative w-[128px]">
-          {fee.fee_type === "fixed" && <span aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-muted-foreground">R$</span>}
-          <input id={id} inputMode="decimal" autoComplete="off" aria-label={`${group}: ${fee.label}`} aria-invalid={!!error} aria-describedby={error ? `${id}-msg` : undefined}
-            value={text} onChange={(e) => { setText(e.target.value); setShown(false); }} onBlur={() => setShown(true)} disabled={busy}
-            style={{ paddingLeft: fee.fee_type === "fixed" ? 36 : 12, paddingRight: fee.fee_type === "percentage" ? 30 : 12 }}
-            className="h-10 w-full rounded-xl border border-border bg-muted/30 text-right text-[14px] tabular-nums text-foreground focus:border-primary/40 focus:outline-none" />
-          {fee.fee_type === "percentage" && <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-muted-foreground">%</span>}
-        </div>
-        <div className="w-[84px]">
-          {dirty && (
-            <Button type="submit" size="sm" className="h-10 w-full" disabled={busy || ("error" in res)}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-label="Salvando" /> : "Salvar"}
-            </Button>
-          )}
-        </div>
-      </form>
-      {error && <p id={`${id}-msg`} role="alert" className="basis-full text-right text-[12.5px] font-medium text-destructive">{error}</p>}
+    <>
+      <SettingGroup title="Taxas da plataforma"
+        description={<>Valem para quem não tem taxa própria{n > 0 ? <> ({count(n)} {n === 1 ? "seller tem" : "sellers têm"}, veja em <button type="button" className="au-link" onClick={onOpenExceptions}>Exceções</button>)</> : null}. As de venda passam a ser cobradas quando houver adquirente.</>}
+        footer={<>
+          {failure ? <p role="alert" className="cfg-foot-lead" data-tone="bad">{failure}</p>
+            : <p className="cfg-foot-lead">{changes.length > 0 ? `${changes.length} ${changes.length === 1 ? "taxa alterada" : "taxas alteradas"}, ainda não salvas.` : "Nenhuma mudança."}</p>}
+          <AdminButton variant="quiet" disabled={!dirty || busy} onClick={() => { setDraft(initial); setShown(false); setFailure(null); }}>Desfazer</AdminButton>
+          <AdminButton variant="primary" busy={busy} disabled={!dirty || (shown && invalid)} onClick={save}>{busy ? "Salvando" : "Salvar taxas"}</AdminButton>
+        </>}>
+        {rows.length > 0 && <div className="cfg-cols" aria-hidden><span>Percentual por venda</span><span>Valor fixo</span></div>}
+        {rows.length === 0 ? <SettingRow label="Nenhuma taxa cadastrada" hint="O banco não devolveu nenhuma linha de taxa." control={null} /> : rows.map((r) => {
+          const err = shown ? [r.pct, r.fixed].map((f) => (f ? errors[f.id] : undefined)).find(Boolean) : undefined;
+          const errId = [r.pct, r.fixed].find((f) => f && errors[f.id])?.id;
+          const paired = PAIRED.has(r.id);
+          return (
+            <SettingRow key={r.id} label={r.title}
+              hint={<>{r.hint}{err && <span id={`fee-${errId}-msg`} role="alert" className="cfg-err" style={{ display: "block" }}>{err}</span>}</>}
+              control={
+                <span className="cfg-pair">
+                  {r.pct ? <FeeInput fee={r.pct} row={r.title} value={draft[r.pct.id] ?? ""} onChange={(v) => set(r.pct!.id, v)} error={shown ? errors[r.pct.id] : undefined} disabled={busy} />
+                    : paired ? <span className="cfg-none">Sem percentual</span> : null}
+                  {r.fixed ? <FeeInput fee={r.fixed} row={r.title} value={draft[r.fixed.id] ?? ""} onChange={(v) => set(r.fixed!.id, v)} error={shown ? errors[r.fixed.id] : undefined} disabled={busy} />
+                    : paired ? <span className="cfg-none">Sem valor fixo</span> : <span className="cfg-gap" aria-hidden />}
+                </span>
+              } />
+          );
+        })}
+      </SettingGroup>
       {sensitive.dialog}
-    </div>
+    </>
   );
 }
 
-function ResetFeesDialog({ open, onClose, count }: { open: boolean; onClose: () => void; count: number }) {
+/** "Voltar todos ao padrão": zera as taxas próprias (inclusive as definidas por gerentes) com motivo e senha. */
+export function ResetFeesDialog({ open, onClose, count: total }: { open: boolean; onClose: () => void; count: number }) {
   const qc = useQueryClient();
   return (
     <ReasonDialog open={open} onClose={onClose} icon={<RotateCcw className="h-5 w-5" />} title="Voltar todos ao padrão?"
-      subtitle={`${count} ${count === 1 ? "seller com taxa própria" : "sellers com taxa própria"}`}
+      subtitle={`${total} ${total === 1 ? "seller com taxa própria" : "sellers com taxa própria"}`}
       confirmLabel="Voltar ao padrão" danger reason="required" presets={REASON_PRESETS.fees}
-      confirmText={`Zerar as taxas individuais de ${count} ${count === 1 ? "seller" : "sellers"}: todos passam a pagar as taxas da plataforma.`}
+      confirmText={`Zerar as taxas próprias de ${total} ${total === 1 ? "seller" : "sellers"}: todos passam a pagar as taxas da plataforma.`}
       onSubmit={async (reason) => {
         await callRpc("admin_reset_custom_fees", { _reason: reason });
-        toast.success(count === 1 ? "Taxa individual removida. O seller foi avisado." : "Taxas individuais removidas. Os sellers foram avisados.");
+        toast.success(total === 1 ? "Taxa própria removida. O seller foi avisado." : "Taxas próprias removidas. Os sellers foram avisados.");
         await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
       }}>
       <p className="text-[14px] leading-relaxed text-foreground/90">
-        {count === 1 ? "O seller" : "Os sellers"} passa{count === 1 ? "" : "m"} a pagar as taxas da plataforma e {count === 1 ? "é avisado" : "são avisados"}. Isso inclui taxas que gerentes definiram. O limite de ticket individual não muda.
+        {total === 1 ? "O seller" : "Os sellers"} passa{total === 1 ? "" : "m"} a pagar as taxas da plataforma e {total === 1 ? "é avisado" : "são avisados"}. Isso inclui taxas que gerentes definiram. O limite por venda próprio não muda.
       </p>
     </ReasonDialog>
   );

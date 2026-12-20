@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   NO_RESERVE, checkDraft, describeReserveHistory, holdLabel, parseDays, parseMyReserve, parsePct, parseReserve, resolve, ruleSummary, sameRule, sellerHold, toDraft,
@@ -12,7 +12,8 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unkno
 vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({ useSensitiveConfirm: () => ({ confirm: (_t: string, run: () => void) => run(), dialog: null }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-import { ReservePanel } from "@/features/admin-reserve/ReservePanel";
+import { ReserveExceptions, ReservePanel } from "@/features/admin-reserve/ReservePanel";
+import { lastGlobalChange } from "@/features/admin-reserve/reserveModel";
 
 const RULE: ReserveRule = { general_pct: 10, general_days: 30, pix_pct: 5, pix_days: 14, card_pct: 20, card_days: 45, boleto_pct: null, boleto_days: null };
 
@@ -88,7 +89,14 @@ describe("painel de retenção do admin", () => {
     sellers: [{ ...NO_RESERVE, card_pct: 30, card_days: 60, user_id: "u-2", name: "Marina Alves", email: "m@x.com", updated_at: null }],
     kept_count: 2, held_total: 100, held_count: 1, history: [], seller: null,
   };
-  const mount = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ReservePanel /></QueryClientProvider>);
+  const onOpenSeller = vi.fn();
+  const mount = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ReservePanel /><ReserveExceptions onOpenSeller={onOpenSeller} /></QueryClientProvider>);
+  const openMenu = async (label: string) => {
+    for (let i = 0; i < 4 && !screen.queryByRole("menu"); i += 1) {
+      await act(async () => { fireEvent.keyDown(screen.getAllByRole("button", { name: label })[0], { key: "Enter" }); });
+      if (!screen.queryByRole("menu")) await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+    }
+  };
   beforeEach(() => {
     rpc.mockReset();
     rpc.mockImplementation(async (name: string) => (name === "get_admin_reserve" ? { data: DATA, error: null } : { data: {}, error: null }));
@@ -100,8 +108,44 @@ describe("painel de retenção do admin", () => {
     expect(screen.getByText("Segue a geral")).toBeTruthy();
     expect(screen.getByText("Marina Alves")).toBeTruthy();
     expect(screen.getByText("Sem retenção; Cartão: 30% por 60 dias")).toBeTruthy();
-    expect(screen.getByText(/retidos agora, em 1 venda/)).toBeTruthy();
-    expect(screen.getByText(/2 contas ficaram com a regra anterior/)).toBeTruthy();
+    expect(screen.getByText(/^R\$\s100,00 em 1 venda$/)).toBeTruthy();
+    expect(screen.getByText("Contas na regra anterior")).toBeTruthy();
+    expect(screen.getByText("2 contas")).toBeTruthy();
+    // a linha da regra nasce com data: sem mudança no histórico a tela não diz "Alterada"
+    expect(screen.queryByText(/^Alterada/)).toBeNull();
+  });
+
+  it("a linha da regra própria abre a ficha do seller", async () => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir ficha de Marina Alves" }));
+    expect(onOpenSeller).toHaveBeenCalledWith("u-2");
+  });
+
+  it("a última mudança da plataforma vem do histórico", () => {
+    const h = (id: string, entity_id: string, created_at: string) => ({ id, action: "reserve_set", entity_id, created_at, admin: "Ana", seller: null, details: {} });
+    expect(lastGlobalChange([h("1", "u2", "2026-12-10T10:00:00Z"), h("2", "global", "2026-12-01T10:00:00Z"), h("3", "global", "2026-12-05T10:00:00Z")])?.id).toBe("3");
+    expect(lastGlobalChange([h("1", "u2", "2026-12-10T10:00:00Z")])).toBeNull();
+  });
+
+  it("adicionar regra própria para quem já tem uma mostra a regra dele em vez de sobrescrever às cegas", async () => {
+    rpc.mockImplementation(async (name: string) => (name === "get_admin_reserve" ? { data: DATA, error: null } : name === "admin_search_sellers" ? { data: [{ user_id: "u-2", name: "Marina Alves", email: "m@x.com" }], error: null } : { data: {}, error: null }));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Adicionar regra própria" }));
+    const dlg = await screen.findByRole("dialog");
+    fireEvent.change(within(dlg).getByLabelText("Seller"), { target: { value: "mar" } });
+    fireEvent.click(await within(dlg).findByRole("button", { name: /Marina Alves/ }));
+    expect(await within(dlg).findByText(/Este seller já tem regra própria/)).toBeTruthy();
+    expect((within(dlg).getByLabelText("Retido (%)") as HTMLInputElement).value).toBe("0");
+    expect(within(dlg).getByRole("switch", { name: "Regra própria para Cartão" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("sem seller escolhido, 'Escolha o seller.' aparece uma vez só", async () => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Adicionar regra própria" }));
+    const dlg = await screen.findByRole("dialog");
+    fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Ajuste de risco" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Salvar regra" }));
+    await waitFor(() => expect(within(dlg).getAllByText("Escolha o seller.")).toHaveLength(1));
   });
 
   it("alterar a regra da plataforma envia a regra, o alcance e o motivo", async () => {
@@ -155,7 +199,9 @@ describe("painel de retenção do admin", () => {
 
   it("remover a regra própria pede motivo e chama o servidor", async () => {
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Remover regra de Marina Alves" }));
+    await screen.findByText("Marina Alves");
+    await openMenu("Mais ações da regra de Marina Alves");
+    await act(async () => { fireEvent.click(await screen.findByRole("menuitem", { name: "Remover regra própria" })); });
     const dlg = await screen.findByRole("dialog");
     fireEvent.click(within(dlg).getByRole("button", { name: "Voltar ao padrão" }));
     fireEvent.click(within(dlg).getByRole("button", { name: "Remover regra" }));
@@ -165,6 +211,7 @@ describe("painel de retenção do admin", () => {
   it("falha ao carregar mostra o erro com tentar de novo", async () => {
     rpc.mockImplementation(async () => ({ data: null, error: { message: "not authorized" } }));
     mount();
-    expect(await screen.findByText("Não foi possível carregar a retenção de saldo.")).toBeTruthy();
+    expect((await screen.findAllByText(/Não foi possível carregar a retenção de saldo\./)).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Tentar de novo" }).length).toBeGreaterThan(0);
   });
 });
