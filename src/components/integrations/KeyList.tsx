@@ -100,7 +100,7 @@ function KeyCard({ k, ...p }: { k: ApiKeyRow } & KeyListProps) {
       ) : attention && (
         <div className={cn("flex flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-6", attention === "expired" ? "bg-destructive/10" : "bg-warning/15")}>
           <p className={cn("min-w-0 flex-1 basis-64 text-[13.5px] font-medium leading-snug", attention === "expired" ? "text-destructive" : "text-warning")}>
-            {attention === "expired" ? "Esta chave não autentica mais. Crie uma nova e troque no seu sistema." : "Esta chave vence logo. Crie a nova antes, para o seu sistema não ficar sem chave."}
+            {attention === "expired" ? "Esta chave venceu e não vai valer quando a API abrir. Crie uma nova e troque no seu sistema." : "Esta chave vence logo. Crie a nova antes, para o seu sistema não ficar sem chave."}
           </p>
           <button type="button" className="vp-ghost !h-10" onClick={() => p.onSwap(k)}><Repeat2 className="h-4 w-4" />Trocar chave</button>
         </div>

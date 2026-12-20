@@ -41,8 +41,8 @@ export function KeyRing({ k, state, now }: { k: ApiKeyRow; state: KeyState; now?
           : days === null ? <InfinityIcon className="h-[22px] w-[22px]" strokeWidth={2} />
           : (
             <>
-              <span className={cn("text-[19px] font-extrabold tracking-[-0.03em]", state === "paused" ? "text-muted-foreground" : "text-foreground")}>{days > 99 ? "99+" : days}</span>
-              <span className="mt-0.5 text-[10.5px] font-semibold text-muted-foreground">{days === 1 ? "dia" : "dias"}</span>
+              <span className={cn("text-[18px] font-extrabold tracking-[-0.03em]", state === "paused" ? "text-muted-foreground" : "text-foreground")}>{days > 99 ? "99+" : days}</span>
+              <span className="mt-0.5 text-[12px] font-semibold leading-none text-muted-foreground">{days === 1 ? "dia" : "dias"}</span>
             </>
           )}
       </span>

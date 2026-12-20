@@ -1,11 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { SecretDialog, KeyNameDialog } from "@/components/integrations/KeyDialogs";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { SecretDialog, KeyNameDialog, suggestKeyName } from "@/components/integrations/KeyDialogs";
 import { KeyList } from "@/components/integrations/KeyList";
 import { KeyRing } from "@/components/integrations/KeyRing";
 import { dateShort, keyAttention, keyLife, nextKeyName, type ApiKeyRow } from "@/components/integrations/intMeta";
 
 vi.mock("@/components/seller-ui/copy", () => ({ copyText: vi.fn(async () => true) }));
+beforeAll(() => { Object.assign(navigator, { clipboard: { writeText: vi.fn(async () => {}) } }); });
 
 const NOW = new Date("2026-11-24T12:00:00Z").getTime();
 const day = (n: number) => new Date(NOW + n * 86_400_000).toISOString();
@@ -135,11 +136,35 @@ describe("SecretDialog", () => {
   it("avisa qual chave esta substitui e mostra a secreta inteira", () => {
     render(<SecretDialog value={value} onClose={() => {}} />);
     expect(screen.getByText(/substitui/).textContent).toContain("Produção");
-    expect(document.getElementById("secret-key")?.textContent).toBe("sk_live_9aZxQ2mN4pL7");
+    expect(screen.getByRole("group", { name: "Chave secreta" }).textContent).toContain("sk_live_9aZxQ2mN4pL7");
   });
 });
 
 describe("KeyNameDialog", () => {
+  it("nova chave não nasce com nome repetido (antes sempre Produção)", () => {
+    expect(suggestKeyName([])).toBe("Produção");
+    expect(suggestKeyName(["produção"])).toBe("Produção 2");
+    render(<KeyNameDialog target={{ mode: "create" }} taken={["Produção"]} onOpenChange={() => {}} onSave={async () => ({ ok: true })} />);
+    expect((screen.getByLabelText("Nome da chave") as HTMLInputElement).value).toBe("Produção 2");
+    expect(screen.queryByText(/Já existe uma chave com esse nome/)).toBeNull();
+  });
+  it("ao criar, o mesmo popup mostra a secreta e só fecha depois de copiar ou confirmar", async () => {
+    const onOpenChange = vi.fn();
+    const reveal = { name: "Loja", public_key: "pk_live_abc", secret_key: "sk_live_segredo123" };
+    render(<KeyNameDialog target={{ mode: "create", name: "Loja" }} onOpenChange={onOpenChange} onSave={async () => ({ ok: true, reveal })} />);
+    await act(async () => { fireEvent.click(screen.getByText("Criar chave")); });
+    expect(await screen.findByText("Copie sua chave secreta")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Chave secreta" }).textContent).toContain("sk_live_segredo123");
+    fireEvent.click(screen.getByText("Já guardei a chave"));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Fechar mesmo assim"));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+  it("erro do servidor fica dentro do popup", async () => {
+    render(<KeyNameDialog target={{ mode: "create", name: "Loja" }} onOpenChange={() => {}} onSave={async () => ({ ok: false, message: "Muitas tentativas. Aguarde alguns minutos." })} />);
+    await act(async () => { fireEvent.click(screen.getByText("Criar chave")); });
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Muitas tentativas"));
+  });
   it("avisa nome repetido sem bloquear", async () => {
     const onSave = vi.fn(async () => ({ ok: true }));
     render(<KeyNameDialog target={{ mode: "create", name: "Loja" }} taken={["loja"]} onOpenChange={() => {}} onSave={onSave} />);

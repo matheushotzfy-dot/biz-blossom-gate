@@ -11,11 +11,11 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Seo } from "@/components/Seo";
-import { PageHead } from "@/components/seller-ui/PageHead";
 import { SearchField } from "@/components/seller-ui/SearchField";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
 import { copyText } from "@/components/seller-ui/copy";
-import { KeyNameDialog, SecretDialog, type KeyNameTarget, type RevealedKey, type SaveResult } from "@/components/integrations/KeyDialogs";
+import { KeyNameDialog, type KeyNameTarget, type KeySaveResult } from "@/components/integrations/KeyDialogs";
+import { IntegrationHead } from "@/components/integrations/IntegrationHead";
 import { KeyList } from "@/components/integrations/KeyList";
 import { MAX_API_KEYS, functionErrorMessage, keyState, nextKeyName, type ApiKeyRow } from "@/components/integrations/intMeta";
 import { cn } from "@/lib/utils";
@@ -33,7 +33,6 @@ export default function ApiKeys() {
   const [q, setQ] = useState("");
   const [nameTarget, setNameTarget] = useState<{ target: KeyNameTarget; id?: string; replaces?: ApiKeyRow } | null>(null);
   const [swapId, setSwapId] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState<RevealedKey | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -54,19 +53,25 @@ export default function ApiKeys() {
 
   const full = keys.length >= MAX_API_KEYS;
 
-  const saveName = async (name: string): Promise<SaveResult> => {
+  const saveName = async (name: string): Promise<KeySaveResult> => {
     const editing = nameTarget?.id;
     const replaces = nameTarget?.replaces;
     const { data, error } = await supabase.functions.invoke("generate-api-key", { body: editing ? { action: "rename", keyId: editing, name } : { action: "create", name } });
     if (error || !data?.success) return { ok: false, message: await functionErrorMessage(error, editing ? "Não foi possível renomear a chave." : "Não foi possível criar a chave.") };
-    setNameTarget(null);
-    if (editing) { toast.success("Nome atualizado."); }
-    else {
-      setRevealed({ name: data.data.name, public_key: data.data.public_key, secret_key: data.data.secret_key, replaces: replaces?.name });
-      if (replaces) setSwapId(replaces.id);
+    if (editing) {
+      setNameTarget(null);
+      toast.success("Nome atualizado.");
+      await load();
+      return { ok: true };
     }
     await load();
-    return { ok: true };
+    const created = data.data as { name?: string; public_key?: string; secret_key?: string } | undefined;
+    // Sem a secreta na resposta, ninguém nunca vai ver essa chave: diz isso em vez de abrir um segredo vazio.
+    if (!created?.secret_key || !created.public_key) {
+      return { ok: false, message: "A chave foi criada, mas a parte secreta não chegou até aqui. Exclua essa chave da lista e crie outra." };
+    }
+    if (replaces) setSwapId(replaces.id);
+    return { ok: true, reveal: { name: created.name ?? name, public_key: created.public_key, secret_key: created.secret_key, replaces: replaces?.name } };
   };
 
   const toggle = async (k: ApiKeyRow) => {
@@ -76,7 +81,7 @@ export default function ApiKeys() {
     const { error } = await supabase.from("api_keys").update({ is_active: next }).eq("id", k.id).eq("user_id", user.id);
     setBusyId(null);
     if (error) { toast.error(next ? "Não foi possível reativar a chave." : "Não foi possível pausar a chave."); return; }
-    toast.success(next ? "Chave reativada." : "Chave pausada. Ela não autentica enquanto estiver assim.");
+    toast.success(next ? "Chave reativada." : "Chave pausada. Quando a API abrir, ela só vale depois de reativada.");
     await load();
   };
 
@@ -120,9 +125,9 @@ export default function ApiKeys() {
     <div className="vp-fade space-y-5 pb-6 md:space-y-6">
       <Seo title="Credenciais de API | Vemprapay" description="Crie e gerencie as chaves que conectam o seu sistema à Vemprapay." path="/integracoes?tab=keys" noindex />
 
-      <PageHead
+      <IntegrationHead
         title="Credenciais de API"
-        subtitle="As chaves que o seu sistema usa para falar com a Vemprapay."
+        text="As chaves que o seu sistema vai usar para falar com a Vemprapay."
         actions={
           <>
             <Link to="/integracoes?tab=api" className="vp-ghost"><BookOpenText className="h-[18px] w-[18px]" />Documentação</Link>
@@ -135,7 +140,7 @@ export default function ApiKeys() {
         <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-card text-accent-foreground"><Hourglass className="h-[18px] w-[18px]" strokeWidth={2} /></span>
         <p className="min-w-0 text-[14px] leading-snug text-accent-foreground">
           <span className="font-bold">A API de cobranças ainda não está aberta.</span>{" "}
-          Suas chaves ficam guardadas e passam a valer quando ela abrir.{" "}
+          Por enquanto as chaves ficam guardadas e não autenticam nada. A validade de 90 dias já conta desde a criação.{" "}
           <Link to="/integracoes?tab=api" className="font-bold underline underline-offset-2 hover:no-underline">Ver como vai funcionar</Link>
         </p>
       </aside>
@@ -155,14 +160,14 @@ export default function ApiKeys() {
               <p className="mt-2 max-w-[420px] text-[14.5px] leading-relaxed text-muted-foreground">Crie uma chave para cada sistema ou ambiente. Se uma vazar, você revoga só ela e o resto continua funcionando.</p>
               <button type="button" className="vp-cta mt-6" onClick={newKey}><Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />Criar a primeira chave</button>
             </div>
-            <dl className="space-y-3">
-              <div className="rounded-[18px] bg-muted/70 px-5 py-4">
-                <dt className="font-mono text-[13px] font-semibold text-foreground">pk_live_••••••••••••</dt>
-                <dd className="mt-1.5 text-[13.5px] leading-snug text-muted-foreground"><span className="font-bold text-foreground">Pública.</span> Identifica a sua conta. Pode aparecer em telas e registros.</dd>
+            <dl className="ig-keyparts">
+              <div className="ig-keypart">
+                <dt><code>pk_live_••••••••••••</code></dt>
+                <dd><p><strong>Pública.</strong> Identifica a sua conta. Pode aparecer em telas e registros.</p></dd>
               </div>
-              <div className="rounded-[18px] bg-[hsl(222_47%_8%)] px-5 py-4 text-white">
-                <dt className="font-mono text-[13px] font-semibold">sk_live_••••••••••••••••••••</dt>
-                <dd className="mt-1.5 text-[13.5px] leading-snug text-white/65"><span className="font-bold text-white">Secreta.</span> Autoriza as ações. Aparece inteira uma única vez, na hora de criar.</dd>
+              <div className="ig-keypart" data-secret="true">
+                <dt><code>sk_live_••••••••••••••••••••</code></dt>
+                <dd><p><strong>Secreta.</strong> Autoriza as ações. Aparece inteira uma única vez, na hora de criar.</p></dd>
               </div>
             </dl>
           </div>
@@ -198,7 +203,6 @@ export default function ApiKeys() {
       )}
 
       <KeyNameDialog target={nameTarget?.target ?? null} taken={keys.map((k) => k.name)} onOpenChange={(o) => { if (!o) setNameTarget(null); }} onSave={saveName} />
-      <SecretDialog value={revealed} onClose={() => setRevealed(null)} />
 
       <ConfirmDialog
         open={!!confirm} onOpenChange={(o) => { if (!o) setConfirm(null); }} busy={confirmBusy}

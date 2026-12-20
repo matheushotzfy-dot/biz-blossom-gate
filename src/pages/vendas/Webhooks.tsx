@@ -11,20 +11,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, KeyRound, Plus } from "lucide-react";
+import { AlertCircle, KeyRound, PauseCircle, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useInvalidateAll, useWebhooks } from "@/hooks/useQueryData";
 import { Seo } from "@/components/Seo";
 import { EmptyPanel } from "@/components/seller-ui/EmptyPanel";
-import { EndpointDialog, WebhookSecretDialog, type EndpointTarget, type EndpointValues, type RevealedSecret } from "@/components/integrations/EndpointDialog";
+import { EndpointDialog, WebhookSecretDialog, type EndpointSaveResult, type EndpointTarget, type EndpointValues, type RevealedSecret } from "@/components/integrations/EndpointDialog";
+import { DeliveryDialog } from "@/components/integrations/DeliveryDialog";
+import { IntegrationHead } from "@/components/integrations/IntegrationHead";
 import { EndpointList } from "@/components/integrations/EndpointList";
 import { EndpointDetail, type EndpointTab } from "@/components/integrations/EndpointDetail";
 import { DeliveryLog } from "@/components/integrations/DeliveryLog";
 import { TestTracker } from "@/components/integrations/TestTracker";
 import { WebhookWelcome } from "@/components/integrations/WebhookWelcome";
-import type { SaveResult } from "@/components/integrations/KeyDialogs";
 import { LOG_PAGE, useDeliveryLog, usePulses } from "@/components/integrations/useWebhookFeed";
 import { ConfirmDialog } from "@/components/seller-ui/confirm";
 import {
@@ -32,8 +33,31 @@ import {
   type DeliveryRow, type WebhookRow,
 } from "@/components/integrations/webhookMeta";
 
-type Confirm = { kind: "rotate" | "delete"; w: WebhookRow } | null;
+type Confirm = { kind: "rotate" | "delete" | "pause" | "resendAll"; w: WebhookRow } | null;
 interface Tracked { id: string; endpointId: string; event: string; verb: "Teste" | "Reenvio" }
+
+const CONFIRM_TEXT: Record<NonNullable<Confirm>["kind"], { title: (w: WebhookRow, failed: number) => string; text: (failed: number) => string; cta: string; busy: string }> = {
+  rotate: {
+    title: () => "Gerar uma nova chave de assinatura?",
+    text: () => "A chave atual para de valer na hora. Os próximos envios, inclusive os que estão na fila, já saem com a nova: atualize o seu servidor logo depois de copiá-la.",
+    cta: "Gerar nova chave", busy: "Gerando…",
+  },
+  delete: {
+    title: (w) => `Excluir ${hostOf(w.url)}?`,
+    text: () => "O endpoint deixa de receber eventos e o histórico de entregas dele é apagado. Isso não pode ser desfeito.",
+    cta: "Excluir endpoint", busy: "Excluindo…",
+  },
+  pause: {
+    title: (w) => `Pausar ${hostOf(w.url)}?`,
+    text: () => "Enquanto estiver pausado, os eventos não são enviados para ele, e os desse período não ficam guardados para depois. Quando reativar, só os próximos chegam.",
+    cta: "Pausar endpoint", busy: "Pausando…",
+  },
+  resendAll: {
+    title: (_w, failed) => (failed === 1 ? "Reenviar a entrega que falhou?" : "Reenviar as entregas que falharam?"),
+    text: (failed) => `${failed > 25 ? "As 25 mais recentes" : failed === 1 ? "Ela" : `As ${failed}`} ${failed === 1 ? "sai" : "saem"} de novo em até 1 minuto, com o mesmo ID de entrega e as tentativas zeradas. Corrija o seu servidor antes, senão ${failed === 1 ? "ela volta" : "elas voltam"} a falhar.`,
+    cta: "Reenviar", busy: "Reenviando…",
+  },
+};
 
 export default function Webhooks() {
   const { user } = useAuth();
@@ -64,10 +88,12 @@ export default function Webhooks() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [resendingId, setResendingId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  // a última versão da entrega aberta (a lista relê a cada 3 s com fila, então o popup acompanha ao vivo)
+  const [openSnapshot, setOpenSnapshot] = useState<DeliveryRow | null>(null);
   const [tracked, setTracked] = useState<Tracked | null>(null);
 
-  useEffect(() => { setLimit(LOG_PAGE); setExpandedId(null); setTab("deliveries"); }, [selected?.id]);
+  useEffect(() => { setLimit(LOG_PAGE); setOpenId(null); setTab("deliveries"); }, [selected?.id]);
 
   const refreshFeed = useCallback(() => {
     void qc.invalidateQueries({ queryKey: ["webhook-pulses"] });
@@ -75,7 +101,7 @@ export default function Webhooks() {
   }, [qc]);
   const refreshConfigs = async () => { invalidateAll(["webhooks"]); await refetchConfigs(); };
 
-  const saveEndpoint = async (values: EndpointValues): Promise<SaveResult> => {
+  const saveEndpoint = async (values: EndpointValues): Promise<EndpointSaveResult> => {
     if (!user) return { ok: false, message: "Sessão expirada. Entre de novo." };
     if (target?.mode === "edit" && target.id) {
       const { error } = await supabase.from("webhook_configs").update({ url: values.url, events: values.events }).eq("id", target.id).eq("user_id", user.id);
@@ -86,7 +112,10 @@ export default function Webhooks() {
       const id = crypto.randomUUID(); // a leitura da tabela é pela view segura: gerar o id aqui evita depender de um SELECT logo após o insert
       const { error } = await supabase.from("webhook_configs").insert({ id, user_id: user.id, url: values.url, events: values.events, secret, is_active: true });
       if (error) return { ok: false, message: webhookErrorMessage(error, "Não foi possível criar o endpoint.") };
-      setTarget(null); setRevealed({ url: values.url, secret, rotated: false, endpointId: id }); select(id);
+      // o popup continua aberto e passa a mostrar a chave; o endpoint novo já fica aberto atrás dele
+      select(id);
+      await refreshConfigs();
+      return { ok: true, secret, endpointId: id };
     }
     await refreshConfigs();
     return { ok: true };
@@ -94,11 +123,13 @@ export default function Webhooks() {
 
   const toggle = async (w: WebhookRow) => {
     if (!user || busyId) return;
+    // pausar descarta os eventos do período (o banco só enfileira para endpoint ativo): pede confirmação
+    if (w.is_active && confirm?.kind !== "pause") { setConfirm({ kind: "pause", w }); return; }
     setBusyId(w.id);
     const { error } = await supabase.from("webhook_configs").update({ is_active: !w.is_active }).eq("id", w.id).eq("user_id", user.id);
     setBusyId(null);
     if (error) { toast.error(w.is_active ? "Não foi possível pausar o endpoint." : "Não foi possível reativar o endpoint."); return; }
-    toast.success(w.is_active ? "Endpoint pausado. Ele não recebe eventos enquanto estiver assim." : "Endpoint reativado.");
+    toast.success(w.is_active ? "Endpoint pausado." : "Endpoint reativado. Os próximos eventos já saem para ele.");
     await refreshConfigs();
   };
 
@@ -111,7 +142,6 @@ export default function Webhooks() {
     setBusyId(null);
     if (error || !data) { toast.error(webhookErrorMessage(error, "Não foi possível enviar o teste.")); return; }
     if (selected?.id !== endpointId) select(endpointId);
-    setExpandedId(null);
     setTracked({ id: String(data), endpointId, event, verb: "Teste" });
     refreshFeed();
   };
@@ -122,7 +152,6 @@ export default function Webhooks() {
     const { error } = await supabase.rpc("resend_webhook_delivery", { _delivery_id: d.id });
     setResendingId(null);
     if (error) { toast.error(webhookErrorMessage(error, "Não foi possível reenviar essa entrega.")); return; }
-    setExpandedId(null);
     setTracked({ id: d.id, endpointId: d.webhook_config_id, event: d.event, verb: "Reenvio" });
     refreshFeed();
   };
@@ -142,12 +171,22 @@ export default function Webhooks() {
     if (!confirm || !user) return;
     const { kind, w } = confirm;
     setConfirmBusy(true);
+    if (kind === "pause") {
+      await toggle(w);
+      setConfirmBusy(false); setConfirm(null);
+      return;
+    }
+    if (kind === "resendAll") {
+      setConfirmBusy(false); setConfirm(null);
+      await resendFailed(w);
+      return;
+    }
     if (kind === "rotate") {
       const secret = generateWebhookSecret();
       const { error } = await supabase.from("webhook_configs").update({ secret }).eq("id", w.id).eq("user_id", user.id);
       setConfirmBusy(false);
       if (error) { toast.error("Não foi possível gerar a nova chave. A anterior continua valendo."); return; }
-      setConfirm(null); setRevealed({ url: w.url, secret, rotated: true });
+      setConfirm(null); setRevealed({ url: w.url, secret, rotated: true, endpointId: w.is_active ? w.id : undefined });
     } else {
       const { error } = await supabase.from("webhook_configs").delete().eq("id", w.id).eq("user_id", user.id);
       setConfirmBusy(false);
@@ -159,18 +198,20 @@ export default function Webhooks() {
     await refreshConfigs();
   };
 
+  const openDelivery = (d: DeliveryRow) => { setOpenId(d.id); setOpenSnapshot(d); };
   const openTracked = () => {
     if (!tracked) return;
-    setTab("deliveries");
-    setExpandedId(tracked.id);
-    window.setTimeout(() => document.getElementById(`dl-${tracked.id}`)?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 60);
+    const row = (log.data ?? []).find((r) => r.id === tracked.id);
+    if (row) openDelivery(row);
   };
+  const openRow = openId ? (log.data ?? []).find((r) => r.id === openId) ?? (openSnapshot?.id === openId ? openSnapshot : null) : null;
 
   const noEndpoints = !loadingConfigs && !configsError && hooks.length === 0;
   const activeTracked = tracked && selected && tracked.endpointId === selected.id ? tracked : null;
   const trackedRow = activeTracked ? (log.data ?? []).find((r) => r.id === activeTracked.id) ?? null : null;
 
   const pulseFor = (id: string) => pulses.data?.[id];
+  const selectedFailed = selected ? endpointHealth(pulseFor(selected.id), true).failed : 0;
   const canCreate = hooks.length < MAX_ENDPOINTS;
 
   return (
@@ -178,15 +219,13 @@ export default function Webhooks() {
       <Seo title="Webhooks | Vemprapay" description="Receba pagamentos, reembolsos e saques no seu sistema, em tempo real." path="/integracoes?tab=webhooks" noindex />
 
       {!noEndpoints && (
-        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <h1 className="font-heading text-[26px] font-extrabold leading-tight tracking-[-0.035em] text-foreground md:text-[30px]">Webhooks</h1>
-            <p className="mt-1 max-w-[60ch] text-[14.5px] leading-relaxed text-muted-foreground">A cada venda, reembolso ou saque, avisamos o endereço que você cadastrar. Se ele não responder, tentamos de novo.</p>
-          </div>
-          {canCreate
+        <IntegrationHead
+          title="Webhooks"
+          text="A cada venda, reembolso ou saque, avisamos o endereço que você cadastrar. Se ele não responder, tentamos de novo."
+          actions={canCreate
             ? <button type="button" className="vp-cta" onClick={() => setTarget({ mode: "create" })}><Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />Novo endpoint</button>
-            : <p className="text-[13px] text-muted-foreground">Limite de {MAX_ENDPOINTS} endpoints atingido.</p>}
-        </header>
+            : <p className="text-[13px] text-muted-foreground">Limite de {MAX_ENDPOINTS} endpoints atingido. Exclua um para criar outro.</p>}
+        />
       )}
       {noEndpoints && <h1 className="sr-only">Webhooks</h1>}
 
@@ -219,14 +258,13 @@ export default function Webhooks() {
               onEdit={() => setTarget({ mode: "edit", id: selected.id, url: selected.url, events: selected.events ?? [] })}
               onRotate={() => setConfirm({ kind: "rotate", w: selected })}
               onDelete={() => setConfirm({ kind: "delete", w: selected })}
-              onResendFailed={() => void resendFailed(selected)} bulkBusy={bulkBusy}
+              onResendFailed={() => setConfirm({ kind: "resendAll", w: selected })} bulkBusy={bulkBusy}
               tracker={activeTracked ? <TestTracker row={trackedRow} event={activeTracked.event} verb={activeTracked.verb} onOpen={openTracked} onDismiss={() => setTracked(null)} /> : undefined}
             >
               <DeliveryLog
                 rows={log.data ?? []} loading={log.isLoading} error={log.isError} onRetry={() => { void log.refetch(); }}
-                endpoint={selected} expandedId={expandedId} onExpand={setExpandedId} trackedId={activeTracked?.id ?? null}
+                endpoint={selected} onOpen={openDelivery} openId={openId} trackedId={activeTracked?.id ?? null}
                 limit={limit} onLoadMore={() => setLimit((n) => n + LOG_PAGE)}
-                onResend={(d) => void resend(d)} resendingId={resendingId}
                 onTest={() => setTab("test")}
               />
             </EndpointDetail>
@@ -240,6 +278,13 @@ export default function Webhooks() {
         existingUrls={hooks.filter((w) => w.id !== target?.id).map((w) => w.url)}
         onOpenChange={(o) => { if (!o) setTarget(null); }}
         onSave={saveEndpoint}
+        onTest={(id) => { setTarget(null); setTab("test"); void sendTest(id); }}
+      />
+      <DeliveryDialog
+        delivery={openRow} source="webhook" target={selected ? hostOf(selected.url) : "o endpoint"}
+        onClose={() => setOpenId(null)}
+        onResend={(d) => void resend(d)} resending={!!openRow && resendingId === openRow.id}
+        resendBlocked={selected && !selected.is_active ? "Reative o endpoint para reenviar." : null}
       />
       <WebhookSecretDialog
         value={revealed}
@@ -249,12 +294,12 @@ export default function Webhooks() {
 
       <ConfirmDialog
         open={!!confirm} onOpenChange={(o) => { if (!o) setConfirm(null); }} busy={confirmBusy}
-        tone={confirm?.kind === "rotate" ? "default" : "danger"} icon={confirm?.kind === "rotate" ? <KeyRound className="h-5 w-5" /> : undefined}
-        title={confirm?.kind === "rotate" ? "Gerar uma nova chave de assinatura?" : `Excluir ${confirm ? hostOf(confirm.w.url) : "o endpoint"}?`}
-        confirmLabel={confirm?.kind === "rotate" ? "Gerar nova chave" : "Excluir endpoint"}
-        description={confirm?.kind === "rotate"
-          ? "A chave atual para de valer na hora. Os próximos envios já saem com a nova, então atualize o seu servidor logo depois de copiá-la. Entregas na fila também usam a nova."
-          : "O endpoint deixa de receber eventos e o histórico de entregas dele é apagado. Isso não pode ser desfeito."}
+        tone={confirm?.kind === "delete" ? "danger" : "default"}
+        icon={confirm?.kind === "rotate" ? <KeyRound className="h-5 w-5" /> : confirm?.kind === "pause" ? <PauseCircle className="h-5 w-5" /> : confirm?.kind === "resendAll" ? <RefreshCw className="h-5 w-5" /> : undefined}
+        title={confirm ? CONFIRM_TEXT[confirm.kind].title(confirm.w, selectedFailed) : ""}
+        confirmLabel={confirm ? CONFIRM_TEXT[confirm.kind].cta : "Confirmar"}
+        busyLabel={confirm ? CONFIRM_TEXT[confirm.kind].busy : "Aguarde…"}
+        description={confirm ? CONFIRM_TEXT[confirm.kind].text(selectedFailed) : ""}
         onConfirm={runConfirm}
       />
     </div>

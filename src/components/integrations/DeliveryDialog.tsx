@@ -1,86 +1,156 @@
-import { useEffect, useState } from "react";
-import { Copy, ListChecks } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, Clock, Copy, Lightbulb, Loader2, RefreshCw, Send, X } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { DialogHead, dialogShell } from "@/components/seller-ui/form";
+import { DialogBody, DialogFoot, DialogHead, dialogBox, type DialogTone } from "@/components/seller-ui/form";
 import { StatusPill } from "@/components/seller-ui/tx";
-import { copyText } from "@/components/seller-ui/copy";
-import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { dateTimeLabel } from "./intMeta";
-import { DELIVERY_META, MAX_ATTEMPTS, deliveryKind, deliveryOutcome, eventLabel, formatJson, type DeliveryRow } from "./webhookMeta";
-import { appDeliveryOutcome } from "./appCatalog";
+import { useDeliveryDetail } from "./useWebhookFeed";
+import { appDeliveryOutcome, appSkipReason } from "./appCatalog";
+import {
+  DELIVERY_META, attemptsLabel, deliveryHint, deliveryKind, deliveryOutcome, eventLabel, formatJson, isStuck, isTestDelivery, retryIn,
+  type DeliveryKind, type DeliveryRow,
+} from "./webhookMeta";
+import "./integrations.css";
 
-interface Detail { payload: unknown; response_body: string | null }
+const HEAD: Record<DeliveryKind, { icon: ReactNode; tone: DialogTone }> = {
+  success: { icon: <Check className="h-5 w-5" strokeWidth={2.6} />, tone: "brand" },
+  exhausted: { icon: <X className="h-5 w-5" strokeWidth={2.6} />, tone: "danger" },
+  retrying: { icon: <RefreshCw className="h-5 w-5" />, tone: "warning" },
+  queued: { icon: <Clock className="h-5 w-5" />, tone: "warning" },
+  sending: { icon: <Send className="h-5 w-5" />, tone: "warning" },
+};
 
-export function DeliveryDialog({ delivery, url, onClose, table = "webhook_deliveries", targetLabel = "Endpoint" }: { delivery: DeliveryRow | null; url: string; onClose: () => void; table?: "webhook_deliveries" | "app_deliveries"; targetLabel?: string }) {
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [failed, setFailed] = useState(false);
+/** Botão pequeno de copiar que confirma no próprio botão (sem toast por cima do popup). */
+function CopyLink({ text, label, children = "Copiar" }: { text: string; label: string; children?: ReactNode }) {
+  const [done, setDone] = useState(false);
+  const timer = useRef<number>();
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setDone(true); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setDone(false), 1800); } catch { /* sem permissão: o texto continua selecionável */ }
+  };
+  return (
+    <button type="button" className="ig-link" onClick={() => { void copy(); }} aria-label={`${done ? "Copiado" : "Copiar"}: ${label}`}>
+      {done ? <Check aria-hidden strokeWidth={2.6} /> : <Copy aria-hidden />}{done ? "Copiado" : children}
+    </button>
+  );
+}
 
-  useEffect(() => {
-    setDetail(null); setFailed(false);
-    if (!delivery) return;
-    let live = true;
-    void supabase.from(table).select("payload, response_body").eq("id", delivery.id).maybeSingle().then(({ data, error }) => {
-      if (!live) return;
-      if (error || !data) setFailed(true); else setDetail(data as Detail);
-    });
-    return () => { live = false; };
-  }, [delivery, table]);
+export interface DeliveryDialogProps {
+  /** A entrega aberta. A página passa a linha mais recente da lista, então o popup acompanha a entrega ao vivo. */
+  delivery: DeliveryRow | null;
+  /** Para onde foi: o domínio do endpoint ou o nome da conexão. */
+  target: string;
+  source: "webhook" | "app";
+  onClose: () => void;
+  onResend?: (d: DeliveryRow) => void;
+  resending?: boolean;
+  /** Por que não dá para reenviar agora (endpoint pausado). */
+  resendBlocked?: string | null;
+}
 
-  const kind = delivery ? deliveryKind(delivery) : null;
-  const meta = kind ? DELIVERY_META[kind] : null;
-  const payload = detail ? formatJson(detail.payload) : "";
+/**
+ * Uma entrega, inteira: o que aconteceu e o que fazer, as tentativas, o que enviamos e o que o destino respondeu.
+ * Serve para webhooks e para apps (os textos mudam pelo `source`).
+ */
+export function DeliveryDialog({ delivery, target, source, onClose, onResend, resending = false, resendBlocked }: DeliveryDialogProps) {
+  // segura a última entrega durante a animação de fechar
+  const held = useRef<DeliveryRow | null>(null);
+  if (delivery) held.current = delivery;
+  const d = delivery ?? held.current;
+  const q = useDeliveryDetail(delivery?.id ?? null, delivery?.status ?? "", delivery?.attempt ?? 0, source === "app" ? "app_deliveries" : "webhook_deliveries");
+
+  if (!d) return <Dialog open={false}><DialogContent className="hidden" /></Dialog>;
+
+  const kind = deliveryKind(d);
+  const meta = DELIVERY_META[kind];
+  const who = source === "app" ? "o app" : "o seu servidor";
+  const skip = source === "app" && kind === "success" ? appSkipReason(q.data?.response_body) : null;
+  const outcome = isStuck(d) ? "Está demorando mais que o normal. Costuma sair em até 1 minuto." : source === "app" ? appDeliveryOutcome(d) : deliveryOutcome(d);
+  const hint = source === "webhook" ? deliveryHint(d) : null;
+  const payload = q.data ? formatJson(q.data.payload) : "";
+  const canResend = !!onResend && (kind === "success" || kind === "exhausted");
+  const when = kind === "success" ? (d.delivered_at ? dateTimeLabel(d.delivered_at) : "Entregue")
+    : kind === "retrying" ? `Próxima tentativa ${retryIn(d.next_retry_at)}`
+    : kind === "exhausted" ? "Sem novas tentativas" : "Sai em até 1 minuto";
+  const head = HEAD[kind];
+
+  let code: ReactNode;
+  if (skip) code = <span className="ig-verdict-code" data-empty="true">Nada enviado</span>;
+  else if (d.response_status) code = <span className="ig-verdict-code">{d.response_status}</span>;
+  else code = <span className="ig-verdict-code" data-empty="true">{kind === "queued" ? "Na fila" : kind === "sending" ? "Enviando" : "Sem resposta"}</span>;
 
   return (
     <Dialog open={!!delivery} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className={cn(dialogShell, "flex max-h-[min(92dvh,820px)] w-[calc(100vw-1rem)] max-w-[680px] flex-col")}>
-        <DialogHead icon={<ListChecks className="h-5 w-5" />} title={delivery ? eventLabel(delivery.event) : "Entrega"} subtitle={delivery ? dateTimeLabel(delivery.created_at) : undefined} />
-        {delivery && meta && (
-          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-6 sm:px-8">
-            <div className="flex flex-wrap items-center gap-3">
-              <StatusPill label={meta.label} tone={meta.tone} />
-              <p className="text-[14px] text-foreground/80">{table === "app_deliveries" ? appDeliveryOutcome(delivery) : deliveryOutcome(delivery)}</p>
+      <DialogContent className={dialogBox("xl")}>
+        <DialogHead icon={head.icon} tone={head.tone} title={eventLabel(d.event)} subtitle={`Para ${target}`} />
+        <DialogBody>
+          <div className="ig-verdict" data-kind={skip ? "skipped" : kind} role="status" aria-live="polite">
+            {code}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusPill label={skip ? "Pulada" : meta.label} tone={skip ? "idle" : meta.tone} />
+                {isTestDelivery(d) && <span className="rounded-full bg-card px-2.5 py-0.5 text-[12px] font-bold text-muted-foreground">Teste</span>}
+              </div>
+              <p className="mt-1.5 text-[14px] leading-snug text-foreground">{skip ?? outcome}</p>
             </div>
-
-            <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 text-[13.5px] sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-              <Fact label={targetLabel} value={url || `${targetLabel} removido`} mono={table === "webhook_deliveries"} />
-              <Fact label="Tentativas" value={`${delivery.attempt} de ${MAX_ATTEMPTS}`} />
-              <Fact label={table === "app_deliveries" ? "Resposta do app" : "Resposta do seu servidor"} value={delivery.response_status ? String(delivery.response_status) : "Sem resposta"} />
-              <Fact label={kind === "success" ? "Entregue em" : "Próxima tentativa"} value={kind === "success" && delivery.delivered_at ? dateTimeLabel(delivery.delivered_at) : kind === "retrying" && delivery.next_retry_at ? dateTimeLabel(delivery.next_retry_at) : "Nenhuma"} />
-              <Fact label="ID da entrega" value={delivery.id} mono wide />
-            </dl>
-
-            <Block title="Dados enviados" text={payload} loading={!detail && !failed} failed={failed} onCopy={() => { void copyText(payload, "Dados copiados."); }} />
-            {detail?.response_body ? <Block title={table === "app_deliveries" ? "Resposta do app" : "Resposta do seu servidor"} text={detail.response_body} /> : null}
           </div>
-        )}
-        <div className="flex justify-end border-t border-border bg-card px-6 py-4 sm:px-8">
-          <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose}>Fechar</button>
-        </div>
+
+          {hint && <p className="ig-note" data-tone="brand"><Lightbulb aria-hidden /><span>{hint}</span></p>}
+
+          <dl className="ig-facts">
+            <div><dt>Tentativas</dt><dd>{attemptsLabel(d)}</dd></div>
+            <div><dt>Criada em</dt><dd>{dateTimeLabel(d.created_at)}</dd></div>
+            <div><dt>{kind === "success" ? "Entregue em" : "Próximo passo"}</dt><dd>{when}</dd></div>
+            <div className="col-span-2 sm:col-span-3">
+              <dt>ID da entrega</dt>
+              <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-mono text-[13px] font-medium">{d.id}</span>
+                <CopyLink text={d.id} label="ID da entrega" />
+              </dd>
+            </div>
+          </dl>
+
+          {source === "webhook" && (
+            <section>
+              <h3 className="mb-2 text-[14px] font-bold text-foreground">Cabeçalhos para conferir</h3>
+              <dl className="grid grid-cols-[minmax(0,1fr)] gap-y-1.5 text-[13px] sm:grid-cols-[200px_minmax(0,1fr)]">
+                <dt className="font-mono font-semibold text-foreground">X-Venxpay-Event</dt><dd className="mb-1.5 font-mono text-muted-foreground sm:mb-0">{d.event}</dd>
+                <dt className="font-mono font-semibold text-foreground">X-Venxpay-Delivery</dt><dd className="break-all font-mono text-muted-foreground">{d.id}</dd>
+              </dl>
+              <p className="mt-2 text-[12.5px] leading-snug text-muted-foreground">O ID é o mesmo em todas as tentativas e nos reenvios: use para ignorar repetidos.</p>
+            </section>
+          )}
+
+          <section className="min-w-0">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <h3 className="text-[14px] font-bold text-foreground">O que enviamos</h3>
+              {payload && <CopyLink text={payload} label="Dados enviados" />}
+            </div>
+            {q.isError ? <p role="alert" className="ig-note" data-tone="danger"><X aria-hidden /><span>Não foi possível carregar os dados desta entrega. Feche e abra de novo.</span></p>
+              : !q.data ? <div className="vp-skel h-32 !rounded-[16px]" aria-busy="true" />
+              : <pre tabIndex={0} aria-label="Dados enviados" className="ig-code">{payload}</pre>}
+          </section>
+
+          {!skip && (
+            <section className="min-w-0">
+              <h3 className="mb-2 text-[14px] font-bold text-foreground">O que {who} respondeu</h3>
+              {q.data?.response_body
+                ? <pre tabIndex={0} aria-label="Resposta" className="ig-code" data-wrap="true">{q.data.response_body}</pre>
+                : q.data ? <p className="text-[13.5px] text-muted-foreground">{d.response_status ? "A resposta veio sem conteúdo." : kind === "queued" || kind === "sending" ? "Ainda não houve resposta." : "Não chegou resposta nenhuma."}</p>
+                : null}
+            </section>
+          )}
+        </DialogBody>
+        <DialogFoot lead={canResend && resendBlocked ? <p className="text-[13px] leading-snug text-muted-foreground">{resendBlocked}</p> : undefined}>
+          <button type="button" className={cn("!h-12 justify-center", canResend ? "vp-ghost" : "vp-cta sm:min-w-[140px]")} onClick={onClose}>Fechar</button>
+          {canResend && (
+            <button type="button" className="vp-cta !h-12 justify-center sm:min-w-[150px]" disabled={resending || !!resendBlocked} onClick={() => onResend!(d)}>
+              {resending ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <RefreshCw className="h-4 w-4" />}{resending ? "Reenviando…" : "Reenviar"}
+            </button>
+          )}
+        </DialogFoot>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function Fact({ label, value, mono, wide }: { label: string; value: string; mono?: boolean; wide?: boolean }) {
-  return (
-    <div className={cn("min-w-0", wide && "sm:col-span-2")}>
-      <dt className="text-[12.5px] font-semibold text-muted-foreground">{label}</dt>
-      <dd className={cn("mt-0.5 break-all font-medium text-foreground", mono && "font-mono text-[12.5px]")}>{value}</dd>
-    </div>
-  );
-}
-
-function Block({ title, text, loading, failed, onCopy }: { title: string; text: string; loading?: boolean; failed?: boolean; onCopy?: () => void }) {
-  return (
-    <section>
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <h3 className="text-[14px] font-bold text-foreground">{title}</h3>
-        {onCopy && text && <button type="button" onClick={onCopy} className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary hover:underline"><Copy className="h-3.5 w-3.5" />Copiar</button>}
-      </div>
-      {loading ? <div className="vp-skel h-28 !rounded-[16px]" aria-busy="true" />
-        : failed ? <p role="alert" className="rounded-[16px] bg-destructive/10 px-4 py-3 text-[13.5px] font-medium text-destructive">Não foi possível carregar os dados desta entrega.</p>
-        : <pre tabIndex={0} className="max-h-64 overflow-auto rounded-[16px] bg-muted px-4 py-3 font-mono text-[12.5px] leading-relaxed text-foreground/90">{text}</pre>}
-    </section>
   );
 }

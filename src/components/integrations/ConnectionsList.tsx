@@ -1,4 +1,4 @@
-import { FlaskConical, ListChecks, MoreHorizontal, Pause, Pencil, Play, Trash2 } from "lucide-react";
+import { FlaskConical, ListChecks, MoreHorizontal, Pause, Pencil, Play, Search, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { StatusPill } from "@/components/seller-ui/tx";
 import { SellerMenuItem, sellerMenuContent } from "@/components/seller-ui/menu";
@@ -14,6 +14,8 @@ export interface ConnectionsListProps {
   rows: AppConnection[];
   productName: (id: string | null) => string;
   health: Map<string, ConnectionHealth>;
+  /** Situação da leitura das entregas: enquanto carrega ou se falhou, a coluna não afirma "Nada enviado ainda". */
+  healthState?: "loading" | "error" | "ready";
   busyId: string | null;
   onTest: (c: AppConnection) => void;
   onEdit: (c: AppConnection) => void;
@@ -51,7 +53,7 @@ export function ConnectionsList(p: ConnectionsListProps) {
                   </span>
                 </span>
                 <span role="cell" className="col-start-2 row-start-1 flex items-center gap-1.5 justify-self-end lg:col-start-5">
-                  <button type="button" className="vp-ghost !h-10 !px-4 max-lg:hidden" disabled={p.busyId === c.id} onClick={() => p.onTest(c)}><FlaskConical className="h-4 w-4" />Testar</button>
+                  <button type="button" className="vp-ghost !h-10 !px-4 max-lg:hidden" disabled={p.busyId === c.id} onClick={() => p.onTest(c)}><TestLabel blocked={app.test?.mode === "blocked"} /></button>
                   <Menu c={c} {...p} />
                 </span>
                 <span role="cell" className="col-span-2 flex justify-between gap-3 text-[13.5px] lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:block">
@@ -69,10 +71,12 @@ export function ConnectionsList(p: ConnectionsListProps) {
                       <span className="text-[13px] text-muted-foreground">{ago(last.created_at)}</span>
                       {(h?.failed ?? 0) > 0 && <span className="text-[12.5px] font-medium text-destructive">{h!.failed === 1 ? "1 falha recente" : `${h!.failed} falhas recentes`}</span>}
                     </span>
-                  ) : <span className="text-[13.5px] text-muted-foreground">Nada enviado ainda</span>}
+                  ) : p.healthState === "loading" ? <span className="vp-skel block h-5 w-28 !rounded-full" aria-label="Carregando atividade" />
+                    : p.healthState === "error" ? <span className="text-[13.5px] text-muted-foreground">Não foi possível ler a atividade</span>
+                    : <span className="text-[13.5px] text-muted-foreground">Nada enviado ainda</span>}
                 </span>
                 <span role="cell" className="col-span-2 lg:hidden">
-                  <button type="button" className="vp-ghost !h-11 w-full justify-center" disabled={p.busyId === c.id} onClick={() => p.onTest(c)}><FlaskConical className="h-4 w-4" />Testar</button>
+                  <button type="button" className="vp-ghost !h-11 w-full justify-center" disabled={p.busyId === c.id} onClick={() => p.onTest(c)}><TestLabel blocked={app.test?.mode === "blocked"} /></button>
                 </span>
               </li>
             );
@@ -81,6 +85,11 @@ export function ConnectionsList(p: ConnectionsListProps) {
       </div>
     </section>
   );
+}
+
+/** App que não pode ser testado (mensagem ou nota de verdade) não promete teste: o botão diz "Como conferir". */
+function TestLabel({ blocked }: { blocked: boolean }) {
+  return blocked ? <><Search className="h-4 w-4" />Como conferir</> : <><FlaskConical className="h-4 w-4" />Testar</>;
 }
 
 function Menu({ c, onEdit, onToggle, onActivity, onDelete, busyId }: { c: AppConnection } & ConnectionsListProps) {

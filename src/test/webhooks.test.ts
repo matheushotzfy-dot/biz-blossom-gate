@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ALL_EVENTS, DEFAULT_TEST_EVENT, DELIVERY_META, MAX_ATTEMPTS, PULSE_SIZE, deliveryErrorText, deliveryHint, deliveryKind, deliveryOutcome,
   endpointEventLabels, eventLabel, eventsSummary, generateWebhookSecret, hostOf, isStuck, isTestDelivery, pathOf, pulseSummary, pulseTicks,
-  retryIn, testableEvents, validateWebhookUrl, webhookErrorMessage, type DeliveryRow,
+  retryIn, testableEvents, validateWebhookUrl, webhookErrorMessage, attemptsLabel, type DeliveryRow,
 } from "@/components/integrations/webhookMeta";
 import { VERIFY_SNIPPET } from "@/components/integrations/SignatureGuide";
 
@@ -26,9 +26,18 @@ describe("validateWebhookUrl", () => {
       expect(validateWebhookUrl(u), u).toMatch(/público/);
     }
   });
-  it("não confunde 172.15 e 172.32 (públicos) com a faixa privada", () => {
-    expect(validateWebhookUrl("https://172.15.1.1/x")).toBeNull();
-    expect(validateWebhookUrl("https://172.32.1.1/x")).toBeNull();
+  it("recusa qualquer IP, inclusive público, como o gatilho do banco (antes passava e o banco dava erro genérico)", () => {
+    for (const u of ["https://172.15.1.1/x", "https://172.32.1.1/x", "https://8.8.8.8/hook", "https://0x7f000001/x", "https://[2001:db8::1]/x"]) {
+      expect(validateWebhookUrl(u), u).toMatch(/endereço IP/);
+    }
+  });
+  it("espelha o resto do gatilho: espaço, barra invertida, acento no domínio e finais internos", () => {
+    expect(validateWebhookUrl("https://site.com/a b")).toMatch(/espaço/);
+    expect(validateWebhookUrl("https://site.com\\x")).toMatch(/barra invertida/);
+    expect(validateWebhookUrl("https://loja.café.com/hook")).toMatch(/sem acento/);
+    expect(validateWebhookUrl("https://_x.site.com/hook")).toMatch(/sem acento/);
+    for (const u of ["https://nas.lan/x", "https://router.home/x", "https://erp.corp/x", "https://app.test/x", "https://api.example/x"]) expect(validateWebhookUrl(u), u).toMatch(/público/);
+    expect(validateWebhookUrl("https://api.loja.com.br:8443/hooks")).toBeNull();
   });
   it("recusa usuário e senha na URL e host sem ponto", () => {
     expect(validateWebhookUrl("https://user:pw@site.com/x")).toMatch(/usuário/);
@@ -119,6 +128,15 @@ describe("webhookErrorMessage", () => {
     expect(webhookErrorMessage({ message: "Endpoint não encontrado" }, "x")).toMatch(/não existe/);
     expect(webhookErrorMessage({ message: "algo estranho" }, "padrão")).toBe("padrão");
   });
+  it("conhece todas as recusas do gatilho validate_webhook_url", () => {
+    expect(webhookErrorMessage({ message: "Webhook URL não pode apontar para um endereço IP" }, "x")).toMatch(/endereço IP/);
+    expect(webhookErrorMessage({ message: "Webhook URL precisa de um domínio válido" }, "x")).toMatch(/domínio completo/);
+    expect(webhookErrorMessage({ message: "Webhook URL inválida" }, "x")).toMatch(/espaço/);
+    expect(webhookErrorMessage({ message: "Webhook URL não pode ter usuário e senha no endereço" }, "x")).toMatch(/usuário e senha/);
+  });
+  it("endpoint pausado não fala só de teste (vale também para o reenvio)", () => {
+    expect(webhookErrorMessage({ message: "Endpoint pausado" }, "x")).not.toMatch(/teste/);
+  });
 });
 
 describe("webhookErrorMessage (teste, reenvio e limites)", () => {
@@ -177,7 +195,7 @@ describe("pulso das entregas", () => {
     expect(pulseSummary(rows(["success", 1], ["success", 1], ["exhausted", 5]))).toBe("2 de 3 entregues");
     expect(pulseSummary(rows(["success", 1]))).toBe("1 de 1 entregue");
     expect(pulseSummary(rows(["exhausted", 5]))).toBe("0 de 1 entregue");
-    expect(pulseSummary(rows(["pending", 0]))).toBe("Nada concluído ainda · 1 em andamento");
+    expect(pulseSummary(rows(["pending", 0]))).toBe("Nada concluído ainda, 1 em andamento");
     expect(pulseSummary(rows(["success", 1], ["pending", 1]), PULSE_SIZE, false)).toBe("1 de 1 entregue");
   });
 });
@@ -218,5 +236,14 @@ describe("guia de assinatura", () => {
     expect(VERIFY_SNIPPET).toContain("createHmac(\"sha256\"");
     expect(VERIFY_SNIPPET).toContain("${parts.t}.${rawBody}");
     expect(VERIFY_SNIPPET).toContain("timingSafeEqual");
+  });
+});
+
+describe("attemptsLabel", () => {
+  it("na fila não diz 0 de 5", () => {
+    expect(attemptsLabel(delivery({ status: "pending", attempt: 0 }))).toBe("Nenhuma ainda");
+    expect(attemptsLabel(delivery({ status: "pending", attempt: 2 }))).toBe("2 de 5");
+    expect(attemptsLabel(delivery({ status: "exhausted", attempt: 7 }))).toBe("5 de 5");
+    expect(attemptsLabel(delivery({ status: "success", attempt: 0 }))).toBe("1 de 5");
   });
 });

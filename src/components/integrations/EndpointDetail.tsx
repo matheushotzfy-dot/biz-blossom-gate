@@ -1,10 +1,26 @@
-import { useState, type ReactNode } from "react";
-import { AlertTriangle, ArrowLeft, Ban, BadgeCheck, CircleX, Copy, KeyRound, Landmark, Loader2, Pencil, Receipt, RefreshCw, Send, ShieldAlert, Timer, Trash2, Undo2, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AlertTriangle, Ban, BadgeCheck, Check, CircleX, Copy, KeyRound, Landmark, Loader2, Pencil, Receipt, RefreshCw, Send, ShieldAlert, Timer, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
-import { copyText } from "@/components/seller-ui/copy";
+import { ChoiceGrid } from "@/components/seller-ui/form";
 import { dateLabel } from "./intMeta";
 import { SignatureGuide } from "./SignatureGuide";
 import { DEFAULT_TEST_EVENT, endpointEventLabels, hostOf, testableEvents, type EndpointHealth, type WebhookRow } from "./webhookMeta";
+import "./integrations.css";
+
+/** Copiar a URL: o botão mostra que copiou (antes dependia de uma classe do CSS do Suporte e ficava sem forma). */
+function CopyUrl({ url }: { url: string }) {
+  const [done, setDone] = useState(false);
+  const timer = useRef<number>();
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(url); setDone(true); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setDone(false), 1800); } catch { /* sem permissão: a URL continua à vista */ }
+  };
+  return (
+    <button type="button" onClick={() => { void copy(); }} className="ig-icon-btn" data-done={done} aria-label={done ? "URL copiada" : "Copiar a URL"} title={done ? "Copiada" : "Copiar a URL"}>
+      {done ? <Check aria-hidden strokeWidth={2.6} /> : <Copy aria-hidden />}
+    </button>
+  );
+}
 
 export type EndpointTab = "deliveries" | "test" | "settings";
 
@@ -54,7 +70,7 @@ export function EndpointDetail(p: EndpointDetailProps) {
     <section className="vp-sheet overflow-hidden" aria-label={`Endpoint ${hostOf(w.url)}`}>
       <header className="px-5 pt-5 sm:px-7 sm:pt-6">
         <button type="button" className="mb-3 inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-muted-foreground hover:text-foreground xl:hidden" onClick={p.onBack}>
-          <ArrowLeft className="h-4 w-4" />Endpoints
+          Todos os endpoints
         </button>
         <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
           <div className="min-w-0 flex-1 basis-[240px]">
@@ -64,7 +80,7 @@ export function EndpointDetail(p: EndpointDetailProps) {
             </div>
             <p className="mt-1.5 flex min-w-0 items-center gap-1.5">
               <span className="min-w-0 break-all font-mono text-[12.5px] text-muted-foreground">{w.url}</span>
-              <button type="button" onClick={() => { void copyText(w.url, "URL copiada."); }} className="sp-icon !h-8 !w-8 shrink-0" aria-label="Copiar a URL"><Copy className="h-3.5 w-3.5" /></button>
+              <CopyUrl url={w.url} />
             </p>
           </div>
           <label className="flex shrink-0 cursor-pointer items-center gap-2.5 rounded-full bg-muted/60 py-1.5 pl-2 pr-4 text-[13.5px] font-semibold text-foreground">
@@ -105,26 +121,16 @@ export function EndpointDetail(p: EndpointDetailProps) {
         <div role="tabpanel" id="wh-panel-test" aria-labelledby="wh-tab-test" className="px-5 pb-6 pt-5 sm:px-7">
           {p.tracker && <div className="mb-5">{p.tracker}</div>}
           <p className="max-w-[60ch] text-[14px] leading-relaxed text-muted-foreground">
-            Escolha um evento e envie. O teste chega no mesmo formato do evento real, com <span className="font-mono text-[12.5px]">"test": true</span> no corpo, e você vê aqui se o servidor respondeu.
+            Escolha um evento e envie. O teste chega no mesmo formato do evento real, com <span className="font-mono text-[13px]">"test": true</span> no corpo, e você acompanha aqui se o servidor respondeu.
           </p>
           {!w.is_active ? (
             <p className="mt-4 rounded-[16px] bg-muted/70 px-4 py-3 text-[13.5px] font-medium text-foreground">Reative o endpoint para enviar testes.</p>
           ) : (
             <>
-              <div role="radiogroup" aria-label="Evento do teste" className="wh-events mt-4">
-                {events.map((e) => {
-                  const Icon = EVENT_ICON[e.key] ?? Send;
-                  return (
-                    <button key={e.key} type="button" role="radio" aria-checked={event === e.key} className="wh-event" onClick={() => setEvent(e.key)}>
-                      <Icon aria-hidden className="h-[18px] w-[18px] shrink-0" />
-                      <span className="min-w-0">
-                        <span className="block text-[14px] font-bold text-foreground">{e.label}</span>
-                        <span className="block text-[12.5px] leading-snug text-muted-foreground">{e.hint}</span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              <ChoiceGrid<string>
+                label="Evento do teste" value={picked?.key ?? DEFAULT_TEST_EVENT} onChange={setEvent} className="mt-4"
+                options={events.map((e) => ({ value: e.key, label: e.label, description: e.hint, icon: EVENT_ICON[e.key] ?? Send }))}
+              />
               <button type="button" className="vp-cta mt-5" disabled={p.busy} onClick={() => p.onTest(picked?.key ?? DEFAULT_TEST_EVENT)}>
                 {p.busy ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Send className="h-4 w-4" />}Enviar teste de {picked?.label.toLowerCase()}
               </button>

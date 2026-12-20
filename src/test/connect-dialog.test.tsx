@@ -71,3 +71,61 @@ describe("conectar um app em passos", () => {
     expect(screen.getByRole("button", { name: "Salvar alterações" })).toBeInTheDocument();
   });
 });
+
+describe("conectar: segredo salvo, campo de token e próximo passo", () => {
+  it("na edição o token salvo aparece como salvo, com Trocar, e em branco continua o mesmo", async () => {
+    const onSave = vi.fn().mockResolvedValue({ ok: true });
+    const connection = { id: "c1", product_id: null, events: ["Purchase"], api_key_masked: "ut••••9f2c", has_api_key: true, config: {} } as unknown as AppConnection;
+    render(<ConnectDialog target={{ app: app("utmify"), connection }} products={products} siblings={[]} onOpenChange={() => {}} onSave={onSave} />);
+    expect(screen.getByText("ut••••9f2c")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /Token da UTMify/ })).toBeNull();
+    // a edição começa no passo 1: avança até o fim sem tocar no token
+    fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].fields.api_key ?? "").toBe("");
+  });
+
+  it("Trocar abre o campo, que não é de senha (o gerenciador do navegador não oferece salvar)", () => {
+    const connection = { id: "c1", product_id: null, events: ["Purchase"], api_key_masked: "ut••••9f2c", has_api_key: true, config: {} } as unknown as AppConnection;
+    render(<ConnectDialog target={{ app: app("utmify"), connection }} products={products} siblings={[]} onOpenChange={() => {}} onSave={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Trocar/ }));
+    const input = screen.getByLabelText("Token da UTMify") as HTMLInputElement;
+    expect(input.type).toBe("text");
+    expect(input.className).toContain("ig-masked");
+    expect(screen.getByText(/Em branco, continua a salva/)).toBeInTheDocument();
+  });
+
+  it("depois de conectar, o popup mostra o próximo passo da política do app", async () => {
+    const onTest = vi.fn();
+    const onSave = vi.fn().mockResolvedValue({ ok: true, connectionId: "novo" });
+    render(<ConnectDialog target={{ app: app("utmify") }} products={products} siblings={[]} onOpenChange={() => {}} onSave={onSave} onTest={onTest} />);
+    const dialog = screen.getByRole("dialog");
+    for (const input of dialog.querySelectorAll<HTMLInputElement>("input.vp-field")) fireEvent.change(input, { target: { value: "token-de-teste-123" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Conectar UTMify" }));
+    expect(await screen.findByText("UTMify conectado")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar um teste" }));
+    expect(onTest).toHaveBeenCalledWith("novo");
+  });
+
+  it("app sem teste (Notazz) leva para a atividade em vez de prometer teste", async () => {
+    const onActivity = vi.fn();
+    const onSave = vi.fn().mockResolvedValue({ ok: true, connectionId: "c9" });
+    render(<ConnectDialog target={{ app: app("notazz") }} products={products} siblings={[]} onOpenChange={() => {}} onSave={onSave} onActivity={onActivity} />);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Chave da API"), { target: { value: "chave-notazz-1" } });
+    for (const s of ["Continuar", "Continuar", "Continuar"]) fireEvent.click(within(dialog).getByRole("button", { name: s }));
+    fireEvent.change(within(dialog).getByLabelText("CEP"), { target: { value: "01310-100" } });
+    fireEvent.change(within(dialog).getByLabelText("UF"), { target: { value: "SP" } });
+    fireEvent.change(within(dialog).getByLabelText("Cidade"), { target: { value: "São Paulo" } });
+    fireEvent.change(within(dialog).getByLabelText("Rua"), { target: { value: "Av. Paulista" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Conectar Notazz" }));
+    expect(await screen.findByText("Como conferir")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enviar um teste" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ver atividade" }));
+    expect(onActivity).toHaveBeenCalledWith("c9");
+  });
+});

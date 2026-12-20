@@ -102,7 +102,10 @@ export function nextKeyName(name: string, existing: string[]): string {
   return base.slice(0, KEY_NAME_MAX);
 }
 
-/** Limite aplicado pelo banco (enforce_max_api_keys): conta também as chaves revogadas. */
+/**
+ * Limite de chaves por conta, contando revogadas e expiradas. Hoje só a tela aplica: a migration 20260610210335
+ * ("Unlimited API keys") tirou o gatilho do banco e nenhuma posterior recriou. Ver o pedido em notas/integracoes.md.
+ */
 export const MAX_API_KEYS = 5;
 
 /* ── Abas do hub ── */

@@ -1,0 +1,159 @@
+/* Integrações do seller (Webhooks, Apps, Chaves de API). Prefixo `ig-`.
+   Nenhuma classe leva a palavra "border" (a regra antiga `[class*="border"]` repinta): fios e contornos vão em
+   `box-shadow` dentro de popups e em `border` declarado aqui no resto. Botões precisam do canto escrito com
+   `!important` (a regra antiga força 8px em todo `button` sem `rounded-full`). */
+
+/* ── Cabeçalho das três abas ── */
+.ig-head-title { font-size: 24px; line-height: 1.12; letter-spacing: -0.035em; }
+@media (min-width: 768px) { .ig-head-title { font-size: 28px; } }
+
+/* ── Botão redondo só com ícone (sempre com aria-label) ── */
+html button.ig-icon-btn.ig-icon-btn { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 999px !important; background: transparent; color: hsl(var(--muted-foreground)); transition: background-color .15s ease, color .15s ease; }
+html button.ig-icon-btn.ig-icon-btn:hover { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
+html button.ig-icon-btn.ig-icon-btn:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+html button.ig-icon-btn.ig-icon-btn[data-done="true"] { color: hsl(var(--primary)); }
+.ig-icon-btn svg { width: 16px; height: 16px; }
+
+/* ── Link de texto em botão (Copiar, Marcar todos) ── */
+html button.ig-link.ig-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 2px; border-radius: 8px !important; background: transparent; font-size: 13.5px; font-weight: 700; color: hsl(var(--primary)); }
+html button.ig-link.ig-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+html button.ig-link.ig-link:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+.ig-link svg { width: 15px; height: 15px; }
+
+/* ── Avisos dentro de popups e telas ── */
+.ig-note { display: flex; align-items: flex-start; gap: 11px; padding: 13px 15px; border-radius: 16px; font-size: 13.5px; line-height: 1.45; color: hsl(var(--foreground)); background: hsl(var(--muted) / .7); }
+.ig-note > svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: hsl(var(--muted-foreground)); }
+.ig-note[data-tone="brand"] { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+.ig-note[data-tone="brand"] > svg { color: hsl(var(--primary)); }
+.ig-note[data-tone="warning"] { background: hsl(var(--warning) / .13); }
+.ig-note[data-tone="warning"] > svg { color: hsl(var(--warning)); }
+.ig-note[data-tone="danger"] { background: hsl(var(--destructive) / .09); }
+.ig-note[data-tone="danger"] > svg { color: hsl(var(--destructive)); }
+.ig-note strong { font-weight: 700; }
+
+/* Aviso de "ainda não copiou" colado acima do rodapé (mesmo lugar do DialogError do kit). */
+.ig-guard { position: relative; flex: none; padding: 13px 24px 13px 54px; font-size: 13.5px; font-weight: 600; line-height: 1.4; color: hsl(var(--foreground)); background: hsl(var(--warning) / .14); box-shadow: inset 0 1px 0 hsl(var(--border)); }
+.ig-guard > svg { position: absolute; left: 24px; top: 14px; width: 18px; height: 18px; color: hsl(var(--warning)); }
+@media (min-width: 640px) { .ig-guard { padding-left: 62px; padding-right: 32px; } .ig-guard > svg { left: 32px; } }
+
+/* Rótulo em cima de um CopyField */
+.ig-label { display: block; margin-bottom: 8px; font-size: 13.5px; font-weight: 600; color: hsl(var(--foreground)); }
+
+/* ── Código (corpo enviado, resposta, exemplo) ── */
+.ig-code { max-height: 260px; overflow: auto; overscroll-behavior: contain; margin: 0; padding: 14px 16px; border-radius: 16px; background: hsl(var(--muted) / .7); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.65; color: hsl(var(--foreground) / .9); white-space: pre; tab-size: 2; }
+.ig-code[data-wrap="true"] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ig-code:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+
+/* ── Fatos em duas colunas (popup de uma entrega) ── */
+.ig-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; margin: 0; }
+.ig-facts > div { min-width: 0; }
+.ig-facts dt { font-size: 12.5px; font-weight: 600; color: hsl(var(--muted-foreground)); }
+.ig-facts dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; color: hsl(var(--foreground)); overflow-wrap: anywhere; }
+@media (min-width: 640px) { .ig-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Faixa de situação no topo do popup de uma entrega */
+.ig-verdict { display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; border-radius: 18px; background: hsl(var(--muted) / .6); }
+.ig-verdict[data-kind="success"] { background: hsl(var(--accent)); }
+.ig-verdict[data-kind="exhausted"] { background: hsl(var(--destructive) / .09); }
+.ig-verdict[data-kind="retrying"], .ig-verdict[data-kind="queued"], .ig-verdict[data-kind="sending"] { background: hsl(var(--warning) / .12); }
+.ig-verdict-code { flex: none; min-width: 64px; font-size: 30px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: hsl(var(--foreground)); }
+.ig-verdict[data-kind="success"] .ig-verdict-code { color: hsl(var(--primary)); }
+.ig-verdict[data-kind="exhausted"] .ig-verdict-code { color: hsl(var(--destructive)); }
+.ig-verdict-code[data-empty="true"] { font-size: 15px; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; color: hsl(var(--muted-foreground)); }
+
+/* ── Escolha de eventos (webhook): cartões com caixa de marcar ── */
+.ig-checks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+@media (min-width: 640px) { .ig-checks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+html button.ig-check.ig-check { display: flex; align-items: flex-start; gap: 12px; width: 100%; min-width: 0; min-height: 56px; padding: 11px 14px 11px 12px; border-radius: 16px !important; background: hsl(var(--muted) / .45); text-align: left; box-shadow: inset 0 0 0 1px transparent; transition: background-color .15s ease, box-shadow .15s ease; }
+html button.ig-check.ig-check:hover { background: hsl(var(--muted) / .85); }
+html button.ig-check.ig-check[aria-checked="true"] { background: hsl(var(--accent) / .6); }
+html button.ig-check.ig-check:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+.ig-box { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 6px; background: hsl(var(--card)); box-shadow: inset 0 0 0 1.5px hsl(var(--muted-foreground) / .45); color: transparent; transition: background-color .15s ease, box-shadow .15s ease; }
+[aria-checked="true"] > .ig-box { background: hsl(var(--primary)); box-shadow: none; color: hsl(var(--primary-foreground)); }
+.ig-box svg { width: 13px; height: 13px; }
+
+/* ── Passos dentro do popup (próximos passos, como conferir) ── */
+.ig-steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: ig-step; }
+.ig-steps > li { position: relative; padding-left: 36px; font-size: 14px; line-height: 1.45; color: hsl(var(--foreground)); counter-increment: ig-step; }
+.ig-steps > li::before { content: counter(ig-step); position: absolute; left: 0; top: -1px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); font-size: 12.5px; font-weight: 800; }
+.ig-steps > li > span { display: block; margin-top: 1px; font-size: 13px; color: hsl(var(--muted-foreground)); }
+
+/* ── Conectar um app: trilho de passos + palco ── */
+.ig-split { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ig-rail { flex: none; padding: 12px 16px; background: hsl(var(--muted) / .5); box-shadow: inset 0 -1px 0 hsl(var(--border)); }
+.ig-rail-list { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.ig-rail-list::-webkit-scrollbar { display: none; }
+.ig-rail-list > li { flex: none; }
+html button.ig-step.ig-step { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 6px 12px 6px 6px; border-radius: 999px !important; background: transparent; text-align: left; transition: background-color .15s ease, box-shadow .15s ease; }
+html button.ig-step.ig-step:not(:disabled):hover { background: hsl(var(--card) / .8); }
+html button.ig-step.ig-step[aria-current="step"] { background: hsl(var(--card)); box-shadow: inset 0 0 0 1.5px hsl(var(--primary) / .55); }
+html button.ig-step.ig-step:disabled { cursor: default; }
+html button.ig-step.ig-step:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+.ig-step-mark { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 999px; background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--border)); font-size: 12.5px; font-weight: 800; color: hsl(var(--muted-foreground)); }
+.ig-step[aria-current="step"] .ig-step-mark { background: hsl(var(--primary)); box-shadow: none; color: hsl(var(--primary-foreground)); }
+.ig-step[data-done="true"] .ig-step-mark { background: hsl(var(--accent)); box-shadow: none; color: hsl(var(--primary)); }
+.ig-step-mark svg { width: 14px; height: 14px; }
+.ig-step-name { display: block; font-size: 13.5px; font-weight: 700; line-height: 1.2; color: hsl(var(--foreground)); white-space: nowrap; }
+.ig-step:disabled .ig-step-name { color: hsl(var(--muted-foreground)); }
+.ig-step-state { display: none; margin-top: 1px; font-size: 12.5px; line-height: 1.3; color: hsl(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ig-step[data-done="true"] .ig-step-state { color: hsl(var(--primary)); font-weight: 600; }
+.ig-rail-note { display: none; }
+/* no celular só o passo da vez mostra o nome; os outros ficam no número */
+@media (max-width: 899px) {
+  .ig-step:not([aria-current="step"]) .ig-step-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  html button.ig-step.ig-step:not([aria-current="step"]) { padding-right: 6px; }
+}
+@media (min-width: 900px) {
+  .ig-split { flex-direction: row; min-height: 520px; }
+  .ig-rail { display: flex; flex-direction: column; width: 264px; padding: 22px 18px 22px 22px; box-shadow: inset -1px 0 0 hsl(var(--border)); overflow-y: auto; }
+  .ig-rail-list { flex-direction: column; gap: 4px; overflow: visible; }
+  html button.ig-step.ig-step { min-height: 56px; padding: 8px 12px 8px 8px; border-radius: 16px !important; }
+  .ig-step-mark { width: 32px; height: 32px; font-size: 13px; }
+  .ig-step-name { font-size: 14px; }
+  .ig-step-state { display: block; }
+  .ig-step > span:last-child { min-width: 0; }
+  .ig-rail-note { display: flex; gap: 9px; align-items: flex-start; margin-top: auto; padding-top: 18px; font-size: 12.5px; line-height: 1.45; color: hsl(var(--muted-foreground)); }
+  .ig-rail-note svg { flex: none; width: 15px; height: 15px; margin-top: 2px; }
+}
+.ig-stage { animation: ig-in .22s cubic-bezier(.2,.8,.2,1); }
+@keyframes ig-in { from { opacity: 0; transform: translate3d(8px, 0, 0); } }
+
+/* Logo do app no cabeçalho do popup: ocupa o lugar do círculo do DialogHead */
+.ig-head-logo > span:first-child { width: 60px; height: 44px; padding: 6px; border-radius: 14px; background: hsl(var(--logo-surface)); box-shadow: inset 0 0 0 1px hsl(var(--border)); }
+.ig-head-logo.ig-head-dark > span:first-child { background: #16211c; box-shadow: none; } /* de propósito: logos de letra clara */
+.ig-head-logo > span:first-child img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* Segredo salvo (editar conexão): no lugar do campo vazio */
+.ig-saved { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 6px 6px 14px; border-radius: 16px; background: hsl(var(--muted) / .6); box-shadow: inset 0 0 0 1px hsl(var(--border)); }
+.ig-saved > svg { flex: none; width: 17px; height: 17px; color: hsl(var(--primary)); }
+.ig-saved-value { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: hsl(var(--foreground)); overflow-wrap: anywhere; }
+.ig-saved-value small { display: block; font-size: 12.5px; font-weight: 500; color: hsl(var(--muted-foreground)); }
+
+/* Campo de token sem virar "senha" para o gerenciador do navegador: esconde os caracteres só na tela. */
+.ig-masked { -webkit-text-security: disc; }
+
+/* ── Botão de "Mostrar" dentro do campo ── */
+html button.ig-peek.ig-peek { position: absolute; right: 6px; top: 50%; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px !important; transform: translateY(-50%); background: transparent; color: hsl(var(--muted-foreground)); }
+html button.ig-peek.ig-peek:hover { color: hsl(var(--foreground)); background: hsl(var(--muted)); }
+html button.ig-peek.ig-peek:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 0; }
+
+/* ── Apps que ainda não recebem vendas: bloco discreto no fim do catálogo ── */
+.ig-later { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+@media (min-width: 768px) { .ig-later { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.ig-later > li { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 12px 8px 8px; border-radius: 16px; background: hsl(var(--muted) / .5); }
+.ig-later img { width: 52px; height: 30px; object-fit: contain; }
+.ig-later-logo { display: grid; place-items: center; flex: none; width: 60px; height: 40px; border-radius: 12px; background: hsl(var(--logo-surface)); opacity: .85; }
+.ig-later-logo[data-dark="true"] { background: #16211c; }
+
+/* ── Duas partes da chave (Chaves de API, estado vazio e popup) ── */
+.ig-keyparts { display: grid; gap: 8px; }
+.ig-keypart { padding: 14px 16px; border-radius: 16px; background: hsl(var(--muted) / .65); }
+.ig-keypart[data-secret="true"] { background: hsl(var(--foreground) / .075); }
+.ig-keypart code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; font-weight: 600; color: hsl(var(--foreground)); }
+.ig-keypart p { margin-top: 4px; font-size: 13px; line-height: 1.45; color: hsl(var(--muted-foreground)); }
+.ig-keypart p strong { color: hsl(var(--foreground)); font-weight: 700; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ig-stage { animation: none; }
+  .ig-icon-btn, .ig-check, .ig-box, .ig-step { transition: none !important; }
+}

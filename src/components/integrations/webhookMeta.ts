@@ -86,21 +86,33 @@ export const pathOf = (url: string): string => {
 };
 
 const PRIVATE_V4 = /^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
+const INTERNAL_SUFFIX = /\.(localhost|local|internal|lan|home|corp|intranet|test|invalid|example)$/;
+const PUBLIC_ONLY = "Use um endereço público. Localhost e redes internas não são aceitos.";
+const NO_IP = "Use um domínio público, não um endereço IP. Exemplo: https://seusite.com/webhook.";
 
-/** Espelha o gatilho do banco (https, sem rede interna) e fecha o que ele deixa passar. Devolve a mensagem de erro ou null. */
+/**
+ * Espelha o gatilho `validate_webhook_url` do banco (migration 20261125081000), na mesma ordem, para a pessoa ver o
+ * erro certo antes de salvar: https, sem espaço nem barra invertida, sem usuário e senha, domínio com ponto e só
+ * com letras, números, ponto e hífen (o banco lê o texto como foi digitado, então acento no domínio é recusado),
+ * nenhum IP (nem público) e nenhum final de rede interna. Devolve a mensagem de erro ou null.
+ */
 export function validateWebhookUrl(raw: string): string | null {
   const value = raw.trim();
   if (!value) return "Informe a URL.";
   if (value.length > 2000) return "A URL é longa demais.";
   if (!/^https:\/\//i.test(value)) return "A URL precisa começar com https://.";
-  let u: URL;
-  try { u = new URL(value); } catch { return "Essa URL não parece válida. Exemplo: https://seusite.com/webhook."; }
-  if (u.username || u.password) return "A URL não pode ter usuário e senha.";
-  const host = u.hostname.toLowerCase();
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.startsWith("[") || host === "::1")
-    return "Use um endereço público. Localhost e redes internas não são aceitos.";
-  if (PRIVATE_V4.test(host)) return "Use um endereço público. Localhost e redes internas não são aceitos.";
+  // eslint-disable-next-line no-control-regex
+  if (/[\s\u0000-\u001f\u007f\\]/.test(value)) return "A URL não pode ter espaço nem barra invertida.";
+  const authority = value.slice(8).split("/")[0].split("?")[0].split("#")[0];
+  if (authority.includes("@")) return "A URL não pode ter usuário e senha.";
+  if (authority.startsWith("[")) return NO_IP;
+  const host = authority.replace(/:\d*$/, "").toLowerCase();
+  if (!host) return "Essa URL não parece válida. Exemplo: https://seusite.com/webhook.";
+  if (host === "localhost" || INTERNAL_SUFFIX.test(host)) return PUBLIC_ONLY;
+  if (/^\d+(\.\d+)*$/.test(host) || host.startsWith("0x")) return PRIVATE_V4.test(host) ? PUBLIC_ONLY : NO_IP;
   if (!host.includes(".")) return "Use um domínio completo, como seusite.com.";
+  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host)) return "O domínio só pode ter letras sem acento, números, ponto e hífen.";
+  try { new URL(value); } catch { return "Essa URL não parece válida. Exemplo: https://seusite.com/webhook."; }
   return null;
 }
 
@@ -127,6 +139,12 @@ export const DELIVERY_META: Record<DeliveryKind, { label: string; tone: TxTone }
   retrying: { label: "Nova tentativa", tone: "wait" },
   exhausted: { label: "Falhou", tone: "alert" },
 };
+
+/** "Tentativa 2 de 5"; na fila, antes da primeira, "Nenhuma tentativa ainda". */
+export function attemptsLabel(d: Pick<DeliveryRow, "status" | "attempt">): string {
+  if (d.attempt <= 0) return deliveryKind(d) === "success" ? `1 de ${MAX_ATTEMPTS}` : "Nenhuma ainda";
+  return `${Math.min(d.attempt, MAX_ATTEMPTS)} de ${MAX_ATTEMPTS}`;
+}
 
 /** Texto curto do que aconteceu, sem jargão. */
 export function deliveryOutcome(d: DeliveryRow, explain: (error: string | null) => string = deliveryErrorText, subject = "Seu servidor"): string {
@@ -206,7 +224,7 @@ export function pulseSummary(newestFirst: Array<Pick<DeliveryRow, "status" | "at
   for (const r of sample) { const k = deliveryKind(r); if (k === "success") ok++; else if (k === "exhausted") bad++; else wait++; }
   const done = ok + bad;
   const head = done === 0 ? "Nada concluído ainda" : `${ok} de ${done} ${done === 1 ? "entregue" : "entregues"}`;
-  return withWaiting && wait > 0 ? `${head} · ${wait} em andamento` : head;
+  return withWaiting && wait > 0 ? `${head}, ${wait} em andamento` : head;
 }
 
 export function formatJson(value: unknown): string {
@@ -224,7 +242,12 @@ export function webhookErrorMessage(err: unknown, fallback: string): string {
   if (/Evento inv[aá]lido/i.test(raw)) return "Esse evento não pode ser simulado.";
   if (/HTTPS/i.test(raw)) return "A URL precisa usar https://.";
   if (/endere[cç]os internos/i.test(raw)) return "Use um endereço público. Redes internas não recebem webhooks.";
-  if (/pausado/i.test(raw)) return "O endpoint está pausado. Reative para enviar um teste.";
+  if (/endere[cç]o IP/i.test(raw)) return NO_IP;
+  if (/dom[ií]nio v[aá]lido/i.test(raw)) return "Use um domínio completo, só com letras sem acento, números, ponto e hífen.";
+  if (/usu[aá]rio e senha/i.test(raw)) return "A URL não pode ter usuário e senha.";
+  if (/URL inv[aá]lida/i.test(raw)) return "A URL não pode ter espaço nem barra invertida.";
+  if (/duplicate key|unique/i.test(raw)) return "Você já tem um endpoint com essa URL.";
+  if (/pausado/i.test(raw)) return "O endpoint está pausado. Reative antes de enviar.";
   if (/n[aã]o encontrado/i.test(raw)) return "Esse endpoint não existe mais. Atualize a página.";
   if (/row-level|permission/i.test(raw)) return "Você não tem permissão para esta ação.";
   return fallback;

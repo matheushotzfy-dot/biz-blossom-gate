@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   APPS, APP_EVENTS, CATEGORIES, DARK_LOGO_APPS, appById, appDeliveryError, appDeliveryOutcome, appErrorMessage, appEventLabel,
-  connectionEvents, readTestResult, validateConnection,
+  appSkipReason, connectionEvents, readTestResult, validateConnection,
 } from "@/components/integrations/appCatalog";
 import { deliveryKind, type DeliveryRow } from "@/components/integrations/webhookMeta";
 
@@ -130,6 +130,14 @@ describe("readTestResult", () => {
     expect(readTestResult(null).message).toBe("O teste não passou.");
   });
 
+  it("sessão vencida e app sem teste não viram \"O teste não passou\"", () => {
+    expect(readTestResult({ error: "Unauthorized" }, 401).message).toMatch(/sessão expirou/);
+    expect(readTestResult({}, 401).message).toMatch(/sessão expirou/);
+    expect(readTestResult({ ok: false, status: 0, body: "", error: "Test not available for this app" }, 400).message).toMatch(/não tem envio de teste/);
+    // 401 que veio do próprio app (status no corpo) continua sendo "recusou a chave"
+    expect(readTestResult({ ok: false, status: 401, body: "x" }, 200).message).toMatch(/recusou a chave/);
+  });
+
   it("limita o detalhe que aparece na tela", () => {
     expect(readTestResult({ ok: false, status: 500, body: "x".repeat(5000) }).detail.length).toBeLessThanOrEqual(600);
   });
@@ -168,5 +176,20 @@ describe("appErrorMessage", () => {
     expect(appErrorMessage({ message: "violates foreign key constraint product_id" }, "x")).toContain("produto");
     expect(appErrorMessage({ message: "???" }, "Falhou.")).toBe("Falhou.");
     expect(appErrorMessage(null, "Falhou.")).toBe("Falhou.");
+  });
+});
+
+describe("entrega pulada pelo dispatcher", () => {
+  it("traduz o texto interno em vez de mostrar como resposta do app", () => {
+    expect(appSkipReason("skipped: event not relevant for Spedy")).toMatch(/não se aplica/);
+    expect(appSkipReason("already created: 123")).toMatch(/já tinha sido registrada/);
+    expect(appSkipReason("skipped: no Spedy order for this sale")).toMatch(/cancelar/);
+    expect(appSkipReason("skipped: classroom_id not configured for revoke")).toMatch(/ID da turma/);
+    expect(appSkipReason('{"ok":true}')).toBeNull();
+    expect(appSkipReason(null)).toBeNull();
+  });
+  it("os textos de teste usam o mesmo e-mail que o dispatcher manda", () => {
+    for (const a of APPS) expect(a.test?.note ?? "").not.toMatch(/hotzfy/);
+    expect(app("cademi").test?.note).toContain("cliente.teste@example.com");
   });
 });

@@ -102,7 +102,7 @@ export const APPS: AppDef[] = [
       { key: "api_key", target: "api_key", kind: "secret", label: "Chave da API", placeholder: "Cole sua chave", required: true, help: "ActiveCampaign, Settings, Developer, API Key" },
       { key: "api_url", target: "api_url", kind: "url", label: "URL da conta", placeholder: "https://suaconta.api-us1.com", required: true, help: "ActiveCampaign, Settings, Developer, URL" },
     ],
-    test: confirmTest("ActiveCampaign", "Cria o contato teste@hotzfy.com e aplica a tag venxpay_purchase."),
+    test: confirmTest("ActiveCampaign", "Cria o contato cliente.teste@example.com e aplica a tag venxpay_purchase."),
   },
   {
     id: "notazz", name: "Notazz", desc: "Emissão automática de nota fiscal", category: "Fiscal", logo: notazzLogo, events: E("Purchase", "Refund", "Chargeback"),
@@ -121,7 +121,7 @@ export const APPS: AppDef[] = [
       { key: "api_key", target: "api_key", kind: "secret", label: "Chave da API", placeholder: "Cole sua chave", required: true, help: "TheMembers, Integrações, API" },
       { key: "api_url", target: "api_url", kind: "url", label: "URL da API", placeholder: "https://api.themembers.com.br", required: false, help: "Deixe em branco para usar o endereço padrão." },
     ],
-    test: confirmTest("TheMembers", "Registra uma venda de teste para teste@hotzfy.com."),
+    test: confirmTest("TheMembers", "Registra uma venda de teste para cliente.teste@example.com."),
   },
   {
     id: "spedy", name: "Spedy", desc: "Emissão automática de nota fiscal", category: "Fiscal", logo: spedyLogo, events: E("Purchase", "Refund", "Chargeback"),
@@ -140,7 +140,7 @@ export const APPS: AppDef[] = [
       { key: "api_key", target: "api_key", kind: "secret", label: "Chave da API", placeholder: "Cole sua chave", required: true, help: "Astron, Configurações, Integrações, API Key" },
       { key: "product_external_id", target: "config", kind: "text", label: "ID do produto na Astron", placeholder: "Opcional", required: false, help: "Sem isso, usamos o ID do produto daqui." },
     ],
-    test: confirmTest("Astron", "Registra uma matrícula de teste para teste@hotzfy.com."),
+    test: confirmTest("Astron", "Registra uma matrícula de teste para cliente.teste@example.com."),
   },
   {
     id: "memberkit", name: "MemberKit", desc: "Gestão de assinantes e turmas", category: "Membros", logo: memberkitLogo, comingSoon: true, events: MEMBERS,
@@ -149,7 +149,7 @@ export const APPS: AppDef[] = [
       { key: "api_key", target: "api_key", kind: "secret", label: "Chave da API", placeholder: "Cole sua chave", required: true, help: "MemberKit, Configurações, API" },
       { key: "classroom_id", target: "config", kind: "text", label: "ID da turma", placeholder: "Recomendado", required: false, help: "Indica em qual turma o aluno entra." },
     ],
-    test: confirmTest("MemberKit", "Registra um assinante de teste, teste@hotzfy.com."),
+    test: confirmTest("MemberKit", "Registra um assinante de teste, cliente.teste@example.com."),
   },
   {
     id: "smsfunnel", name: "SMSFunnel", desc: "SMS automático para o cliente", category: "Comunicação", logo: smsfunnelLogo, comingSoon: true,
@@ -175,7 +175,7 @@ export const APPS: AppDef[] = [
       { key: "api_key", target: "api_key", kind: "secret", label: "Chave da API", placeholder: "Cole sua chave", required: true, help: "Cademi, Integrações, API" },
       { key: "course_id", target: "config", kind: "text", label: "ID do curso", placeholder: "Recomendado", required: false, help: "Indica em qual curso o aluno entra." },
     ],
-    test: confirmTest("Cademi", "Registra uma matrícula de teste para teste@hotzfy.com."),
+    test: confirmTest("Cademi", "Registra uma matrícula de teste para cliente.teste@example.com."),
   },
   { id: "webhooks", name: "Webhooks", desc: "Receba os eventos em qualquer sistema", category: "Avançado", logo: webhooksLogo, fields: [], events: [], help: "Envia cada evento assinado para a URL do seu servidor." },
 ];
@@ -235,8 +235,12 @@ export function appErrorMessage(err: unknown, fallback: string): string {
 /** Resultado do envio de teste, já em português. */
 export interface TestResult { ok: boolean; status: number; message: string; detail: string }
 
-export function readTestResult(raw: { ok?: boolean; status?: number; body?: string; error?: string | null } | null): TestResult {
+export function readTestResult(raw: { ok?: boolean; status?: number; body?: string; error?: string | null } | null, httpStatus = 0): TestResult {
   const status = raw?.status ?? 0;
+  const said = raw?.error ?? "";
+  // Respostas da própria função (não do app): sessão vencida e app sem envio de teste.
+  if (/^unauthorized$/i.test(said) || (httpStatus === 401 && !raw?.status)) return { ok: false, status: 0, message: "Sua sessão expirou. Entre de novo e repita o teste.", detail: "" };
+  if (/Test not available/i.test(said)) return { ok: false, status: 0, message: "Este app não tem envio de teste. Confira pela atividade da primeira venda.", detail: "" };
   if (raw?.ok) return { ok: true, status, message: `O app respondeu ${status}. A conexão está funcionando.`, detail: (raw.body ?? "").slice(0, 400) };
   const err = raw?.error ?? "";
   const detail = [err, raw?.body].filter(Boolean).join("\n").slice(0, 600);
@@ -281,3 +285,16 @@ export function appDeliveryError(error: string | null): string {
   return "Não foi possível falar com o app";
 }
 export const appDeliveryOutcome = (d: Parameters<typeof deliveryOutcome>[0]) => deliveryOutcome(d, appDeliveryError, "O app");
+
+/**
+ * Quando o dispatcher não chama o app (evento que não se aplica, nota já criada), a entrega fica "entregue" com
+ * status 200 e um texto interno em inglês no corpo. Isto traduz esse texto; null quando foi uma resposta do app.
+ */
+export function appSkipReason(body: string | null | undefined): string | null {
+  const text = (body ?? "").trim();
+  if (/^already created/i.test(text)) return "Essa venda já tinha sido registrada no app, então não enviamos de novo.";
+  if (/^skipped: no Spedy order/i.test(text)) return "Não havia venda registrada na Spedy para cancelar, então nada foi enviado.";
+  if (/^skipped: classroom_id not configured/i.test(text)) return "A conexão não tem o ID da turma, então não dava para retirar o acesso. Edite a conexão e preencha.";
+  if (/^skipped/i.test(text)) return "Esse evento não se aplica a este app, então nada foi enviado.";
+  return null;
+}

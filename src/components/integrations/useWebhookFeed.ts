@@ -55,14 +55,14 @@ export function useDeliveryLog(userId: string | undefined, endpointId: string | 
 
 export interface DeliveryDetailData { payload: unknown; response_body: string | null }
 
-/** Corpo enviado e resposta do servidor: só são lidos quando a pessoa abre a entrega. */
-export function useDeliveryDetail(id: string | null, status: string, attempt: number) {
+/** Corpo enviado e resposta do servidor: só são lidos quando a pessoa abre a entrega (webhook ou app). */
+export function useDeliveryDetail(id: string | null, status: string, attempt: number, table: "webhook_deliveries" | "app_deliveries" = "webhook_deliveries") {
   return useQuery({
-    queryKey: ["webhook-delivery", id, status, attempt],
+    queryKey: [table === "webhook_deliveries" ? "webhook-delivery" : "app-delivery", id, status, attempt],
     enabled: !!id,
     staleTime: 60_000,
     queryFn: async (): Promise<DeliveryDetailData> => {
-      const { data, error } = await supabase.from("webhook_deliveries").select("payload, response_body").eq("id", id!).maybeSingle();
+      const { data, error } = await supabase.from(table).select("payload, response_body").eq("id", id!).maybeSingle();
       if (error || !data) throw error ?? new Error("not-found");
       return data as DeliveryDetailData;
     },

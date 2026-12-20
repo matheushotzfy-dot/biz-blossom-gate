@@ -1,62 +1,105 @@
-import { useEffect, useState } from "react";
-import { CheckCircle2, FlaskConical, Loader2, XCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, FlaskConical, ListChecks, Loader2, Search, XCircle } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { DialogHead, dialogShell } from "@/components/seller-ui/form";
-import { cn } from "@/lib/utils";
+import { DialogBody, DialogFoot, DialogHead, dialogBox } from "@/components/seller-ui/form";
 import type { AppDef, TestResult } from "./appCatalog";
+import "./integrations.css";
 
 export interface TestTarget { app: AppDef; connectionId: string; productLabel: string }
 
-/** Confirma o que o teste faz, roda e mostra o resultado no mesmo lugar. */
-export function TestAppDialog({ target, onClose, onRun }: { target: TestTarget | null; onClose: () => void; onRun: (connectionId: string) => Promise<TestResult> }) {
+/** O pedido de teste que o `apps-dispatcher` monta (`action: "test"`): mostrado antes de enviar. */
+const TEST_SALE: Array<[string, string]> = [
+  ["Evento", "Venda aprovada"],
+  ["Cliente", "Cliente Teste, cliente.teste@example.com"],
+  ["Produto", "Produto de Teste"],
+  ["Valor", "R$ 99,90 no Pix"],
+];
+
+/**
+ * Teste de uma conexão, conforme a política do app: `safe` manda um pedido marcado como teste, `confirm` cria algo
+ * de teste no app (e avisa), `blocked` não envia nada (atingiria pessoas ou notas de verdade) e explica como conferir.
+ */
+export function TestAppDialog({ target, onClose, onRun, onActivity }: {
+  target: TestTarget | null;
+  onClose: () => void;
+  onRun: (connectionId: string) => Promise<TestResult>;
+  /** App sem teste: abrir a atividade da conexão. */
+  onActivity?: (connectionId: string) => void;
+}) {
   const [phase, setPhase] = useState<"ask" | "run" | "done">("ask");
   const [result, setResult] = useState<TestResult | null>(null);
+  const held = useRef<TestTarget | null>(null);
+  if (target) held.current = target;
+  const t = target ?? held.current;
   useEffect(() => { if (target) { setPhase("ask"); setResult(null); } }, [target]);
 
   const run = async () => {
-    if (!target) return;
-    setPhase("run");
-    setResult(await onRun(target.connectionId));
+    if (!t || phase === "run") return;
+    setPhase("run"); setResult(null);
+    setResult(await onRun(t.connectionId));
     setPhase("done");
   };
-  const note = target?.app.test?.note;
-  const safe = target?.app.test?.mode === "safe";
-  const blocked = target?.app.test?.mode === "blocked";
+
+  const mode = t?.app.test?.mode;
+  const note = t?.app.test?.note;
+  const blocked = mode === "blocked";
+  const name = t?.app.name ?? "";
 
   return (
     <Dialog open={!!target} onOpenChange={(o) => { if (!o && phase !== "run") onClose(); }}>
-      <DialogContent className={cn(dialogShell, "w-[calc(100vw-1rem)] max-w-[520px]")}>
-        <DialogHead icon={<FlaskConical className="h-5 w-5" />} title={blocked ? `Teste do ${target?.app.name ?? ""}` : `Testar ${target?.app.name ?? ""}`} subtitle={target?.productLabel} />
-        <div className="space-y-4 px-6 py-6 sm:px-8" aria-live="polite">
-          {phase === "ask" && blocked && (
-            <p className="rounded-[16px] bg-muted px-4 py-3 text-[14px] font-medium leading-snug text-foreground/90">{note}</p>
-          )}
-          {phase === "ask" && !blocked && (
+      <DialogContent className={dialogBox("md")} onInteractOutside={(e) => { if (phase === "run") e.preventDefault(); }} onEscapeKeyDown={(e) => { if (phase === "run") e.preventDefault(); }}>
+        <DialogHead
+          icon={blocked ? <Search className="h-5 w-5" /> : <FlaskConical className="h-5 w-5" />}
+          title={blocked ? `Como conferir o ${name}` : `Testar ${name}`} subtitle={t?.productLabel}
+        />
+        <DialogBody>
+          {blocked ? (
             <>
-              <p className="text-[14.5px] leading-relaxed text-foreground/90">{safe ? "Vamos mandar um pedido de teste agora, com cliente fictício e valor de R$ 99,90." : "Vamos mandar uma venda de teste de verdade, com cliente fictício e valor de R$ 99,90."}</p>
-              <p className={cn("rounded-[16px] px-4 py-3 text-[13.5px] font-medium leading-snug", safe ? "bg-accent text-accent-foreground" : "bg-warning/15 text-warning")}>{note}</p>
+              <p className="ig-note"><FlaskConical aria-hidden /><span><strong>Este app não tem envio de teste.</strong> {note}</span></p>
+              <ol className="ig-steps">
+                <li>Espere a primeira venda do produto<span>O aviso sai em até 1 minuto depois do evento.</span></li>
+                <li>Abra a atividade desta conexão<span>Cada envio aparece com a resposta do {name}. Se falhar, o motivo vem em português.</span></li>
+              </ol>
+            </>
+          ) : phase === "ask" ? (
+            <>
+              <section>
+                <h3 className="mb-2 text-[14px] font-bold text-foreground">O que vamos enviar</h3>
+                <dl className="ig-facts !grid-cols-[minmax(0,1fr)] sm:!grid-cols-[repeat(2,minmax(0,1fr))]">
+                  {TEST_SALE.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+                </dl>
+              </section>
+              <p className="ig-note" data-tone={mode === "safe" ? "brand" : "warning"}><FlaskConical aria-hidden /><span>{note}</span></p>
+            </>
+          ) : phase === "run" ? (
+            <p role="status" className="flex items-center gap-3 text-[14.5px] text-foreground"><Loader2 className="h-5 w-5 animate-spin text-primary motion-reduce:animate-none" />Enviando o teste. Pode levar até 10 segundos.</p>
+          ) : result && (
+            <>
+              <div className="ig-verdict" data-kind={result.ok ? "success" : "exhausted"} role="status">
+                {result.status ? <span className="ig-verdict-code">{result.status}</span> : result.ok ? <CheckCircle2 aria-hidden className="h-8 w-8 text-primary" /> : <XCircle aria-hidden className="h-8 w-8 text-destructive" />}
+                <p className="min-w-0 flex-1 text-[14.5px] font-semibold leading-snug text-foreground">{result.message}</p>
+              </div>
+              {result.detail && (
+                <section>
+                  <h3 className="mb-2 text-[14px] font-bold text-foreground">O que o {name} respondeu</h3>
+                  <pre tabIndex={0} aria-label="Resposta do app" className="ig-code" data-wrap="true">{result.detail}</pre>
+                </section>
+              )}
             </>
           )}
-          {phase === "run" && <p className="flex items-center gap-3 text-[14.5px] text-foreground/90"><Loader2 className="h-5 w-5 animate-spin text-primary motion-reduce:animate-none" />Enviando o teste. Pode levar até 10 segundos.</p>}
-          {phase === "done" && result && (
-            <>
-              <p className={cn("flex items-start gap-3 text-[14.5px] font-semibold leading-snug", result.ok ? "text-primary" : "text-destructive")}>
-                {result.ok ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" /> : <XCircle className="mt-0.5 h-5 w-5 shrink-0" />}{result.message}
-              </p>
-              {result.detail && <pre tabIndex={0} className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-[16px] bg-muted px-4 py-3 font-mono text-[12.5px] leading-relaxed text-foreground/80">{result.detail}</pre>}
-            </>
-          )}
-        </div>
-        <div className="flex flex-col-reverse gap-2 border-t border-border bg-card px-6 py-4 sm:flex-row sm:justify-end sm:px-8">
-          {phase === "ask" && blocked ? (
-            <button type="button" className="vp-cta !h-12 justify-center" onClick={onClose}>Entendi</button>
-          ) : phase === "ask" ? (<>
+        </DialogBody>
+        <DialogFoot>
+          {blocked ? (<>
+            <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose}>Fechar</button>
+            {onActivity && t && <button type="button" className="vp-cta !h-12 justify-center sm:min-w-[160px]" onClick={() => onActivity(t.connectionId)}><ListChecks className="h-4 w-4" />Ver atividade</button>}
+          </>) : phase === "ask" ? (<>
             <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose}>Cancelar</button>
-            <button type="button" className="vp-cta !h-12 justify-center" onClick={() => { void run(); }}>Enviar teste</button>
-          </>) : (
-            <button type="button" className="vp-cta !h-12 justify-center" onClick={onClose} disabled={phase === "run"}>Fechar</button>
-          )}
-        </div>
+            <button type="button" className="vp-cta !h-12 justify-center sm:min-w-[160px]" onClick={() => { void run(); }}>Enviar teste</button>
+          </>) : (<>
+            <button type="button" className="vp-ghost !h-12 justify-center" onClick={() => { void run(); }} disabled={phase === "run"}>Testar de novo</button>
+            <button type="button" className="vp-cta !h-12 justify-center sm:min-w-[140px]" onClick={onClose} disabled={phase === "run"}>Fechar</button>
+          </>)}
+        </DialogFoot>
       </DialogContent>
     </Dialog>
   );
