@@ -47,4 +47,4 @@ export interface BuilderAttachment {
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
 
 /** Campos da aula que o editor salva sozinho. */
-export type LessonField = "title" | "description" | "video_url" | "duration_minutes" | "is_free";
+export type LessonField = "title" | "description" | "video_url" | "duration_minutes" | "is_free" | "drip_days";

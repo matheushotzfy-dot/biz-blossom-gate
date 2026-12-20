@@ -1,4 +1,4 @@
-export type ContentFilterId = "all" | "published" | "draft";
+export type ContentFilterId = "all" | "published" | "draft" | "held";
 
 export interface ContentCourse {
   id: string;
@@ -27,40 +27,7 @@ export interface ContentCourseStats {
   lessons: number;
 }
 
-export interface EditableCoursePayload {
-  id: string;
-  title: string;
-  description: string | null;
-  category: string | null;
-  product_id: string | null;
-  thumbnail_url: string | null;
-  modules?: {
-    id: string;
-    title: string;
-    banner_url: string | null;
-    lessonsCount: number;
-  }[];
-}
-
-export const formatContentCurrency = (value: number) =>
-  value === 0
-    ? "R$ 0,00"
-    : `R$ ${value.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;
-
 export const getMemberAreaLink = (origin: string, courseId: string) => `${origin}/membros-area/curso/${courseId}`;
-
-export const buildEditableCoursePayload = (
-  course: ContentCourse,
-  sourceCourse?: { modules?: Array<{ id: string; title: string; banner_url?: string | null; lessons?: Array<{ id: string }> }> },
-): EditableCoursePayload => ({
-  ...course,
-  modules: (sourceCourse?.modules || []).map((module) => ({
-    id: module.id,
-    title: module.title,
-    banner_url: module.banner_url ?? null,
-    lessonsCount: module.lessons?.length ?? 0,
-  })),
-});
 
 export const COURSE_CATEGORIES = [
   { value: "marketing", label: "Marketing digital" },
