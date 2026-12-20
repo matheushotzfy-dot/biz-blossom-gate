@@ -57,3 +57,5 @@ button.sis-list-btn:hover .sis-list-main > b { text-decoration: underline; text-
 
 /* Etiqueta que já aparece na linha de apoio da ficha do celular: some lá para não repetir. */
 @media (max-width: 767px) { html.vp-admin table[data-cards] .sis-hide-cards { display: none; } }
+/* No cartão do celular o título e a linha de apoio quebram linha em vez de cortar com reticências. */
+@media (max-width: 767px) { html.vp-admin table[data-cards] td:first-child :is(.sis-title, .sis-sub) { white-space: normal; overflow-wrap: anywhere; } }

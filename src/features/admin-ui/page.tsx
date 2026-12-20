@@ -46,6 +46,11 @@ export interface PageHeaderProps {
   /** `false` esconde o período mesmo quando a casca oferece. */
   period?: boolean;
   /**
+   * Período PRÓPRIO da tela (janela de horas, por exemplo), quando ela não usa o global: fica no lugar do período,
+   * antes do "Atualizar", para o cabeçalho manter a mesma ordem em todas as telas.
+   */
+  periodSlot?: ReactNode;
+  /**
    * "Atualizar" do cabeçalho. Sem nada, o botão refaz a carga da casca e as consultas abertas.
    * Com `onRefresh`, a tela diz o que mais refazer e quando está ocupada. `false` tira o botão.
    */
@@ -57,7 +62,7 @@ export interface PageHeaderProps {
 }
 
 /** Cabeçalho único da página: caminho, título, etiqueta, uma linha; à direita período, "Atualizar" e ações. */
-export function PageHeader({ title, description, badge, period, refresh, actions, legacy }: PageHeaderProps) {
+export function PageHeader({ title, description, badge, period, periodSlot, refresh, actions, legacy }: PageHeaderProps) {
   const shell = useAdminShell();
   const showPeriod = period !== false && !!shell.period;
   const shellRefresh = shell.refresh;
@@ -66,7 +71,7 @@ export function PageHeader({ title, description, badge, period, refresh, actions
   const busy = !!shellRefresh?.busy || !!own?.busy;
   const run = () => { shellRefresh?.run(); own?.onRefresh?.(); };
   const synced = shellRefresh?.lastSync;
-  const hasRight = showPeriod || showRefresh || !!actions;
+  const hasRight = showPeriod || !!periodSlot || showRefresh || !!actions;
   return (
     <header className="au-page-head">
       <div className="au-page-id">
@@ -81,6 +86,7 @@ export function PageHeader({ title, description, badge, period, refresh, actions
         <div className="au-page-actions">
           {showRefresh && synced && !shellRefresh?.failed && <span className="au-sync" title="O painel atualiza sozinho a cada minuto.">Atualizado às {hhmm(synced)}</span>}
           {showPeriod && shell.period && <PeriodControl range={shell.period.range} onChange={shell.period.onChange} compact />}
+          {periodSlot}
           {showRefresh && (
             <AdminButton className="au-refresh-btn" onClick={run} disabled={busy} aria-label="Atualizar" title={synced ? `Atualizar agora. Última atualização às ${hhmm(synced)}.` : "Atualizar agora"}>
               <RefreshCw aria-hidden className={busy ? "au-spin" : undefined} />

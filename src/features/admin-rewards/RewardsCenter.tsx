@@ -123,7 +123,7 @@ function Center() {
         {view === "pedidos" ? (
           <>
             <Toolbar end={data ? <ResultCount>{count(total)} {total === 1 ? "pedido" : "pedidos"}</ResultCount> : undefined}>
-              <SearchInput label="Buscar pedidos" placeholder="Seller, destinatário, cidade, rastreio ou código" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
+              <SearchInput label="Buscar pedidos" placeholder="Seller, cidade ou rastreio" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
               <Segmented<ClaimFilter> label="Situação do pedido" value={filter} onChange={choose} options={options} />
             </Toolbar>
             <DataTable<ClaimRow>

@@ -60,7 +60,8 @@
 /* Colunas de texto mais estreitas quando a tabela tem muitas colunas (o kit deixa até 280px). */
 .cr-narrow { display: inline-flex; min-width: 0; }
 .cr-narrow .au-ident { max-width: 210px; }
-@media (max-width: 767px) { .cr-narrow .au-ident { max-width: none; } }
+/* No celular vira bloco: como `inline-flex` dentro do botão da linha, o nome longo não quebrava e passava por baixo do valor. */
+@media (max-width: 767px) { .cr-narrow { display: block; } .cr-narrow .au-ident { max-width: none; } }
 
 /* Lista logo depois dos totais da mesma seção (cobranças, assinantes): um fio separa as duas. */
 .au-info + .cr-list { margin-top: 10px; padding-top: 2px; border-top: 1px solid var(--au-line); }

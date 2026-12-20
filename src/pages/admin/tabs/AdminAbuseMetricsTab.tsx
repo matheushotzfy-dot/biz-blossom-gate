@@ -51,7 +51,7 @@ export default function AdminAbuseMetricsTab() {
       title="Abuso e logins"
       description="Senhas erradas no login de sellers e alunos, quem está travado agora e os IPs que insistem."
       badge={badge}
-      actions={<FilterSelect<`${Hours}`> label="Janela dos números" value={`${hours}`} onChange={(v) => setHours(Number(v) as Hours)} options={WINDOW_OPTIONS} />}
+      periodSlot={<FilterSelect<`${Hours}`> label="Janela dos números" value={`${hours}`} onChange={(v) => setHours(Number(v) as Hours)} options={WINDOW_OPTIONS} />}
     >
       <StatRow cols={4} label="Resumo de logins">
         <Stat label="E-mail ou senha errados" value={o ? count(o.failed) : "—"} hint={o ? lastLabel(hours) : dash} />

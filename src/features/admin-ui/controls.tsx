@@ -1,5 +1,5 @@
 import "./admin.css";
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Children, isValidElement, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, ChevronDown, Loader2, Search, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -84,9 +84,18 @@ export function ViewTabs<T extends string>({ value, onChange, tabs, label, panel
 
 /** Busca à esquerda, seletores ao lado; à direita (`end`) a contagem de resultados e as ações secundárias. */
 export function Toolbar({ children, end, label = "Filtros" }: { children: ReactNode; end?: ReactNode; label?: string }) {
+  // A busca fica fora da linha dos filtros: no celular ela ocupa a largura toda e só os seletores deslizam de lado
+  // (dentro da linha que desliza ela tinha largura fixa e cortava o texto de exemplo). No computador o grupo dos
+  // filtros é `display: contents`, então a barra continua uma linha só.
+  const items = Children.toArray(children);
+  const search = items.filter((c) => isValidElement(c) && c.type === SearchInput);
+  const filters = items.filter((c) => !(isValidElement(c) && c.type === SearchInput));
   return (
     <div className="au-toolbar" role="group" aria-label={label}>
-      <div className="au-toolbar-main">{children}</div>
+      <div className="au-toolbar-main">
+        {search}
+        {filters.length > 0 && <div className="au-toolbar-filters">{filters}</div>}
+      </div>
       {end && <div className="au-toolbar-end">{end}</div>}
     </div>
   );

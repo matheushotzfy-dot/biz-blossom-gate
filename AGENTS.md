@@ -1512,3 +1512,53 @@ Testes novos em `src/test/pendencias.test.tsx` (10). Atualizados: `staff-panel.t
 
 ## Como testar
 `/home/claude/bin/testes src/test/pendencias.test.tsx src/test/staff-panel.test.tsx src/test/staff-actions.test.ts src/test/awards.test.ts src/test/awards-hall.test.tsx src/test/admin-payment-links.test.tsx`
+
+
+## Admin: conferência final do conjunto (2026-12-20)
+
+## O que olhei
+
+- As 38 telas do menu (`adminNav.ts`), cada uma em 1440px, 390px e no escuro (1440px): `/home/claude/capturas/final-<id>.png`, `final-<id>-390.png`, `final-<id>-escuro.png`. São as capturas de **antes** das correções.
+- A ficha lateral principal de 34 telas (`final-<id>-ficha.png`, clique na primeira linha). Sem ficha capturada: Métricas financeiras, Abuso e logins, Configurações e Ferramentas (o clique "Abrir" não acha linha); em Disputas o clique abriu o popup "Abrir disputa" e na Visão geral levou a Saques.
+- Nenhuma captura teve rolagem lateral (`estouro_lateral=0`) nem erro de página.
+- Varredura no código das abas e do kit: nenhum `uppercase`, texto < 12px no JSX, emoji, " · " em texto, seta em botão, `shadow-*` ou `rounded-2xl`. Um texto de 11,5px em CSS (corrigido).
+- Comparação com Visão geral e Transações: as 38 telas têm o mesmo cabeçalho único (caminho, título, etiqueta, uma linha, período/Atualizar/ação à direita), faixa de 4 números, abas sublinhadas, barra de filtros de 40px, a mesma tabela e o mesmo rodapé "1 a N de N". As fichas seguem o mesmo desenho (cabeçalho com etiqueta, menu e X; valor grande; seções com fio; rodapé fixo com a principal à direita). O escuro está coerente em todas: sem cor que só funciona no claro, contraste bom nas etiquetas e nos números.
+
+## O que corrigi
+
+| Problema | Onde aparecia | Correção | Arquivo |
+|---|---|---|---|
+| Busca com largura fixa no celular: texto de exemplo cortado em ~15 telas ("Título, endereço, vendedor c") e, quando a busca era sozinha, sobrava um buraco à direita | Verificações, Links, Entregas, Cursos, Cupons, Indicações, Erros, Auditoria, Premiações… | A busca sai da linha que desliza: no celular ocupa a linha toda e só os seletores deslizam embaixo. No computador nada muda (o grupo dos seletores é `display: contents`). Texto de exemplo com 14px no celular (o campo continua com 16px, sem zoom no iPhone) | `src/features/admin-ui/controls.tsx` (`Toolbar`), `src/features/admin-ui/admin.css` |
+| Nome longo passava por baixo do valor no cartão do celular | Assinaturas (e qualquer tela com `cr-narrow`: Indicações) | `.cr-narrow` vira bloco no celular | `src/features/admin-crescimento/crescimento.css` |
+| Linha de apoio cortada com reticências no cartão do celular ("Método Lançamento 7D, ven…", "Mentoria Anual com Encontros Sema…") | Disputas, Assinaturas, Auditoria, Avisos aos sellers | Nome e apoio da `IdentityCell` quebram linha em qualquer célula do cartão; o mesmo para `sis-title`/`sis-sub` | `admin.css`, `src/features/admin-sistema/sistema.css` |
+| Aviso de várias linhas no celular: ícone no meio do bloco e "Entenda"/ação colados à borda | Saques, Antifraude, Erros, Configurações, Ranking de produtos | No celular o ícone acompanha a primeira linha e a ação desce alinhada ao texto | `admin.css` |
+| Janela própria ("Últimas 24 horas") depois do "Atualizar", com canto quadrado e contorno escuro de filtro ligado | Abuso e logins | Peça nova `periodSlot` no cabeçalho, no lugar do período (antes do "Atualizar"); o seletor ali vira pílula sem o contorno de filtro | `src/features/admin-ui/page.tsx`, `admin.css`, `src/pages/admin/tabs/AdminAbuseMetricsTab.tsx` |
+| Texto de exemplo cortado no computador e no celular | Premiações | "Seller, destinatário, cidade, rastreio ou código" virou "Seller, cidade ou rastreio" (a busca do servidor não mudou) | `src/features/admin-rewards/RewardsCenter.tsx` |
+| Texto de 11,5px | Ficha do seller (Visão 360) | 12px | `src/features/admin-finance/sellerSheet.css` |
+
+Antes e depois (mesma rota): `final-<id>-390.png` → `final-<id>-390-depois.png` (kyc, payment-links, checkout-deliveries, subscriptions, rewards, withdrawals, disputes, notifications, audit, transactions, settings, sellers, abuse-metrics); Assinaturas rolada: `final-subscriptions-390.png` → `final-subscriptions-390-depois-rolado.png`; computador: `final-abuse-metrics.png` → `final-abuse-metrics-depois.png`, `final-rewards.png` → `final-rewards-depois.png`, `final-transactions-depois.png` e `final-sellers-depois.png` (confirmam que a barra do computador não mudou).
+
+Mudanças de comportamento com teste: `src/test/admin-final-kit.test.tsx` (a busca fica fora do grupo dos seletores, sem grupo vazio quando só há busca, a busca continua chamando `onChange`; o `periodSlot` fica antes do "Atualizar" e das ações e aparece sozinho).
+
+Nada de regra, RPC, permissão ou texto sobre dinheiro mudou. Nada foi escrito no banco, nenhum commit.
+
+## Verificação
+
+- `/home/claude/bin/tipos`: sem erros.
+- `/home/claude/bin/testes src/test/admin-final-kit.test.tsx src/test/admin-*.test.tsx src/test/staff-panel.test.tsx`: 45 arquivos, 934 testes, todos passaram (o `staff-panel` entra porque o painel da equipe usa a mesma `Toolbar`).
+- `/home/claude/bin/lint` nos arquivos tocados: 0 erros, 3 avisos (2 em `page.tsx`, 1 em `controls.tsx`; o script só mostra a contagem, não li quais regras).
+
+## O que ficou e por quê
+
+- **Nomes longos cortados no computador** em Produtos, Ranking de produtos e Cursos (`.cat-item .au-ident` com 220px). Tentei 300px a partir de 1280px: a tabela de Produtos passou a rolar de lado e cortou os botões "Analisar". Desfeito; o corte com reticências é o comportamento do kit.
+- **Ação longa quebra para a 2ª linha do cabeçalho no celular** ("Exportar CSV desta página" em Ranking de sellers e Sellers inativos). Tirar "desta página" diz menos sobre o que o arquivo traz; deixei.
+- **Premiações tem 7 segmentos de situação** numa barra só (o kit sugere um grupo curto). Trocar por `FilterSelect` muda o jeito de filtrar e os testes da aba; fica como sugestão para o dono.
+- **Período próprio em lugares diferentes**: Métricas financeiras e Auditoria financeira têm o período na barra de filtros (junto dos outros filtros daquela lista); Abuso e logins tem a janela no cabeçalho (vale para a tela toda). As duas leituras fazem sentido; não mexi.
+- **Aviso com botão** (Configurações, "Revisar") fica um pouco mais alto que os avisos com "Entenda": é o botão de 32px do kit.
+- **Não conferi**: as fichas no celular além de Saques (`final-withdrawals-ficha-390.png`), as fichas de Métricas financeiras, Abuso, Configurações e Ferramentas, os popups de confirmação e o tablet (820px).
+
+## Notas para o próximo desenvolvedor
+
+- `Toolbar` separa os filhos do tipo `SearchInput` (filhos diretos). Busca embrulhada em outro componente continua dentro do grupo que desliza, como antes.
+- Tela com período próprio usa `periodSlot` no `AdminPage`, não `actions`.
+- Ids que não são telas ("today", "yesterday" em `adminNav.ts` são atalhos de período) caem na Visão geral.
