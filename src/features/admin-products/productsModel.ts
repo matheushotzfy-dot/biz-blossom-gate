@@ -1,4 +1,5 @@
 import type { Tone } from "@/features/admin-disputes/disputesModel";
+import { DELIVERY_LABELS } from "@/components/products/productPresentation";
 
 export const PAGE_SIZE = 25;
 export type { Tone };
@@ -39,10 +40,14 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 const strOrNull = (v: unknown) => (typeof v === "string" && v ? v : null);
 const arr = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isObj) : []);
 const cls = (v: unknown): Classification => (v === "gray" || v === "black" ? v : "white");
+/** `approved_at` só vale quando o servidor manda a chave; sem ela fica `undefined` (desconhecido). */
+const approvedAt = (r: Record<string, unknown>): string | null | undefined => ("approved_at" in r ? strOrNull(r.approved_at) : undefined);
 
 export interface ProductItem {
   id: string; name: string; description: string; price: number; status: string; classification: Classification;
-  rejection_reason: string | null; image_url: string | null; checkout_url: string | null;
+  rejection_reason: string | null;
+  /** Primeira aprovação da equipe. `undefined` = o servidor ainda não manda o campo (não dá para afirmar nada). */
+  approved_at?: string | null; image_url: string | null; checkout_url: string | null;
   created_at: string; updated_at: string | null; deleted_at: string | null;
   seller_user_id: string; seller_name: string; seller_email: string | null;
   attempts: number; sales: number; gross: number; refunds: number; refunded: number; chargebacks: number;
@@ -55,6 +60,7 @@ function parseItem(r: Record<string, unknown>): ProductItem {
   return {
     id: str(r.id), name: str(r.name) || "Produto sem nome", description: str(r.description), price: num(r.price), status: str(r.status),
     classification: cls(r.classification), rejection_reason: strOrNull(r.rejection_reason), image_url: strOrNull(r.image_url), checkout_url: strOrNull(r.checkout_url),
+    approved_at: approvedAt(r),
     created_at: str(r.created_at), updated_at: strOrNull(r.updated_at), deleted_at: strOrNull(r.deleted_at),
     seller_user_id: str(r.seller_user_id), seller_name: str(r.seller_name) || str(r.seller_email) || "Seller sem nome", seller_email: strOrNull(r.seller_email),
     attempts: num(r.attempts), sales: num(r.sales), gross: num(r.gross), refunds: num(r.refunds), refunded: num(r.refunded), chargebacks: num(r.chargebacks),
@@ -75,6 +81,9 @@ export function parseProductsPage(raw: unknown): ProductsPage {
 export interface ProductDetail {
   product: {
     id: string; name: string; description: string; price: number; status: string; classification: Classification; rejection_reason: string | null;
+    approved_at?: string | null;
+    /** Oferta depois da compra: só quando o servidor manda os detalhes. */
+    upsell?: PostOffer | null; downsell?: PostOffer | null;
     image_url: string | null; checkout_url: string | null; created_at: string; updated_at: string | null; deleted_at: string | null; delivery_type: string | null;
     pix: boolean; card: boolean; boleto: boolean; timer: number | null; guarantee: boolean; address_required: boolean;
     affiliate_enabled: boolean; affiliate_commission: number; co_production_enabled: boolean; upsell_enabled: boolean; downsell_enabled: boolean;
@@ -90,6 +99,14 @@ export interface ProductDetail {
   history: { id: string; action: string; created_at: string; admin_name: string | null; reason: string | null; from: string | null; to: string | null }[];
 }
 
+export interface PostOffer { name: string | null; price: number | null; url: string | null }
+const postOffer = (p: Record<string, unknown>, key: "upsell" | "downsell"): PostOffer | null | undefined => {
+  const v = p[key];
+  if (v === undefined) return undefined;
+  if (!isObj(v)) return null;
+  return { name: strOrNull(v.name), price: v.price == null ? null : num(v.price), url: strOrNull(v.url) };
+};
+
 export function parseProductDetail(raw: unknown): ProductDetail {
   if (!isObj(raw) || !isObj(raw.product)) throw new Error("Resposta inesperada do servidor.");
   const p = raw.product; const s = isObj(raw.seller) ? raw.seller : {}; const st = isObj(raw.stats) ? raw.stats : {};
@@ -98,6 +115,7 @@ export function parseProductDetail(raw: unknown): ProductDetail {
     product: {
       id: str(p.id), name: str(p.name) || "Produto sem nome", description: str(p.description), price: num(p.price), status: str(p.status), classification: cls(p.classification),
       rejection_reason: strOrNull(p.rejection_reason), image_url: strOrNull(p.image_url), checkout_url: strOrNull(p.checkout_url),
+      approved_at: approvedAt(p), upsell: postOffer(p, "upsell"), downsell: postOffer(p, "downsell"),
       created_at: str(p.created_at), updated_at: strOrNull(p.updated_at), deleted_at: strOrNull(p.deleted_at), delivery_type: strOrNull(p.delivery_type),
       pix: p.pix === true, card: p.card === true, boleto: p.boleto === true, timer: p.timer == null ? null : num(p.timer),
       guarantee: p.guarantee === true, address_required: p.address_required === true,
@@ -127,7 +145,7 @@ export function parseProductDetail(raw: unknown): ProductDetail {
 
 /* ───────── situação, ações e textos ───────── */
 
-export interface ProductLike { status: string; deleted_at: string | null }
+export interface ProductLike { status: string; deleted_at: string | null; rejection_reason?: string | null; approved_at?: string | null }
 export const isDeleted = (p: ProductLike) => p.deleted_at !== null;
 
 export function statusInfo(p: ProductLike): { label: string; tone: Tone } {
@@ -153,22 +171,108 @@ export function availableActions(p: ProductLike): ProductAction[] {
   }
 }
 
-export const actionLabel = (a: ProductAction, p: ProductLike) =>
-  a === "approve" ? (p.status === "inactive" ? "Reativar" : "Aprovar")
+/* ───────── aprovação e quem tirou do ar ───────── */
+
+export type Approval = { kind: "approved"; at: string | null; last?: boolean } | { kind: "never" } | { kind: "unknown" };
+
+/**
+ * Já foi ao ar alguma vez? `approved_at` (o servidor grava na primeira aprovação) decide quando vem;
+ * sem o campo, só o que é certo: produto no ar foi aprovado, e uma aprovação no histórico também conta.
+ */
+export function approvalOf(p: ProductLike & { status: string }, history: { action: string; created_at: string }[] = []): Approval {
+  if (p.approved_at) return { kind: "approved", at: p.approved_at };
+  if (p.approved_at === null && p.status !== "active") return { kind: "never" };
+  const logged = history.filter((h) => h.action === "product_active").map((h) => h.created_at).sort();
+  if (logged.length > 0) return { kind: "approved", at: logged[logged.length - 1], last: true };
+  if (p.status === "active") return { kind: "approved", at: null };
+  return { kind: "unknown" };
+}
+
+export function approvalText(a: Approval): string | null {
+  if (a.kind === "never") return "Nunca foi ao ar";
+  if (a.kind === "approved") return a.at ? `${a.last ? "Última aprovação em" : "Aprovado em"} ${new Date(a.at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : "Já foi aprovado";
+  return null;
+}
+
+/** Inativo com motivo foi a equipe; sem motivo foi o seller (ou a equipe restaurou). O seller só reativa o segundo. */
+export const takenDownByTeam = (p: ProductLike) => !isDeleted(p) && p.status === "inactive" && !!p.rejection_reason;
+
+/** Linha de apoio da situação na lista, só quando ajuda a decidir. */
+export function stateNote(p: ProductLike & { status: string }): { text: string; tone?: "warn" | "bad" } | null {
+  if (isDeleted(p)) return p.rejection_reason ? { text: `Motivo: ${p.rejection_reason}` } : { text: "Apagado pelo seller" };
+  if (p.status === "inactive") {
+    if (takenDownByTeam(p)) return { text: `Desativado pela equipe: ${p.rejection_reason}`, tone: "bad" };
+    if (p.approved_at === null) return { text: "Nunca foi ao ar" };
+    return { text: "Sem motivo da equipe" };
+  }
+  if (p.status === "pending_review") {
+    if (p.rejection_reason) return { text: `Motivo: ${p.rejection_reason}` };
+    if (p.approved_at === null) return { text: "Nunca foi ao ar" };
+  }
+  return null;
+}
+
+/**
+ * Onde cada ação fica na ficha: uma principal (verde, no rodapé), as secundárias no rodapé e o resto no menu.
+ * Reativar produto que o seller pausou não é principal (seria passar por cima da decisão dele).
+ */
+export function actionPlan(p: ProductLike & { status: string }, approval: Approval): { primary: ProductAction | null; footer: ProductAction[]; menu: ProductAction[] } {
+  if (isDeleted(p)) return { primary: "restore", footer: [], menu: [] };
+  switch (p.status) {
+    case "pending_review": return { primary: "approve", footer: ["deactivate"], menu: ["delete"] };
+    case "active": return { primary: null, footer: ["review", "deactivate"], menu: ["delete"] };
+    case "inactive":
+      if (approval.kind === "never") return { primary: "approve", footer: ["review"], menu: ["delete"] };
+      if (takenDownByTeam(p)) return { primary: "approve", footer: ["review"], menu: ["delete"] };
+      return { primary: null, footer: ["review"], menu: ["approve", "delete"] };
+    case "draft": return { primary: null, footer: [], menu: ["delete"] };
+    default: return { primary: null, footer: [], menu: [] };
+  }
+}
+
+export const actionLabel = (a: ProductAction, p: ProductLike, approval?: Approval) =>
+  a === "approve" ? (p.status === "inactive" && approval?.kind !== "never" ? "Reativar" : "Aprovar")
     : a === "review" ? "Colocar em revisão" : a === "deactivate" ? "Desativar" : a === "delete" ? "Excluir" : "Restaurar";
 
 export const actionNeedsReason = (a: ProductAction) => a !== "approve";
 export const actionIsDanger = (a: ProductAction) => a === "deactivate" || a === "delete";
 
-export function actionEffect(a: ProductAction, p: ProductLike): string {
+export function actionEffect(a: ProductAction, p: ProductLike, approval?: Approval): string {
   switch (a) {
-    case "approve": return p.status === "inactive"
-      ? "O produto volta ao ar e o checkout volta a vender. O seller recebe um aviso."
-      : "O produto entra no ar e o checkout passa a vender. O seller recebe um aviso de aprovação.";
+    case "approve":
+      if (p.status === "inactive" && approval?.kind !== "never") {
+        return takenDownByTeam(p)
+          ? "O produto volta ao ar, o checkout volta a vender e o motivo da equipe é apagado. O seller recebe um aviso."
+          : "Sem motivo da equipe: quem tirou do ar foi o seller, ou o produto foi restaurado. Reativar põe no ar sem ele pedir. O seller recebe um aviso.";
+      }
+      return "O produto entra no ar e o checkout passa a vender. O seller recebe um aviso de aprovação.";
     case "review": return "O produto sai do ar até você aprovar de novo: o checkout deixa de vender. O seller vê o motivo.";
-    case "deactivate": return "O produto sai do ar e o checkout deixa de vender. O seller vê o motivo. Vendas já feitas não mudam.";
-    case "delete": return "O produto some da lista do seller e sai do ar. O histórico de vendas fica guardado e dá para restaurar depois.";
-    case "restore": return "O produto volta para a lista do seller como inativo. Ele decide quando reativar.";
+    case "deactivate": return "O produto sai do ar e o checkout deixa de vender. O seller vê o motivo e só volta pedindo revisão. Vendas já feitas não mudam.";
+    case "delete":
+      if (p.status === "draft") return "O rascunho some da lista do seller. Hoje o seller não recebe aviso desta exclusão. O motivo fica no histórico e dá para restaurar depois.";
+      if (p.status === "inactive") return "O produto some da lista do seller. Ele recebe o aviso de produto removido, com o motivo. Dá para restaurar depois.";
+      return "O produto sai do ar e some da lista do seller. Ele recebe o aviso de produto desativado, com o motivo. O histórico de vendas fica guardado e dá para restaurar depois.";
+    case "restore":
+      return approval?.kind === "never"
+        ? "O produto volta para a lista do seller como inativo. Ele nunca foi ao ar: para vender, o seller precisa mandar para revisão."
+        : approval?.kind === "approved"
+          ? "O produto volta para a lista do seller como inativo. Como já foi aprovado, o seller pode reativar sozinho."
+          : "O produto volta para a lista do seller como inativo. Se já foi aprovado, o seller pode reativar; se nunca foi, precisa mandar para revisão.";
+  }
+}
+
+export function actionSuccess(a: ProductAction, p: ProductLike, approval: Approval | undefined, result?: unknown): string {
+  switch (a) {
+    case "approve": return actionLabel(a, p, approval) === "Reativar" ? "Produto reativado. O checkout voltou a vender." : "Produto aprovado. O checkout já pode vender.";
+    case "review": return "Produto em revisão. Saiu do ar até você aprovar.";
+    case "deactivate": return "Produto desativado. Saiu do ar.";
+    case "delete": return "Produto excluído. Dá para restaurar em Apagados.";
+    case "restore": {
+      const before = result && typeof result === "object" ? (result as { approved_before?: unknown }).approved_before : undefined;
+      return before === true ? "Produto restaurado como inativo. O seller pode reativar quando quiser."
+        : before === false ? "Produto restaurado como inativo. Ele nunca foi ao ar: o seller precisa mandar para revisão."
+          : "Produto restaurado como inativo.";
+    }
   }
 }
 
@@ -176,8 +280,11 @@ export const REASON_PRESETS: Record<"review" | "deactivate" | "delete" | "restor
   review: ["Promessa irreal de resultado", "Nicho não permitido", "Conteúdo ilegal", "Direitos autorais", "Descrição ou imagens de baixa qualidade"],
   deactivate: ["Promessa irreal de resultado", "Nicho não permitido", "Conteúdo ilegal", "Direitos autorais", "Muitas contestações"],
   delete: ["Produto duplicado", "A pedido do seller", "Conteúdo ilegal"],
-  restore: [],
+  restore: ["Exclusão feita por engano", "A pedido do seller"],
 };
+
+/** Como o seller chama a entrega do produto (mesmos nomes do painel dele). */
+export const deliveryLabel = (v: string | null) => (v ? DELIVERY_LABELS[v] ?? "Outra forma de entrega" : "Área de membros");
 
 export const REASON_MIN = 5;
 export const checkReason = (text: string) => (text.trim().length < REASON_MIN ? `Escreva o motivo (mínimo ${REASON_MIN} caracteres).` : null);
@@ -216,7 +323,7 @@ export function historyLabel(h: { action: string; from: string | null; to: strin
   }
 }
 
-export const paymentLabel = (m: string | null) => (m === "pix" ? "Pix" : m === "credit_card" || m === "card" ? "Cartão" : m === "boleto" ? "Boleto" : m ? m : "Outro");
+export const paymentLabel = (m: string | null) => (m === "pix" ? "Pix" : m === "credit_card" || m === "card" ? "Cartão" : m === "boleto" ? "Boleto" : "Outra forma");
 
 /** Taxa de aprovação das tentativas de compra; null quando ainda não houve tentativa. */
 export const approvalRate = (sales: number, attempts: number) => (attempts > 0 ? Math.round((sales / attempts) * 1000) / 10 : null);

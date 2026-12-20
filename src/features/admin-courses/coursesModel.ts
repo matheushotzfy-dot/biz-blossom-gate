@@ -1,6 +1,7 @@
 import type { Tone } from "@/features/admin-disputes/disputesModel";
 import { courseContentPathFromUrl } from "@/lib/courseFiles";
 import { safeNavigationUrl } from "@/lib/safeUrl";
+import { getCategoryLabel } from "@/components/course/contentPresentation";
 
 export const PAGE_SIZE = 25;
 export type { Tone };
@@ -50,7 +51,11 @@ export function parseCoursesPage(raw: unknown): CoursesPage {
   };
 }
 
-export interface CourseLesson { id: string; title: string; minutes: number; is_free: boolean; video_url: string | null; attachments: number }
+export interface CourseLesson {
+  id: string; title: string; minutes: number; is_free: boolean; video_url: string | null; attachments: number;
+  /** Liberação programada: dias depois da compra. `undefined` = o servidor ainda não manda o campo. */
+  drip_days?: number | null;
+}
 export interface CourseDetail {
   course: { id: string; title: string; description: string; category: string | null; thumbnail_url: string | null; is_published: boolean; hold_reason: string | null; hold_at: string | null; created_at: string; updated_at: string | null };
   product: { id: string; name: string; status: string; deleted: boolean } | null;
@@ -76,7 +81,10 @@ export function parseCourseDetail(raw: unknown): CourseDetail {
     },
     modules: arr(raw.modules).map((m) => ({
       id: str(m.id), title: str(m.title) || "Módulo sem título",
-      lessons: arr(m.lessons).map((l) => ({ id: str(l.id), title: str(l.title) || "Aula sem título", minutes: num(l.minutes), is_free: l.is_free === true, video_url: strOrNull(l.video_url), attachments: num(l.attachments) })),
+      lessons: arr(m.lessons).map((l) => ({
+        id: str(l.id), title: str(l.title) || "Aula sem título", minutes: num(l.minutes), is_free: l.is_free === true, video_url: strOrNull(l.video_url), attachments: num(l.attachments),
+        ...("drip_days" in l ? { drip_days: l.drip_days == null ? null : num(l.drip_days) } : {}),
+      })),
     })),
     history: arr(raw.history).map((h) => {
       const det = isObj(h.details) ? h.details : {};
@@ -92,13 +100,32 @@ export function courseState(c: { is_published: boolean; hold_at: string | null }
   return c.is_published ? { label: "No ar", tone: "success" } : { label: "Rascunho", tone: "neutral" };
 }
 
-/** O que impede o aluno de usar o curso que está no ar, em português; `null` quando está tudo certo. */
-export function courseAttention(c: Pick<CourseItem, "is_published" | "lessons" | "product_id" | "product_status" | "product_deleted" | "hold_at">): string | null {
+/** Curso no ar que não entrega nada ao aluno; `null` quando está tudo certo. */
+export function courseAttention(c: Pick<CourseItem, "is_published" | "lessons" | "hold_at">): string | null {
   if (!c.is_published || c.hold_at) return null;
   if (c.lessons === 0) return "No ar sem nenhuma aula";
-  if (c.product_id && (c.product_deleted || c.product_status !== "active")) return "O produto ligado está fora do ar";
   return null;
 }
+
+/**
+ * Produto ligado fora do ar não tira o acesso de quem já comprou (o acesso depende do curso publicado e do
+ * `user_access`): só impede venda nova. É informação, não problema.
+ */
+export function productNote(c: { is_published: boolean; product_id: string | null; product_status: string | null; product_deleted: boolean }): string | null {
+  if (!c.is_published || !c.product_id) return null;
+  if (c.product_deleted || c.product_status !== "active") return "Produto fora do ar: ninguém novo consegue comprar";
+  return null;
+}
+
+/** Nome legível da categoria (o banco guarda a chave, como "financas"). */
+export const categoryLabel = (v: string | null) => (v ? getCategoryLabel(v) || "Sem categoria" : "Sem categoria");
+
+/** O servidor corta a descrição neste tamanho (a ficha avisa quando chega cortada). */
+export const DESCRIPTION_CUT = 600;
+export const looksCut = (text: string) => text.length >= DESCRIPTION_CUT;
+
+/** "Libera 7 dias depois da compra" quando a aula tem liberação programada. */
+export const dripLabel = (days: number | null | undefined) => (days && days > 0 ? `Libera ${days} ${days === 1 ? "dia" : "dias"} depois da compra` : null);
 
 export function productStateLabel(p: { status: string | null; deleted: boolean } | null): string | null {
   if (!p) return null;
@@ -146,6 +173,7 @@ export function historyLabel(action: string): string {
   }
 }
 
+export const RELEASE_PRESETS = ["Seller corrigiu o conteúdo", "Análise concluída sem problema", "Retirada feita por engano"];
 export const HOLD_PRESETS = ["Promessa irreal de resultado", "Conteúdo ilegal", "Direitos autorais", "Conteúdo diferente do que foi vendido", "Denúncia de aluno"];
 export const REASON_MIN = 5;
 export const checkReason = (text: string) => (text.trim().length < REASON_MIN ? `Escreva o motivo (mínimo ${REASON_MIN} caracteres).` : null);

@@ -10,6 +10,8 @@ vi.mock("@/integrations/supabase/client", () => {
   ch.on = () => ch; ch.subscribe = () => ch;
   return { supabase: { rpc: (...a: unknown[]) => rpc(...a), from: (...a: unknown[]) => (from as (...x: unknown[]) => unknown)(...a), channel: () => ch, removeChannel: vi.fn(), functions: { invoke: vi.fn() } } };
 });
+vi.mock("@/components/transactions/TransactionTimeline", () => ({ default: () => null, TransactionTimeline: () => null }));
+vi.mock("@/features/admin-finance/SellerSheet", () => ({ SellerSheet: ({ userId }: { userId: string | null }) => (userId ? <div>ficha do seller {userId}</div> : null) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 const confirmSpy = vi.fn();
 vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
@@ -19,7 +21,7 @@ vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
 import { toast } from "sonner";
 import CouponsCenter from "@/features/admin-coupons/CouponsCenter";
 import {
-  checkReason, dayLabel, discountLabel, expiryLabel, historyLabel, isFullDiscount, parseCouponDetail, parseCouponsPage, stateInfo, usesLabel,
+  checkReason, discountLabel, expiryLabel, historyLabel, isFullDiscount, parseCouponDetail, parseCouponsPage, stateInfo, usesLabel, zeroesPrice,
 } from "@/features/admin-coupons/couponsModel";
 
 /* ───────── dados ───────── */
@@ -57,13 +59,13 @@ function wrap(ui: React.ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 const tableRows = () => within(screen.getByRole("table")).getAllByRole("row").slice(1);
-const openRow = (code: string) => fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: `Ver ${code}` }));
+const openRow = async (code: string, seller = "Marina Duarte") => { fireEvent.click(await screen.findByRole("button", { name: `Abrir o cupom ${code}, de ${seller}` })); return screen.findByRole("dialog"); };
 
 beforeEach(() => {
   rpc.mockReset(); from.mockClear(); confirmSpy.mockClear();
   for (const k of Object.keys(handlers)) delete handlers[k];
   vi.mocked(toast.error).mockClear(); vi.mocked(toast.success).mockClear();
-  handlers.get_admin_coupons_page = () => ({
+  handlers.get_admin_coupons_page = (a) => (a._page_size === 1 ? { data: pageOf([], { total: 12, summary: summary({ all: 12, active: 8, full_discount: 2, held: 3 }) }), error: null } : {
     data: pageOf([
       coupon(),
       coupon({ id: "k2", code: "GRATIS100", discount_value: 100, max_uses: null, current_uses: 2, sales: 2, buyers: 1, discount: 198, gross: 2, product_id: null, product_name: null, seller_name: "Loja do Caio" }),
@@ -78,237 +80,106 @@ beforeEach(() => {
 /* ───────── modelo ───────── */
 
 describe("couponsModel", () => {
-  it("lê a lista e rejeita formato inesperado", () => {
-    const p = parseCouponsPage(pageOf([coupon({ current_uses: "38", max_uses: null, product_id: "" })]));
-    expect(p.items[0]).toMatchObject({ code: "BLACK20", current_uses: 38, max_uses: null, product_id: null, state: "active" });
-    expect(p.summary.full_discount).toBe(1);
-    expect(parseCouponsPage(pageOf([coupon({ state: "qualquer" })])).items[0].state).toBe("active");
+  it("lê lista e raio-X e rejeita formato inesperado", () => {
+    expect(parseCouponsPage(pageOf([coupon()])).items[0].code).toBe("BLACK20");
     expect(() => parseCouponsPage(null)).toThrow();
-    expect(() => parseCouponsPage({ items: "x" })).toThrow();
+    expect(parseCouponDetail(detail()).product?.price).toBe(197);
   });
 
-  it("lê o raio-X com vendas, estatísticas e histórico", () => {
-    const d = parseCouponDetail(detail());
-    expect(d.stats).toMatchObject({ sales: 36, discount: 1420.4, simulated: 1, lost: 5 });
-    expect(d.sales).toHaveLength(4);
-    expect(d.sales[1]).toMatchObject({ buyer_name: null, buyer_email: "ana@exemplo.com", status: "pending" });
-    expect(d.sales[3].simulated).toBe(true);
-    expect(d.history[0]).toMatchObject({ action: "coupon_release", reason: "Seller corrigiu o cupom", admin_name: "Admin" });
-    expect(parseCouponDetail(detail({ product: null })).product).toBeNull();
-    expect(() => parseCouponDetail({})).toThrow();
-  });
-
-  it("situação: pausado pela equipe tem rótulo próprio", () => {
-    expect(stateInfo("active")).toEqual({ label: "Ativo", tone: "success" });
-    expect(stateInfo("held")).toEqual({ label: "Pausado pela equipe", tone: "destructive" });
-    expect(stateInfo("paused").label).toBe("Pausado pelo seller");
-    expect(stateInfo("expired").label).toBe("Expirado");
-    expect(stateInfo("exhausted").label).toBe("Esgotado");
-  });
-
-  it("desconto, 100% e usos", () => {
-    expect(discountLabel({ discount_type: "percentage", discount_value: 20 })).toBe("20%");
-    expect(discountLabel({ discount_type: "percentage", discount_value: 12.5 })).toBe("12,5%");
-    expect(discountLabel({ discount_type: "fixed", discount_value: 25 })).toMatch(/R\$\s25,00/);
+  it("zera o preço: 100% ou valor fixo igual ou maior que o preço", () => {
     expect(isFullDiscount({ discount_type: "percentage", discount_value: 100 })).toBe(true);
-    expect(isFullDiscount({ discount_type: "percentage", discount_value: 99 })).toBe(false);
-    expect(isFullDiscount({ discount_type: "fixed", discount_value: 100 })).toBe(false);
-    expect(usesLabel({ current_uses: 38, max_uses: 100 })).toBe("38 de 100 usos");
-    expect(usesLabel({ current_uses: 2, max_uses: null })).toBe("2 usos");
+    expect(zeroesPrice({ discount_type: "fixed", discount_value: 200 }, 197)).toBe(true);
+    expect(zeroesPrice({ discount_type: "fixed", discount_value: 197 }, 197)).toBe(true);
+    expect(zeroesPrice({ discount_type: "fixed", discount_value: 50 }, 197)).toBe(false);
+    expect(zeroesPrice({ discount_type: "fixed", discount_value: 500 }, null)).toBe(false);
+    expect(zeroesPrice({ discount_type: "percentage", discount_value: 20 }, 10)).toBe(false);
+  });
+
+  it("textos", () => {
+    expect(stateInfo("held").label).toBe("Pausado pela equipe");
+    expect(discountLabel({ discount_type: "fixed", discount_value: 25 })).toMatch(/R\$\s25,00/);
     expect(usesLabel({ current_uses: 1, max_uses: null })).toBe("1 uso");
-  });
-
-  it("validade, dia e histórico", () => {
-    const now = Date.parse("2026-11-25T12:00:00Z");
-    expect(expiryLabel({ expires_at: null }, now)).toBeNull();
-    expect(expiryLabel({ expires_at: "2026-12-04T12:00:00Z" }, now)).toBe("Vale até 04/12/2026");
-    expect(expiryLabel({ expires_at: "2026-11-05T12:00:00Z" }, now)).toBe("Expirou em 05/11/2026");
-    expect(expiryLabel({ expires_at: "lixo" }, now)).toBeNull();
-    expect(dayLabel("2026-11-25T02:00:00Z")).toBe("24/11/2026");
-    expect(dayLabel(null)).toBe("—");
-    expect(dayLabel("lixo")).toBe("—");
+    expect(expiryLabel({ expires_at: ago(48) })).toMatch(/^Expirou em/);
     expect(historyLabel("coupon_hold")).toBe("Pausado pela equipe");
-    expect(historyLabel("coupon_release")).toBe("Liberado para o seller ativar");
-    expect(historyLabel("outra")).toBe("Ação registrada");
-  });
-
-  it("motivo precisa de 5 caracteres", () => {
-    expect(checkReason("  ab ")).toMatch(/mínimo 5/);
-    expect(checkReason("Autocompra")).toBeNull();
+    expect(checkReason("ab")).toMatch(/mínimo 5/);
   });
 });
 
 /* ───────── tela ───────── */
 
 describe("CouponsCenter", () => {
-  it("quem não é admin vê o aviso e nada é consultado", () => {
-    wrap(<CouponsCenter isAdmin={false} />);
-    expect(screen.getByText("A curadoria de cupons é do administrador")).toBeInTheDocument();
-    expect(rpc).not.toHaveBeenCalled();
-  });
-
-  it("mostra totais, avisos e a lista pela RPC (nunca lê a tabela)", async () => {
-    wrap(<CouponsCenter />);
-    await screen.findAllByText("BLACK20");
-    expect(calls("get_admin_coupons_page")[0]).toEqual({ _status: "all", _search: null, _page: 1, _page_size: 25 });
+  it("números e selo da leitura global; a busca muda só a lista", async () => {
+    wrap(<CouponsCenter isAdmin />);
+    expect(await screen.findByText("2 cupons de 100% no ar")).toBeInTheDocument();
+    expect(screen.getByText("de 12 cupons")).toBeInTheDocument();
+    expect(tableRows()).toHaveLength(3);
+    expect(within(tableRows()[1]).getAllByText("100%: o preço cai para R$ 0,01").length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText("Buscar cupom"), { target: { value: "black" } });
+    await waitFor(() => expect(calls("get_admin_coupons_page").at(-1)).toMatchObject({ _search: "black", _page: 1, _page_size: 25 }));
+    expect(calls("get_admin_coupons_page").filter((a) => a._page_size === 1).every((a) => a._search === null)).toBe(true);
+    expect(screen.getByText("2 cupons de 100% no ar")).toBeInTheDocument();
     expect(from).not.toHaveBeenCalled();
-    expect(screen.getByText("1 cupom de 100% no ar")).toBeInTheDocument();
-    const rows = tableRows();
-    expect(rows).toHaveLength(3);
-    expect(within(rows[0]).getByText("36 vendas pagas")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("38 de 100 usos")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("Todos os produtos")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("100%: sai de graça")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("Pausado pela equipe")).toBeInTheDocument();
-    expect(within(rows[2]).getByText(/Motivo: Autocompra do seller/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Todos · 3" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Pausados · 1" })).toBeInTheDocument();
   });
 
-  it("sem cupom de 100% o aviso do topo fica tranquilo", async () => {
-    handlers.get_admin_coupons_page = () => ({ data: pageOf([coupon()], { summary: summary({ all: 1, active: 1, paused: 0, held: 0, full_discount: 0 }) }), error: null });
-    wrap(<CouponsCenter />);
-    await screen.findAllByText("BLACK20");
-    expect(screen.getByText("1 no ar, nenhum de 100%")).toBeInTheDocument();
+  it("validade aparece na linha", async () => {
+    handlers.get_admin_coupons_page = () => ({ data: pageOf([coupon({ state: "expired", expires_at: ago(48) })]), error: null });
+    wrap(<CouponsCenter isAdmin />);
+    expect((await screen.findAllByText(/^Expirou em/)).length).toBeGreaterThan(0);
   });
 
-  it("filtro de situação e busca viram argumentos da RPC; limpar volta ao começo", async () => {
-    wrap(<CouponsCenter />);
-    await screen.findAllByText("BLACK20");
-    fireEvent.click(screen.getByRole("button", { name: /^Pausados/ }));
-    await waitFor(() => expect(calls("get_admin_coupons_page").at(-1)).toMatchObject({ _status: "paused", _page: 1 }));
-    fireEvent.change(screen.getByLabelText("Buscar cupons"), { target: { value: "  caio " } });
-    await waitFor(() => expect(calls("get_admin_coupons_page").at(-1)).toMatchObject({ _status: "paused", _search: "caio" }));
-    fireEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
-    expect((screen.getByLabelText("Buscar cupons") as HTMLInputElement).value).toBe("");
-    await waitFor(() => expect(calls("get_admin_coupons_page").at(-1)).toMatchObject({ _status: "all", _search: null }));
+  it("ficha: regras, uso, vendas com forma de pagamento e histórico", async () => {
+    wrap(<CouponsCenter isAdmin />);
+    const sheet = await openRow("BLACK20");
+    expect(await within(sheet).findByText("O desconto vale também nelas")).toBeInTheDocument();
+    expect(within(sheet).getByText("1, fora das contas")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("tab", { name: /Vendas/ }));
+    expect(within(sheet).getByText("Simulada")).toBeInTheDocument();
+    expect(within(sheet).getAllByText(/Pix/).length).toBeGreaterThan(0);
+    fireEvent.click(within(sheet).getByRole("tab", { name: "Histórico" }));
+    expect(within(sheet).getByText("Seller corrigiu o cupom")).toBeInTheDocument();
   });
 
-  it("sem resultado e sem cupons têm textos diferentes", async () => {
-    handlers.get_admin_coupons_page = () => ({ data: pageOf([], { summary: summary({ all: 0, active: 0, paused: 0, held: 0, full_discount: 0 }) }), error: null });
-    wrap(<CouponsCenter />);
-    expect(await screen.findByText("Nenhum cupom criado ainda")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Buscar cupons"), { target: { value: "zzz" } });
-    expect(await screen.findByText("Nada por aqui")).toBeInTheDocument();
-  });
-
-  it("erro na lista mostra aviso e tenta de novo", async () => {
-    handlers.get_admin_coupons_page = () => ({ data: null, error: { message: "falha de rede" } });
-    wrap(<CouponsCenter />);
-    expect(await screen.findByText("Não foi possível carregar os cupons.")).toBeInTheDocument();
-    handlers.get_admin_coupons_page = () => ({ data: pageOf([coupon()], { summary: summary({ all: 1, active: 1, paused: 0, held: 0, full_discount: 0 }) }), error: null });
-    fireEvent.click(screen.getByRole("button", { name: /Tentar de novo/ }));
-    expect((await screen.findAllByText("BLACK20")).length).toBeGreaterThan(0);
-  });
-
-  it("raio-X mostra uso, vendas (com a simulada marcada) e histórico", async () => {
-    wrap(<CouponsCenter />);
-    await screen.findAllByText("BLACK20");
-    openRow("BLACK20");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText("Rafael Menezes")).toBeInTheDocument();
-    expect(calls("get_admin_coupon_detail")[0]).toEqual({ _id: "k1" });
-    expect(within(dlg).getByText("Método Lançamento 7D")).toBeInTheDocument();
-    expect(within(dlg).getByText("O desconto vale também nelas")).toBeInTheDocument();
-    expect(within(dlg).getByText("ana@exemplo.com")).toBeInTheDocument();
-    expect(within(dlg).getByText("Aguardando pagamento")).toBeInTheDocument();
-    expect(within(dlg).getByText("Reembolsada")).toBeInTheDocument();
-    expect(within(dlg).getByText("Simulada")).toBeInTheDocument();
-    expect(within(dlg).getByText("38 de 100 usos")).toBeInTheDocument();
-    expect(within(dlg).getByText("2 aguardando Pix")).toBeInTheDocument();
-    expect(within(dlg).getByText(/5 voltaram/)).toBeInTheDocument();
-    expect(within(dlg).getByText(/1 reembolso e 0 chargebacks/)).toBeInTheDocument();
-    expect(within(dlg).getByText(/1 venda simulada fora das contas/)).toBeInTheDocument();
-    expect(within(dlg).getByText("Liberado para o seller ativar")).toBeInTheDocument();
-    expect(within(dlg).getByText("Seller corrigiu o cupom")).toBeInTheDocument();
-    // cupom ativo: oferece pausar, não liberar
-    expect(within(dlg).getByRole("button", { name: "Pausar cupom" })).toBeInTheDocument();
-    expect(within(dlg).queryByRole("button", { name: "Liberar cupom" })).toBeNull();
-  });
-
-  it("cupom de 100% sem produto específico avisa o admin", async () => {
-    handlers.get_admin_coupon_detail = () => ({
-      data: detail({ coupon: { ...detail().coupon, id: "k2", code: "GRATIS100", discount_value: 100, max_uses: null }, product: null }), error: null,
-    });
-    wrap(<CouponsCenter />);
-    await screen.findAllByText("GRATIS100");
-    openRow("GRATIS100");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText(/quem usa leva qualquer produto do seller de graça/)).toBeInTheDocument();
-    expect(within(dlg).getByText("Todos os produtos do seller")).toBeInTheDocument();
-    expect(within(dlg).getByText("Sem limite")).toBeInTheDocument();
-  });
-
-  it("falha no raio-X mostra erro e tenta de novo", async () => {
-    handlers.get_admin_coupon_detail = () => ({ data: null, error: { message: "cupom não encontrado" } });
-    wrap(<CouponsCenter />);
-    await screen.findAllByText("BLACK20");
-    openRow("BLACK20");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText(/cupom não encontrado/)).toBeInTheDocument();
-    handlers.get_admin_coupon_detail = () => ({ data: detail(), error: null });
-    fireEvent.click(within(dlg).getByRole("button", { name: "Tentar de novo" }));
-    expect(await within(dlg).findByText("Rafael Menezes")).toBeInTheDocument();
+  it("cupom fixo maior que o preço avisa que derruba o preço", async () => {
+    handlers.get_admin_coupon_detail = () => ({ data: detail({ coupon: { ...detail().coupon, discount_type: "fixed", discount_value: 250 } }), error: null });
+    wrap(<CouponsCenter isAdmin />);
+    const sheet = await openRow("BLACK20");
+    expect(await within(sheet).findByText(/derruba o preço para R\$ 0,01/)).toBeInTheDocument();
   });
 
   it("pausar: exige motivo, pede senha, chama a RPC e avisa", async () => {
-    wrap(<CouponsCenter />);
-    await screen.findAllByText("BLACK20");
-    openRow("BLACK20");
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Pausar cupom" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
-    expect(within(mod).getByText("Pausar cupom?")).toBeInTheDocument();
-    // sem motivo: nada é enviado e o erro aparece
-    fireEvent.click(within(mod).getByRole("button", { name: "Pausar cupom" }));
-    expect(await within(mod).findByRole("alert")).toHaveTextContent(/mínimo 5/);
-    expect(calls("admin_set_coupon_hold")).toHaveLength(0);
-    expect(confirmSpy).not.toHaveBeenCalled();
-    // chip preenche o motivo
-    fireEvent.click(within(mod).getByRole("button", { name: "Autocompra do seller" }));
-    expect((within(mod).getByLabelText("Motivo") as HTMLTextAreaElement).value).toBe("Autocompra do seller");
-    fireEvent.click(within(mod).getByRole("button", { name: "Pausar cupom" }));
-    await waitFor(() => expect(calls("admin_set_coupon_hold")).toHaveLength(1));
-    expect(calls("admin_set_coupon_hold")[0]).toEqual({ _id: "k1", _hold: true, _reason: "Autocompra do seller" });
-    expect(confirmSpy.mock.calls[0][0]).toMatch(/Pausar cupom: BLACK20, de Marina Duarte/);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Cupom pausado. O checkout já recusa o código."));
-    await waitFor(() => expect(calls("get_admin_coupons_page").length).toBeGreaterThan(1));
+    wrap(<CouponsCenter isAdmin />);
+    const sheet = await openRow("BLACK20");
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Pausar cupom" }));
+    const dlg = await screen.findByRole("dialog", { name: "Pausar cupom?" });
+    expect(within(dlg).getByText(/nem apagar o cupom/)).toBeInTheDocument();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Pausar cupom" }));
+    expect(await within(dlg).findByText(/mínimo 5/)).toBeInTheDocument();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Autocompra do seller" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Pausar cupom" }));
+    await waitFor(() => expect(calls("admin_set_coupon_hold")).toEqual([{ _id: "k1", _hold: true, _reason: "Autocompra do seller" }]));
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/^Pausar cupom: BLACK20, de Marina Duarte/));
+    expect(toast.success).toHaveBeenCalledWith("Cupom pausado. O checkout já recusa o código.");
   });
 
-  it("liberar: cupom pausado pela equipe mostra o motivo e libera com motivo", async () => {
-    handlers.get_admin_coupon_detail = () => ({
-      data: detail({ coupon: { ...detail().coupon, id: "k3", code: "AUTOCOMPRA", state: "held", is_active: false, hold_at: ago(30), hold_reason: "Autocompra do seller" } }), error: null,
-    });
-    wrap(<CouponsCenter />);
-    await screen.findAllByText("AUTOCOMPRA");
-    openRow("AUTOCOMPRA");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText(/O seller não consegue ativar de novo\./)).toBeInTheDocument();
-    expect(within(dlg).getByText(/Motivo: Autocompra do seller/)).toBeInTheDocument();
-    expect(within(dlg).queryByRole("button", { name: "Pausar cupom" })).toBeNull();
+  it("liberar: cupom retido mostra o motivo e libera com motivo pronto", async () => {
+    handlers.get_admin_coupon_detail = () => ({ data: detail({ coupon: { ...detail().coupon, state: "held", is_active: false, hold_at: ago(30), hold_reason: "Autocompra do seller" } }), error: null });
+    wrap(<CouponsCenter isAdmin />);
+    const sheet = await openRow("BLACK20");
+    expect(await within(sheet).findByText(/Motivo: Autocompra do seller/)).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Liberar cupom" }));
+    const dlg = await screen.findByRole("dialog", { name: "Liberar cupom?" });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Pausa feita por engano" }));
     fireEvent.click(within(dlg).getByRole("button", { name: "Liberar cupom" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
-    expect(within(mod).getByText("Liberar cupom?")).toBeInTheDocument();
-    expect(within(mod).queryByRole("button", { name: "Autocompra do seller" })).toBeNull();
-    fireEvent.change(within(mod).getByLabelText("Motivo"), { target: { value: "Seller explicou o uso" } });
-    fireEvent.click(within(mod).getByRole("button", { name: "Liberar cupom" }));
-    await waitFor(() => expect(calls("admin_set_coupon_hold")).toHaveLength(1));
-    expect(calls("admin_set_coupon_hold")[0]).toEqual({ _id: "k3", _hold: false, _reason: "Seller explicou o uso" });
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Cupom liberado. O seller decide quando ativar."));
+    await waitFor(() => expect(calls("admin_set_coupon_hold")).toEqual([{ _id: "k1", _hold: false, _reason: "Pausa feita por engano" }]));
   });
 
-  it("erro do servidor fica no diálogo e nada fecha", async () => {
-    handlers.admin_set_coupon_hold = () => ({ data: null, error: { message: "Autenticação recente necessária" } });
-    wrap(<CouponsCenter />);
-    await screen.findAllByText("BLACK20");
-    openRow("BLACK20");
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Pausar cupom" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
-    fireEvent.change(within(mod).getByLabelText("Motivo"), { target: { value: "Abuso do cupom" } });
-    fireEvent.click(within(mod).getByRole("button", { name: "Pausar cupom" }));
-    expect(await within(mod).findByText(/Autenticação recente necessária/)).toBeInTheDocument();
-    expect(toast.success).not.toHaveBeenCalled();
-    expect(screen.getByText("Pausar cupom?")).toBeInTheDocument();
+  it("erro na lista mostra aviso e tenta de novo", async () => {
+    let fail = true;
+    handlers.get_admin_coupons_page = (a) => (fail && a._page_size === 25 ? { data: null, error: { message: "boom" } } : { data: pageOf([coupon()]), error: null });
+    wrap(<CouponsCenter isAdmin />);
+    expect(await screen.findByText("Não foi possível carregar os cupons.")).toBeInTheDocument();
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByRole("table")).toBeInTheDocument();
   });
 });

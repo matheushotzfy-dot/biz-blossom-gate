@@ -1035,3 +1035,35 @@ Plano: `/home/claude/revisao/admin-comando-plano.md`. Contrato e bugs: `/home/cl
 ## Preview
 
 `/admin-matheus/dashboard?tab=command-center` e `?tab=analytics`. `mockClient.ts`: `app_deliveries` ganhou `app_name`. O mock de `get_admin_command_center` conta 6 webhooks com falha e a tabela tem 3: é só o mock.
+
+
+## Admin: Produtos, Ranking de produtos, Cursos e Cupons (kit novo, 2026-12-20)
+
+Plano: `/home/claude/revisao/admin-produtos-plano.md`. Contrato e bugs: `/home/claude/revisao/admin-10-produtos.md`.
+
+## Onde está
+- Peças comuns das quatro telas: `src/features/admin-products/catalog.tsx` + `catalog.css` (prefixo `cat-`): `kitTone` (tom antigo → tom do kit), `plural`, `CoverThumb`, `ItemCell` (capa + nome/apoio), `NumCell` (número à direita com apoio), `HistoryLog`, `useClampPage`, `useSaleRow` (abre a venda inteira para o `TransactionSheet`), `LIST_REFRESH_MS`.
+- Produtos: `ProductsCenter.tsx`, `ProductsList.tsx` (colunas), `ProductSheet.tsx` (ficha única, também usada pelo Ranking, por Cursos e por Cupons em "Abrir o produto"), `productsModel.ts`.
+- Ranking: `admin-top-products/TopProductsCenter.tsx` + `topProductsModel.ts`. Cursos: `admin-courses/{CoursesCenter,CoursesList,CourseSheet,coursesModel}`. Cupons: `admin-coupons/{CouponsCenter,CouponsList,CouponSheet,couponsModel}`.
+- Apagados: `ModerationDialog.tsx` e os dois `HoldDialog.tsx`. Toda ação usa o `ReasonDialog` comum (motivo + senha); aprovar usa `reason="none"` (só senha).
+- `parts.tsx` ficou só com as peças antigas que OUTRAS telas importam (`Thumb`, `Block`, `Figure`, `ToneTag`). Não apague: Assinaturas, Indicações, Avisos, Erros, Afiliados, Corridas, Metas e Suporte dependem dele.
+
+## Decisões
+- **Números e selo globais**: cada tela faz uma segunda leitura da mesma RPC sem busca/classe e com `_page_size: 1` (chave `[..., "overview"]`). As abas contam com a busca (é o que a lista mostra). Erro na leitura global vira selo "Não foi possível carregar" mesmo com número antigo na memória.
+- **Sem realtime**: `products`, `courses` e `coupons` não estão na publicação `supabase_realtime`; as listas releem a cada 60 s (só com a aba visível) e no "Atualizar" do cabeçalho.
+- **Aprovação do produto**: `approvalOf` usa `approved_at` quando a RPC manda a chave; `null` = "Nunca foi ao ar"; sem a chave (hoje as RPCs não mandam) só afirma o certo: produto no ar foi aprovado, e `product_active` no histórico vira "Última aprovação em". `stateNote` diz na lista quem tirou do ar ("Desativado pela equipe: motivo", "Sem motivo da equipe", "Apagado pelo seller").
+- **Ações do produto** (`actionPlan`): uma principal no rodapé (Aprovar em revisão ou inativo nunca aprovado; Reativar só quando a equipe desativou; Restaurar apagado). Reativar o que o seller pausou fica no menu, com o efeito escrito. Excluir, Abrir o checkout e Copiar código estão no menu (no celular o "Excluir" não é mais o botão grande). Restaurar usa `approved_before` da resposta no aviso.
+- **Fila**: "Analisar fila (N)" abre o mais antigo em revisão (`_status pending_review`, página de 2) e, depois de cada decisão na ficha aberta pela fila, abre o próximo; sem próximo, fecha e avisa.
+- **Classificação**: legenda visível em três opções; marcar Black pede `useConfirm`; uma releitura por clique.
+- **Ranking**: sem pódio; posição dentro da coluna do produto (os três primeiros em tinta forte); com busca a posição some na tela e no CSV (a do servidor seria a da busca). Ordenação é `Segmented`. Trocar o período só volta para a página 1 (antes remontava e perdia busca/ordem). "Exportar CSV" baixa o período inteiro (páginas de 100, até 2.000). Aprovação = (pagas + reembolsadas + chargebacks) ÷ tentativas (os grupos do servidor são disjuntos). A linha abre a ficha de produto na aba Vendas com o bloco "No período" (taxas, compradores, valores devolvidos).
+- **Cursos**: "No ar com problema" virou "No ar sem aula"; produto fora do ar é informação ("ninguém novo consegue comprar; quem já comprou continua com acesso"). Categoria por `getCategoryLabel`. Aula grátis = "Grátis na vitrine"; `drip_days` aparece quando a RPC mandar ("Libera N dias depois da compra"). Descrição de 600+ caracteres avisa que o servidor corta.
+- **Cupons**: `zeroesPrice` (100% ou fixo ≥ preço) avisa na ficha; na lista só dá para saber o de 100% (a lista não traz preço). "Sai de graça" virou "o preço cai para R$ 0,01". Validade na linha.
+
+## Armadilhas
+- A tabela do kit é `table-layout: auto` com células `nowrap`: muitas colunas de texto estouram de lado em 1440. Por isso `.cat-item .au-ident` (220px), `.cat-tight` (180px) e a linha de apoio da situação (180px) têm teto, e colunas foram juntadas (Seller e produto; Alunos com certificados; Desconto dado com vendas pagas). Coluna nova: confira em 1440 e 1280.
+- `ReasonDialog` (congelado) mostra sempre "Fica no histórico desta mudança."; o "O seller vê o motivo" vai no texto do popup.
+- `Segmented` é `button` com `aria-pressed`, não `radio`: nos testes use `getByRole("button", { name: "Ordenar por vendas" })`.
+- `cardMeta` repete a situação no celular: em teste use `getAllByText` para etiquetas.
+
+## Como testar
+`/home/claude/bin/testes src/test/admin-products.test.tsx src/test/admin-top-products.test.tsx src/test/admin-courses.test.tsx src/test/admin-coupons.test.tsx` (48 testes). Preview: `?tab=products|top-products|courses|coupons`; o mock ganhou `approved_at`, um produto inativo nunca aprovado (`pr8`) e `drip_days` nas aulas.

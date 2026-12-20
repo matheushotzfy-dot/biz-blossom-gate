@@ -1,19 +1,28 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { GraduationCap, Loader2, PlayCircle } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Copy, GraduationCap, Package, PlayCircle, ShieldOff, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { DialogBody, DialogFoot, DialogHead, dialogBox } from "@/components/seller-ui/form";
-import { dateLabel } from "@/features/admin-disputes/disputesModel";
-import { Info } from "@/features/admin-disputes/parts";
-import { Block, Figure, Thumb, ToneTag } from "@/features/admin-products/parts";
+import {
+  AdminButton, DetailSheet, ErrorState, InfoList, Notice, RowMenu, SheetSection, SkeletonRows, StatusBadge, ViewTabs, count, useLastValue,
+  type InfoItem, type RowMenuItem,
+} from "@/features/admin-ui";
+import { copyText } from "@/components/seller-ui/copy";
+import { ReasonDialog } from "@/features/admin-settings/ReasonDialog";
+import { SellerSheet } from "@/features/admin-finance/SellerSheet";
+import { accountStatus } from "@/features/admin-finance/sellersModel";
+import { fmtDateTime } from "@/features/admin-finance/format";
+import { CoverThumb, HistoryLog, kitTone, plural } from "@/features/admin-products/catalog";
+import { ProductSheet } from "@/features/admin-products/ProductSheet";
 import { courseContentPathFromUrl, signCourseFile } from "@/lib/courseFiles";
 import { friendlyError } from "@/lib/friendlyError";
 import { openExternal } from "@/lib/safeUrl";
-import { cn } from "@/lib/utils";
-import { HoldDialog, type HoldTarget } from "./HoldDialog";
-import { courseAttention, courseState, durationLabel, historyLabel, parseCourseDetail, productStateLabel, videoKind, type CourseDetail, type CourseItem } from "./coursesModel";
+import {
+  HOLD_PRESETS, RELEASE_PRESETS, categoryLabel, courseAttention, courseState, dripLabel, durationLabel, historyLabel, looksCut, parseCourseDetail, productNote,
+  productStateLabel, videoKind, DESCRIPTION_CUT, type CourseDetail, type CourseItem,
+} from "./coursesModel";
+
+type View = "summary" | "content" | "history";
 
 /** Abre o vídeo da aula: link externo direto; arquivo enviado com link assinado e temporário. */
 async function openLesson(url: string) {
@@ -32,157 +41,198 @@ async function openLesson(url: string) {
   }
 }
 
-/** Raio-X do curso: o que o admin precisa ver para decidir, e a ação de tirar do ar ou liberar. */
+/** Ficha do curso: o que a equipe precisa ver para decidir, e a ação de tirar do ar ou liberar. */
 export function CourseSheet({ id, seed, onClose }: { id: string | null; seed: CourseItem | null; onClose: () => void }) {
-  // guarda o último curso para o texto não sumir durante a animação de fechar
-  const [last, setLast] = useState<{ id: string; seed: CourseItem | null } | null>(id ? { id, seed } : null);
-  useEffect(() => { if (id) setLast({ id, seed }); }, [id, seed]);
-  const cur = id ? { id, seed } : last;
-  return (
-    <Dialog open={!!id} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className={dialogBox("xl")}>{cur && <SheetBody key={cur.id} id={cur.id} seed={cur.seed} onClose={onClose} />}</DialogContent>
-    </Dialog>
-  );
-}
+  const qc = useQueryClient();
+  const openId = useLastValue(id);
+  const base = useLastValue(seed);
+  const [view, setView] = useState<View>("summary");
+  const [holding, setHolding] = useState<boolean | null>(null);
+  const shownHold = useLastValue(holding);
+  const [sellerOf, setSellerOf] = useState<string | null>(null);
+  const [productOf, setProductOf] = useState<string | null>(null);
 
-function SheetBody({ id, seed, onClose }: { id: string; seed: CourseItem | null; onClose: () => void }) {
-  const [hold, setHold] = useState<HoldTarget | null>(null);
+  useEffect(() => { if (id) { setView("summary"); setHolding(null); } }, [id]);
+
   const q = useQuery({
-    queryKey: ["admin-course-detail", id],
+    queryKey: ["admin-course-detail", openId],
+    enabled: !!openId,
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_admin_course_detail" as never, { _id: id } as never);
+      const { data, error } = await supabase.rpc("get_admin_course_detail" as never, { _id: openId } as never);
       if (error) throw error;
       return parseCourseDetail(data);
     },
   });
-  const d = q.data;
-  const head = d?.course ?? seed;
+  if (!openId) return null;
+  const d = q.data && q.data.course.id === openId ? q.data : null;
+  const head = d?.course ?? (base?.id === openId ? base : null);
   const st = head ? courseState(head) : null;
-  const sellerName = d?.seller.name ?? seed?.seller_name ?? "Seller";
+  const sellerName = d?.seller.name ?? (base && base.id === openId ? base.seller_name : undefined) ?? "Seller";
   const held = !!d?.course.hold_at;
-  const start = (h: boolean) => { if (d) setHold({ course: { id: d.course.id, title: d.course.title, seller_name: sellerName, is_published: d.course.is_published }, hold: h }); };
+
+  const menu: RowMenuItem[] = !d ? [] : [
+    ...(d.seller.user_id ? [{ label: "Abrir a ficha do seller", icon: UserRound, onSelect: () => setSellerOf(d.seller.user_id) }] : []),
+    ...(d.product ? [{ label: "Abrir o produto ligado", icon: Package, onSelect: () => setProductOf(d.product?.id ?? null) }] : []),
+    { label: "Copiar código do curso", icon: Copy, onSelect: () => { void copyText(d.course.id, "Código copiado"); } },
+  ];
+  const footer = d ? (held
+    ? <AdminButton variant="primary" onClick={() => setHolding(false)}>Liberar curso</AdminButton>
+    : <AdminButton variant="danger" icon={ShieldOff} onClick={() => setHolding(true)}>Tirar do ar</AdminButton>) : undefined;
+
+  const effect = shownHold
+    ? `${d?.course.is_published ? "Os alunos deixam de ver o curso agora. " : ""}O seller recebe o motivo e não consegue publicar de novo até você liberar.`
+    : "O curso continua como rascunho: o seller decide quando publicar. Ele recebe um aviso de que foi liberado.";
+  const label = shownHold ? "Tirar do ar" : "Liberar curso";
 
   return (
     <>
-      <DialogHead icon={<GraduationCap className="h-5 w-5" />} title={head?.title ?? "Curso"} subtitle={`${sellerName}${head?.created_at ? `, criado em ${dateLabel(head.created_at)}` : ""}`}
-        aside={st ? <ToneTag tone={st.tone}>{st.label}</ToneTag> : undefined} />
-      <div className="flex min-h-0 flex-1 flex-col">
-        <DialogBody>
-          {q.isPending ? <p className="flex items-center gap-2 py-8 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando o raio-X do curso…</p>
-            : q.isError || !d ? (
-              <p role="alert" className="py-6 text-[14px] font-medium text-destructive">
-                {friendlyError(q.error, "Não foi possível carregar o curso.")} <button type="button" className="underline" onClick={() => void q.refetch()}>Tentar de novo</button>
-              </p>
-            ) : <Detail d={d} />}
-        </DialogBody>
-        <DialogFoot>
-          <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose}>Fechar</button>
-          {d && !held && <button type="button" onClick={() => start(true)} className={cn("vp-ghost !h-12 justify-center !text-destructive")}>Tirar do ar</button>}
-          {d && held && <button type="button" onClick={() => start(false)} className="vp-cta !h-12 justify-center sm:min-w-[150px]">Liberar curso</button>}
-        </DialogFoot>
-      </div>
-      <HoldDialog target={hold} onClose={() => setHold(null)} />
+      <DetailSheet open={!!id} onClose={onClose} wide title={head?.title ?? "Curso"}
+        subtitle={`${sellerName}${head?.created_at ? `, criado em ${fmtDateTime(head.created_at)}` : ""}`}
+        badge={st ? { tone: kitTone(st.tone), label: st.label } : null}
+        menu={menu.length ? <RowMenu items={menu} label="Mais ações do curso" /> : null} footer={footer}>
+        {q.isError && !d ? (
+          <div className="cat-gap"><ErrorState title="Não foi possível abrir este curso." text={friendlyError(q.error, "Tente de novo em instantes.")} onRetry={() => void q.refetch()} retrying={q.isFetching} /></div>
+        ) : !d ? (
+          <div className="cat-gap"><SkeletonRows rows={6} label="Carregando a ficha do curso" /></div>
+        ) : (
+          <>
+            <Notices d={d} />
+            <div className="cat-tabs">
+              <ViewTabs<View> label="Assuntos da ficha" value={view} onChange={setView} panelId="course-panel" tabs={[
+                { value: "summary", label: "Resumo" }, { value: "content", label: "Conteúdo", count: d.stats.lessons }, { value: "history", label: "Histórico" },
+              ]} />
+            </div>
+            <div id="course-panel" role="tabpanel" className="cat-panel" aria-label={{ summary: "Resumo", content: "Conteúdo", history: "Histórico" }[view]}>
+              {view === "summary" && <Summary d={d} onSeller={() => setSellerOf(d.seller.user_id)} onProduct={() => setProductOf(d.product?.id ?? null)} />}
+              {view === "content" && <Content d={d} />}
+              {view === "history" && (
+                <SheetSection title="Histórico da equipe" description="As 20 ações mais recentes.">
+                  <HistoryLog items={d.history.map((h) => ({ id: h.id, title: historyLabel(h.action), created_at: h.created_at, admin_name: h.admin_name, reason: h.reason }))} />
+                </SheetSection>
+              )}
+            </div>
+          </>
+        )}
+      </DetailSheet>
+
+      <ReasonDialog open={holding !== null && !!d} onClose={() => setHolding(null)}
+        icon={shownHold ? <ShieldOff className="h-5 w-5" /> : <PlayCircle className="h-5 w-5" />}
+        title={`${label}?`} subtitle={d ? `${d.course.title}, ${sellerName}` : undefined}
+        confirmLabel={label} danger={!!shownHold} reason="required" presets={shownHold ? HOLD_PRESETS : RELEASE_PRESETS}
+        confirmText={d ? `${label}: ${d.course.title}, de ${sellerName}. ${effect}` : ""}
+        onSubmit={async (reason) => {
+          if (!d || shownHold === null) return;
+          const { error } = await supabase.rpc("admin_set_course_hold" as never, { _id: d.course.id, _hold: shownHold, _reason: reason } as never);
+          if (error) throw error;
+          toast.success(shownHold ? "Curso tirado do ar. O seller não consegue publicar de novo." : "Curso liberado. O seller já pode publicar quando quiser.");
+          void qc.invalidateQueries({ queryKey: ["admin-courses"] });
+          void qc.invalidateQueries({ queryKey: ["admin-course-detail", d.course.id] });
+        }}>
+        <p className="cat-effect">{effect}{shownHold ? " O seller vê o motivo que você escrever." : ""}</p>
+      </ReasonDialog>
+
+      <SellerSheet userId={sellerOf} onClose={() => setSellerOf(null)} />
+      <ProductSheet id={productOf} onClose={() => setProductOf(null)} />
     </>
   );
 }
 
-function Detail({ d }: { d: CourseDetail }) {
-  const { course: c, seller: s, stats: x, product: p } = d;
-  const productOff = productStateLabel(p ? { status: p.status, deleted: p.deleted } : null);
-  const attention = courseAttention({ is_published: c.is_published, lessons: x.lessons, product_id: p?.id ?? null, product_status: p?.status ?? null, product_deleted: p?.deleted ?? false, hold_at: c.hold_at });
+function Notices({ d }: { d: CourseDetail }) {
+  const c = d.course, p = d.product;
+  const att = courseAttention({ is_published: c.is_published, lessons: d.stats.lessons, hold_at: c.hold_at });
+  const note = productNote({ is_published: c.is_published, product_id: p?.id ?? null, product_status: p?.status ?? null, product_deleted: p?.deleted ?? false });
+  const list: JSX.Element[] = [];
+  if (c.hold_at) list.push(<Notice key="held" tone="bad">Tirado do ar em {fmtDateTime(c.hold_at)}{c.hold_reason ? `. Motivo: ${c.hold_reason}` : ""}. O seller não consegue publicar de novo até você liberar.</Notice>);
+  if (att) list.push(<Notice key="att" tone="warn">{att}: o aluno entra e não encontra nada para assistir.</Notice>);
+  if (note) list.push(<Notice key="prod" tone="info">{note}. Quem já comprou continua com acesso.</Notice>);
+  if (list.length === 0) return null;
+  return <div className="cat-stack cat-gap">{list}</div>;
+}
 
+function Summary({ d, onSeller, onProduct }: { d: CourseDetail; onSeller: () => void; onProduct: () => void }) {
+  const { course: c, seller: s, stats: x, product: p } = d;
+  const acc = s.account_status ? accountStatus(s.account_status) : null;
+  const off = productStateLabel(p ? { status: p.status, deleted: p.deleted } : null);
+  const info: InfoItem[] = [
+    { label: "Categoria", value: categoryLabel(c.category) },
+    { label: "Criado em", value: fmtDateTime(c.created_at) },
+    { label: "Atualizado em", value: fmtDateTime(c.updated_at), hidden: !c.updated_at },
+    { label: "Código do curso", value: c.id, copy: c.id },
+  ];
+  const owner: InfoItem[] = [
+    { label: "Seller", value: s.name },
+    { label: "E-mail", value: s.email, copy: s.email, hidden: !s.email },
+    { label: "Situação da conta", value: acc?.label, tone: acc?.tone === "bad" ? "bad" : acc?.tone === "warn" ? "warn" : undefined, hidden: !acc },
+    { label: "Produto ligado", value: p ? `${p.name}${off ? ` (${off})` : ""}` : "Nenhum: curso solto, sem venda ligada" },
+  ];
+  const students: InfoItem[] = [
+    { label: "Com acesso", value: count(x.students), strong: true },
+    { label: "Acesso retirado", value: count(x.revoked), hidden: x.revoked === 0 },
+    { label: "Já assistiram alguma aula", value: count(x.with_progress) },
+    { label: "Ativos nos últimos 7 dias", value: count(x.active_7d) },
+    { label: "Certificados emitidos", value: count(x.certificates) },
+    { label: "Comentários nas aulas", value: count(x.comments) },
+  ];
   return (
     <>
-      {c.hold_at && (
-        <div className="rounded-[14px] bg-destructive/10 px-4 py-3 text-[14px] text-destructive">
-          <p className="font-semibold">Tirado do ar em {dateLabel(c.hold_at)}. O seller não consegue publicar de novo.</p>
-          {c.hold_reason && <p className="mt-0.5 whitespace-pre-wrap break-words font-medium">Motivo: {c.hold_reason}</p>}
-        </div>
-      )}
-      {attention && <p className="rounded-[14px] bg-warning/10 px-4 py-3 text-[14px] font-medium text-warning">{attention}: {x.lessons === 0 ? "o aluno entra e não encontra nada para assistir." : "o aluno que comprou pode ficar sem acesso ao que pagou."}</p>}
-
-      <div className="flex flex-col gap-4 sm:flex-row">
-        <div className="hidden shrink-0 self-start sm:block"><Thumb url={c.thumbnail_url} name={c.title} size={112} icon={GraduationCap} /></div>
-        <div className="min-w-0 flex-1 space-y-3">
-          <dl className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-6 gap-y-3">
-            <Info label="Categoria">{c.category || "Sem categoria"}</Info>
-            <Info label="Atualizado em">{c.updated_at ? dateLabel(c.updated_at) : "—"}</Info>
-          </dl>
+      <SheetSection title="Curso"><InfoList items={info} /></SheetSection>
+      <SheetSection title="Descrição">
+        <div className="cat-cover">
+          <CoverThumb url={c.thumbnail_url} name={c.title} size={88} icon={GraduationCap} />
           <div>
-            <p className="text-[12px] font-medium text-muted-foreground">Descrição</p>
-            {c.description.trim()
-              ? <p className="mt-0.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[14px] leading-relaxed text-foreground/90">{c.description}</p>
-              : <p className="mt-0.5 text-[14px] text-muted-foreground">O seller não escreveu descrição.</p>}
+            {c.description.trim() ? <p className="cat-text cat-desc">{c.description}</p> : <p className="cat-none">O seller não escreveu descrição.</p>}
+            {looksCut(c.description) && <p className="cat-meta">O servidor manda só os primeiros {DESCRIPTION_CUT} caracteres: o texto pode continuar.</p>}
           </div>
         </div>
-      </div>
-
-      <Block title="Seller e produto">
-        <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-          <Info label="Seller">{s.name}</Info>
-          <Info label="E-mail">{s.email ?? "—"}</Info>
-          <Info label="Produto ligado">{p ? `${p.name}${productOff ? ` (${productOff})` : ""}` : "Nenhum: curso solto, sem venda ligada"}</Info>
-        </dl>
-      </Block>
-
-      <Block title="Alunos" aside="quem comprou e já abriu o curso">
-        <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2.5 md:grid-cols-[repeat(3,minmax(0,1fr))]">
-          <Figure label="Com acesso" value={x.students.toLocaleString("pt-BR")} sub={x.revoked > 0 ? `${x.revoked} com acesso retirado` : undefined} />
-          <Figure label="Já assistiram algo" value={x.with_progress.toLocaleString("pt-BR")} sub={`${x.active_7d.toLocaleString("pt-BR")} nos últimos 7 dias`} />
-          <Figure label="Certificados" value={x.certificates.toLocaleString("pt-BR")} sub={`${x.comments.toLocaleString("pt-BR")} ${x.comments === 1 ? "comentário" : "comentários"} nas aulas`} />
+      </SheetSection>
+      <SheetSection title="Seller e produto">
+        <InfoList items={owner} />
+        <div className="cat-shortcuts">
+          {s.user_id && <AdminButton size="sm" icon={UserRound} onClick={onSeller}>Abrir a ficha do seller</AdminButton>}
+          {p && <AdminButton size="sm" icon={Package} onClick={onProduct}>Abrir o produto</AdminButton>}
         </div>
-      </Block>
-
-      <Block title="Conteúdo" aside={`${x.modules} ${x.modules === 1 ? "módulo" : "módulos"}, ${x.lessons} ${x.lessons === 1 ? "aula" : "aulas"}, ${durationLabel(x.minutes)}`}>
-        {d.modules.length === 0 ? <p className="text-[13.5px] text-muted-foreground">O seller ainda não criou nenhum módulo.</p> : (
-          <div className="space-y-3">
-            {d.modules.map((m) => (
-              <section key={m.id} className="overflow-hidden rounded-[14px] bg-muted/30">
-                <h4 className="px-4 py-2.5 text-[13.5px] font-semibold text-foreground">{m.title}</h4>
-                {m.lessons.length === 0 ? <p className="border-t border-border/50 px-4 py-2.5 text-[13px] text-muted-foreground">Módulo sem aulas.</p> : (
-                  <ul className="divide-y divide-border/50 border-t border-border/50">
-                    {m.lessons.map((l) => {
-                      const v = videoKind(l.video_url);
-                      return (
-                        <li key={l.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5 text-[14px]">
-                          <span className="min-w-0 flex-1 truncate font-medium text-foreground" title={l.title}>{l.title}</span>
-                          <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-                            {l.is_free && <ToneTag tone="info">Aula grátis</ToneTag>}
-                            {l.attachments > 0 && <span>{l.attachments} {l.attachments === 1 ? "material" : "materiais"}</span>}
-                            {l.minutes > 0 && <span>{durationLabel(l.minutes)}</span>}
-                            <span className={cn(v.kind === "none" && "text-warning")}>{v.label}</span>
-                            {l.video_url && v.label !== "Link inválido" && (
-                              <button type="button" onClick={() => void openLesson(l.video_url!)} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline" aria-label={`Abrir o vídeo de ${l.title}`}>
-                                <PlayCircle className="h-4 w-4" /> Abrir
-                              </button>
-                            )}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
-            ))}
-          </div>
-        )}
-        {x.without_video > 0 && <p className="mt-2 text-[12.5px] text-muted-foreground">{x.without_video} {x.without_video === 1 ? "aula sem vídeo" : "aulas sem vídeo"}; podem ser só texto ou material.</p>}
-      </Block>
-
-      <Block title="Histórico do curso">
-        {d.history.length === 0 ? <p className="text-[13.5px] text-muted-foreground">Nenhuma ação da equipe registrada.</p> : (
-          <ol className="space-y-3 border-l border-border pl-4">
-            {d.history.map((h) => (
-              <li key={h.id} className="relative">
-                <span aria-hidden className="absolute -left-[21px] top-[7px] h-2 w-2 rounded-full bg-primary" />
-                <p className="text-[13.5px] font-semibold text-foreground">{historyLabel(h.action)}</p>
-                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? `, ${h.admin_name}` : ""}</p>
-                {h.reason && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{h.reason}</p>}
-              </li>
-            ))}
-          </ol>
-        )}
-      </Block>
+      </SheetSection>
+      <SheetSection title="Alunos" description="O certificado sai quando o aluno conclui todas as aulas e pede."><InfoList items={students} /></SheetSection>
     </>
+  );
+}
+
+function Content({ d }: { d: CourseDetail }) {
+  const x = d.stats;
+  const parts = [plural(x.modules, "módulo", "módulos"), plural(x.lessons, "aula", "aulas"), x.minutes > 0 ? durationLabel(x.minutes) : null].filter(Boolean).join(", ");
+  const extra = [
+    x.free_lessons > 0 ? `${plural(x.free_lessons, "aula grátis aparece", "aulas grátis aparecem")} na vitrine para quem não comprou` : null,
+    x.without_video > 0 ? `${plural(x.without_video, "aula sem vídeo", "aulas sem vídeo")} (pode ser só texto ou material)` : null,
+  ].filter(Boolean).join(". ");
+  return (
+    <SheetSection title="Módulos e aulas" description={`${parts}.${extra ? ` ${extra}.` : ""} Os materiais anexos aparecem só como contagem.`}>
+      {d.modules.length === 0 ? <p className="cat-none">O seller ainda não criou nenhum módulo.</p> : d.modules.map((m) => (
+        <div key={m.id} className="cat-module">
+          <h4>{m.title}</h4>
+          {m.lessons.length === 0 ? <p className="cat-none">Módulo sem aulas.</p> : (
+            <ul className="cat-list">
+              {m.lessons.map((l) => {
+                const v = videoKind(l.video_url);
+                const drip = dripLabel(l.drip_days);
+                return (
+                  <li key={l.id}>
+                    <span className="cat-list-main"><b title={l.title}>{l.title}</b>{drip && <span>{drip}</span>}</span>
+                    <span className="cat-lesson-tags">
+                      {l.is_free && <StatusBadge tone="info">Grátis na vitrine</StatusBadge>}
+                      {l.attachments > 0 && <span>{plural(l.attachments, "material", "materiais")}</span>}
+                      {l.minutes > 0 && <span>{durationLabel(l.minutes)}</span>}
+                      <span data-tone={v.kind === "none" ? "warn" : undefined}>{v.label}</span>
+                      {l.video_url && v.label !== "Link inválido" && (
+                        <AdminButton size="sm" icon={PlayCircle} onClick={() => void openLesson(l.video_url as string)} aria-label={`Abrir o vídeo de ${l.title}`}>Abrir vídeo</AdminButton>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      ))}
+    </SheetSection>
   );
 }

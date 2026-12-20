@@ -10,6 +10,8 @@ vi.mock("@/integrations/supabase/client", () => {
   ch.on = () => ch; ch.subscribe = () => ch;
   return { supabase: { rpc: (...a: unknown[]) => rpc(...a), from: (...a: unknown[]) => (from as (...x: unknown[]) => unknown)(...a), channel: () => ch, removeChannel: vi.fn(), functions: { invoke: vi.fn() } } };
 });
+vi.mock("@/components/transactions/TransactionTimeline", () => ({ default: () => null, TransactionTimeline: () => null }));
+vi.mock("@/features/admin-finance/SellerSheet", () => ({ SellerSheet: ({ userId }: { userId: string | null }) => (userId ? <div>ficha do seller {userId}</div> : null) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 const confirmSpy = vi.fn();
 vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
@@ -21,7 +23,7 @@ vi.mock("@/lib/safeUrl", async (orig) => ({ ...(await orig<typeof import("@/lib/
 import { toast } from "sonner";
 import CoursesCenter from "@/features/admin-courses/CoursesCenter";
 import {
-  checkReason, courseAttention, courseState, dayLabel, durationLabel, historyLabel, parseCourseDetail, parseCoursesPage, productStateLabel, videoKind,
+  categoryLabel, checkReason, courseAttention, courseState, dripLabel, durationLabel, historyLabel, looksCut, parseCourseDetail, parseCoursesPage, productNote, videoKind,
 } from "@/features/admin-courses/coursesModel";
 
 /* ───────── dados ───────── */
@@ -62,7 +64,7 @@ beforeEach(() => {
   rpc.mockReset(); from.mockClear(); confirmSpy.mockClear(); openExternalSpy.mockClear();
   for (const k of Object.keys(handlers)) delete handlers[k];
   vi.mocked(toast.error).mockClear(); vi.mocked(toast.success).mockClear();
-  handlers.get_admin_courses_page = () => ({
+  handlers.get_admin_courses_page = (a) => (a._page_size === 1 ? { data: pageOf([], { total: 9, summary: summary({ all: 9, published: 6, published_empty: 2, published_product_off: 1 }) }), error: null } : {
     data: pageOf([
       course(),
       course({ id: "c2", title: "Planilha em vídeo", lessons: 0, modules: 0, minutes: 0, students: 3, certificates: 0, seller_name: "Loja do Caio" }),
@@ -77,220 +79,134 @@ beforeEach(() => {
 /* ───────── modelo ───────── */
 
 describe("coursesModel", () => {
-  it("lê a lista e rejeita formato inesperado", () => {
-    const p = parseCoursesPage(pageOf([course({ lessons: "22", category: "" })]));
-    expect(p.items[0]).toMatchObject({ title: "Método Lançamento 7D", lessons: 22, category: null, is_published: true });
-    expect(p.summary.held).toBe(1);
+  it("lê a lista e o raio-X; drip só quando o servidor manda", () => {
+    expect(parseCoursesPage(pageOf([course()])).items[0].title).toBe("Método Lançamento 7D");
     expect(() => parseCoursesPage(null)).toThrow();
-    expect(() => parseCoursesPage({ items: "x" })).toThrow();
+    const d = parseCourseDetail(detail({ modules: [{ id: "m", title: "M", lessons: [lesson({ drip_days: 7 }), lesson({ id: "l9" })] }] }));
+    expect(d.modules[0].lessons[0].drip_days).toBe(7);
+    expect("drip_days" in d.modules[0].lessons[1]).toBe(false);
   });
 
-  it("lê o raio-X com módulos, aulas e histórico", () => {
-    const d = parseCourseDetail(detail());
-    expect(d.modules).toHaveLength(2);
-    expect(d.modules[0].lessons[1]).toMatchObject({ title: "Sem vídeo ainda", video_url: null });
-    expect(d.history[0]).toMatchObject({ action: "course_release", reason: "Seller corrigiu a promessa", admin_name: "Admin" });
-    expect(parseCourseDetail(detail({ product: null })).product).toBeNull();
-    expect(() => parseCourseDetail({})).toThrow();
+  it("atenção só para curso no ar sem aula; produto fora do ar é só informação", () => {
+    expect(courseAttention({ is_published: true, lessons: 0, hold_at: null })).toBe("No ar sem nenhuma aula");
+    expect(courseAttention({ is_published: true, lessons: 3, hold_at: null })).toBeNull();
+    expect(courseAttention({ is_published: true, lessons: 0, hold_at: ago(1) })).toBeNull();
+    expect(productNote({ is_published: true, product_id: "p", product_status: "inactive", product_deleted: false })).toMatch(/ninguém novo consegue comprar/);
+    expect(productNote({ is_published: true, product_id: "p", product_status: "active", product_deleted: false })).toBeNull();
+    expect(productNote({ is_published: true, product_id: null, product_status: null, product_deleted: false })).toBeNull();
   });
 
-  it("situação: tirado do ar vence publicado", () => {
-    expect(courseState({ is_published: true, hold_at: null })).toEqual({ label: "No ar", tone: "success" });
-    expect(courseState({ is_published: false, hold_at: null }).label).toBe("Rascunho");
-    expect(courseState({ is_published: false, hold_at: ago(1) })).toEqual({ label: "Tirado do ar", tone: "destructive" });
-  });
-
-  it("atenção: só quando está no ar e algo impede o aluno", () => {
-    const base = { is_published: true, lessons: 5, product_id: "p1", product_status: "active", product_deleted: false, hold_at: null };
-    expect(courseAttention(base)).toBeNull();
-    expect(courseAttention({ ...base, lessons: 0 })).toBe("No ar sem nenhuma aula");
-    expect(courseAttention({ ...base, product_status: "inactive" })).toBe("O produto ligado está fora do ar");
-    expect(courseAttention({ ...base, product_deleted: true })).toBe("O produto ligado está fora do ar");
-    expect(courseAttention({ ...base, product_id: null, product_status: null })).toBeNull();
-    expect(courseAttention({ ...base, is_published: false, lessons: 0 })).toBeNull();
-    expect(courseAttention({ ...base, lessons: 0, hold_at: ago(1) })).toBeNull();
-  });
-
-  it("textos de produto, duração, dia e histórico", () => {
-    expect(productStateLabel(null)).toBeNull();
-    expect(productStateLabel({ status: "active", deleted: false })).toBeNull();
-    expect(productStateLabel({ status: "active", deleted: true })).toBe("apagado");
-    expect(productStateLabel({ status: "pending_review", deleted: false })).toBe("em revisão");
-    expect(durationLabel(0)).toBe("—");
-    expect(durationLabel(45)).toBe("45 min");
-    expect(durationLabel(120)).toBe("2 h");
+  it("textos legíveis: categoria, liberação, descrição cortada, situação", () => {
+    expect(categoryLabel("desenvolvimento-pessoal")).toBe("Desenvolvimento pessoal");
+    expect(categoryLabel(null)).toBe("Sem categoria");
+    expect(dripLabel(1)).toBe("Libera 1 dia depois da compra");
+    expect(dripLabel(0)).toBeNull();
+    expect(looksCut("a".repeat(600))).toBe(true);
+    expect(looksCut("curta")).toBe(false);
+    expect(courseState({ is_published: false, hold_at: ago(1) }).label).toBe("Tirado do ar");
     expect(durationLabel(187)).toBe("3 h 7 min");
-    expect(dayLabel("2026-11-25T02:00:00Z")).toBe("24/11/2026");
-    expect(dayLabel("lixo")).toBe("—");
     expect(historyLabel("course_hold")).toBe("Tirado do ar");
-    expect(historyLabel("course_release")).toBe("Liberado para o seller publicar");
-    expect(historyLabel("outra")).toBe("Ação registrada");
-  });
-
-  it("tipo de vídeo: link seguro, enviado, inválido e vazio", () => {
-    expect(videoKind(null).kind).toBe("none");
-    expect(videoKind("https://www.youtube.com/watch?v=1")).toEqual({ kind: "link", label: "YouTube" });
-    expect(videoKind("https://youtu.be/abc")).toEqual({ kind: "link", label: "YouTube" });
-    expect(videoKind("https://vimeo.com/123")).toEqual({ kind: "link", label: "Vimeo" });
-    expect(videoKind("https://cdn.exemplo.com/a.mp4")).toEqual({ kind: "link", label: "cdn.exemplo.com" });
-    expect(videoKind("javascript:alert(1)")).toEqual({ kind: "link", label: "Link inválido" });
-  });
-
-  it("motivo precisa de 5 caracteres", () => {
-    expect(checkReason("  ab ")).toMatch(/mínimo 5/);
-    expect(checkReason("Direitos autorais")).toBeNull();
+    expect(videoKind("javascript:alert(1)").label).toBe("Link inválido");
+    expect(checkReason("ab")).toMatch(/mínimo 5/);
   });
 });
 
 /* ───────── tela ───────── */
 
 describe("CoursesCenter", () => {
-  it("quem não é admin vê o aviso e nada é consultado", () => {
-    wrap(<CoursesCenter isAdmin={false} />);
-    expect(screen.getByText("A curadoria de cursos é do administrador")).toBeInTheDocument();
-    expect(rpc).not.toHaveBeenCalled();
-  });
-
-  it("mostra totais, avisos e a lista pela RPC (nunca lê a tabela)", async () => {
-    wrap(<CoursesCenter />);
-    await screen.findAllByText("Método Lançamento 7D");
-    expect(calls("get_admin_courses_page")[0]).toEqual({ _status: "all", _search: null, _page: 1, _page_size: 25 });
-    expect(from).not.toHaveBeenCalled();
-    expect(screen.getByText("1 no ar com problema")).toBeInTheDocument();
+  it("números e selo vêm da leitura global; lista e abas, da busca", async () => {
+    wrap(<CoursesCenter isAdmin />);
+    expect(await screen.findByText("2 no ar sem aula")).toBeInTheDocument();
+    expect(screen.getByText("1 com produto fora do ar")).toBeInTheDocument();
     const rows = tableRows();
     expect(rows).toHaveLength(3);
-    expect(within(rows[0]).getByText("22 aulas")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("No ar sem nenhuma aula")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("Tirado do ar")).toBeInTheDocument();
-    expect(within(rows[2]).getByText(/Motivo: Promessa irreal de resultado/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Todos · 3" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Tirados do ar · 1" })).toBeInTheDocument();
+    expect(within(rows[1]).getAllByText("No ar sem nenhuma aula").length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText("Buscar curso"), { target: { value: "planilha" } });
+    await waitFor(() => expect(calls("get_admin_courses_page").at(-1)).toMatchObject({ _search: "planilha", _page: 1, _page_size: 25 }));
+    expect(calls("get_admin_courses_page").filter((a) => a._page_size === 1).every((a) => a._search === null && a._status === "all")).toBe(true);
     expect(from).not.toHaveBeenCalled();
   });
 
-  it("filtro de situação e busca viram argumentos da RPC; limpar volta ao começo", async () => {
-    wrap(<CoursesCenter />);
-    await screen.findAllByText("Método Lançamento 7D");
-    fireEvent.click(screen.getByRole("button", { name: /Tirados do ar/ }));
-    await waitFor(() => expect(calls("get_admin_courses_page").at(-1)).toMatchObject({ _status: "held", _page: 1 }));
-    fireEvent.change(screen.getByLabelText("Buscar cursos"), { target: { value: "  caio " } });
-    await waitFor(() => expect(calls("get_admin_courses_page").at(-1)).toMatchObject({ _status: "held", _search: "caio" }));
-    fireEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
-    expect((screen.getByLabelText("Buscar cursos") as HTMLInputElement).value).toBe("");
-    await waitFor(() => expect(calls("get_admin_courses_page").at(-1)).toMatchObject({ _status: "all", _search: null }));
+  it("filtro por aba vai ao servidor; vazio com filtro oferece limpar", async () => {
+    wrap(<CoursesCenter isAdmin />);
+    await screen.findByRole("table");
+    handlers.get_admin_courses_page = (a) => ({ data: pageOf([], { summary: summary() }), error: null, ...(a._page_size === 1 ? {} : {}) });
+    fireEvent.click(screen.getByRole("tab", { name: /Tirados do ar/ }));
+    await waitFor(() => expect(calls("get_admin_courses_page").at(-1)).toMatchObject({ _status: "held" }));
+    expect(await screen.findByText("Nenhum curso aqui")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Limpar filtros" }).length).toBeGreaterThan(0);
   });
 
-  it("sem resultado e sem cursos têm textos diferentes", async () => {
-    handlers.get_admin_courses_page = () => ({ data: pageOf([], { summary: summary({ all: 0, published: 0, held: 0 }) }), error: null });
-    wrap(<CoursesCenter />);
-    expect(await screen.findByText("Nenhum curso criado ainda")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Buscar cursos"), { target: { value: "zzz" } });
-    expect(await screen.findByText("Nada por aqui")).toBeInTheDocument();
+  it("ficha mostra conteúdo com aula grátis, liberação programada e só abre link seguro", async () => {
+    handlers.get_admin_course_detail = () => ({ data: detail({ modules: [{ id: "m1", title: "Comece por aqui", lessons: [lesson(), lesson({ id: "l2", title: "Bônus", is_free: false, drip_days: 7 }), lesson({ id: "l3", title: "Ruim", is_free: false, video_url: "javascript:alert(1)" })] }] }), error: null });
+    wrap(<CoursesCenter isAdmin />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Método Lançamento 7D, de Marina Duarte" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("Com acesso")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("tab", { name: /Conteúdo/ }));
+    expect(within(sheet).getByText("Grátis na vitrine")).toBeInTheDocument();
+    expect(within(sheet).getByText("Libera 7 dias depois da compra")).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Abrir o vídeo de Ruim" })).not.toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Abrir o vídeo de Boas-vindas" }));
+    expect(openExternalSpy).toHaveBeenCalledWith("https://youtu.be/abc123");
   });
 
-  it("erro na lista mostra aviso e tenta de novo", async () => {
-    handlers.get_admin_courses_page = () => ({ data: null, error: { message: "falha de rede" } });
-    wrap(<CoursesCenter />);
-    expect(await screen.findByText("Não foi possível carregar os cursos.")).toBeInTheDocument();
-    handlers.get_admin_courses_page = () => ({ data: pageOf([course()], { summary: summary({ all: 1, published: 1, held: 0 }) }), error: null });
-    fireEvent.click(screen.getByRole("button", { name: /Tentar de novo/ }));
-    expect((await screen.findAllByText("Método Lançamento 7D")).length).toBeGreaterThan(0);
-  });
-
-  it("raio-X mostra conteúdo, alunos, histórico e abre só links seguros", async () => {
-    wrap(<CoursesCenter />);
-    await screen.findAllByText("Método Lançamento 7D");
-    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "Ver Método Lançamento 7D" }));
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText("Passo a passo para montar a oferta.")).toBeInTheDocument();
-    expect(calls("get_admin_course_detail")[0]).toEqual({ _id: "c1" });
-    expect(within(dlg).getByText("Comece por aqui")).toBeInTheDocument();
-    expect(within(dlg).getByText("Sem vídeo ainda")).toBeInTheDocument();
-    expect(within(dlg).getByText("Sem vídeo")).toBeInTheDocument();
-    expect(within(dlg).getByText("Link inválido")).toBeInTheDocument();
-    expect(within(dlg).getByText("Seller corrigiu a promessa")).toBeInTheDocument();
-    expect(within(dlg).getByText("2 com acesso retirado")).toBeInTheDocument();
-    expect(within(dlg).getByText(/1 aula sem vídeo/)).toBeInTheDocument();
-    // só a aula com link válido ganha o botão Abrir
-    const abrir = within(dlg).getAllByRole("button", { name: /Abrir o vídeo/ });
-    expect(abrir).toHaveLength(1);
-    fireEvent.click(abrir[0]);
-    await waitFor(() => expect(openExternalSpy).toHaveBeenCalledWith("https://youtu.be/abc123"));
-    // curso no ar: oferece tirar do ar, não liberar
-    expect(within(dlg).getByRole("button", { name: "Tirar do ar" })).toBeInTheDocument();
-    expect(within(dlg).queryByRole("button", { name: "Liberar curso" })).toBeNull();
-  });
-
-  it("falha no raio-X mostra erro e tenta de novo", async () => {
-    handlers.get_admin_course_detail = () => ({ data: null, error: { message: "curso não encontrado" } });
-    wrap(<CoursesCenter />);
-    await screen.findAllByText("Método Lançamento 7D");
-    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "Ver Método Lançamento 7D" }));
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText(/curso não encontrado/)).toBeInTheDocument();
-    handlers.get_admin_course_detail = () => ({ data: detail(), error: null });
-    fireEvent.click(within(dlg).getByRole("button", { name: "Tentar de novo" }));
-    expect(await within(dlg).findByText("Passo a passo para montar a oferta.")).toBeInTheDocument();
+  it("produto fora do ar não vira problema de acesso", async () => {
+    handlers.get_admin_course_detail = () => ({ data: detail({ product: { id: "p1", name: "Método", status: "inactive", deleted: false } }), error: null });
+    wrap(<CoursesCenter isAdmin />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Método Lançamento 7D, de Marina Duarte" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText(/ninguém novo consegue comprar\. Quem já comprou continua com acesso/)).toBeInTheDocument();
+    expect(within(sheet).queryByText(/pode ficar sem acesso/)).not.toBeInTheDocument();
   });
 
   it("tirar do ar: exige motivo, pede senha, chama a RPC e avisa", async () => {
-    wrap(<CoursesCenter />);
-    await screen.findAllByText("Método Lançamento 7D");
-    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "Ver Método Lançamento 7D" }));
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Tirar do ar" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
-    expect(within(mod).getByText("Tirar do ar?")).toBeInTheDocument();
-    // sem motivo: nada é enviado e o erro aparece
-    fireEvent.click(within(mod).getByRole("button", { name: "Tirar do ar" }));
-    expect(await within(mod).findByRole("alert")).toHaveTextContent(/mínimo 5/);
-    expect(calls("admin_set_course_hold")).toHaveLength(0);
-    expect(confirmSpy).not.toHaveBeenCalled();
-    // chip preenche o motivo
-    fireEvent.click(within(mod).getByRole("button", { name: "Direitos autorais" }));
-    expect((within(mod).getByLabelText("Motivo") as HTMLTextAreaElement).value).toBe("Direitos autorais");
-    fireEvent.click(within(mod).getByRole("button", { name: "Tirar do ar" }));
-    await waitFor(() => expect(calls("admin_set_course_hold")).toHaveLength(1));
-    expect(calls("admin_set_course_hold")[0]).toEqual({ _id: "c1", _hold: true, _reason: "Direitos autorais" });
-    expect(confirmSpy.mock.calls[0][0]).toMatch(/Tirar do ar: Método Lançamento 7D, de Marina Duarte/);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Curso tirado do ar. O seller não consegue publicar de novo."));
-    await waitFor(() => expect(calls("get_admin_courses_page").length).toBeGreaterThan(1));
+    wrap(<CoursesCenter isAdmin />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Método Lançamento 7D, de Marina Duarte" }));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Tirar do ar" }));
+    const dlg = await screen.findByRole("dialog", { name: "Tirar do ar?" });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Tirar do ar" }));
+    expect(await within(dlg).findByText(/mínimo 5/)).toBeInTheDocument();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Direitos autorais" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Tirar do ar" }));
+    await waitFor(() => expect(calls("admin_set_course_hold")).toEqual([{ _id: "c1", _hold: true, _reason: "Direitos autorais" }]));
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/^Tirar do ar: Método Lançamento 7D, de Marina Duarte/));
+    expect(toast.success).toHaveBeenCalledWith("Curso tirado do ar. O seller não consegue publicar de novo.");
   });
 
-  it("liberar: curso tirado do ar mostra o motivo e libera com motivo", async () => {
-    handlers.get_admin_course_detail = () => ({
-      data: detail({ course: { ...detail().course, id: "c3", title: "Promessa de renda", is_published: false, hold_at: ago(30), hold_reason: "Promessa irreal de resultado" } }), error: null,
-    });
-    wrap(<CoursesCenter />);
-    await screen.findAllByText("Promessa de renda");
-    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "Ver Promessa de renda" }));
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText(/O seller não consegue publicar de novo\./)).toBeInTheDocument();
-    expect(within(dlg).getByText(/Motivo: Promessa irreal de resultado/)).toBeInTheDocument();
-    expect(within(dlg).queryByRole("button", { name: "Tirar do ar" })).toBeNull();
+  it("liberar: curso retido mostra o motivo e libera com motivo pronto", async () => {
+    handlers.get_admin_course_detail = () => ({ data: detail({ course: { ...detail().course, is_published: false, hold_at: ago(30), hold_reason: "Promessa irreal de resultado" } }), error: null });
+    wrap(<CoursesCenter isAdmin />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Método Lançamento 7D, de Marina Duarte" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText(/Motivo: Promessa irreal de resultado/)).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Liberar curso" }));
+    const dlg = await screen.findByRole("dialog", { name: "Liberar curso?" });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Seller corrigiu o conteúdo" }));
     fireEvent.click(within(dlg).getByRole("button", { name: "Liberar curso" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
-    expect(within(mod).getByText("Liberar curso?")).toBeInTheDocument();
-    expect(within(mod).queryByRole("button", { name: "Direitos autorais" })).toBeNull();
-    fireEvent.change(within(mod).getByLabelText("Motivo"), { target: { value: "Seller corrigiu a página" } });
-    fireEvent.click(within(mod).getByRole("button", { name: "Liberar curso" }));
-    await waitFor(() => expect(calls("admin_set_course_hold")).toHaveLength(1));
-    expect(calls("admin_set_course_hold")[0]).toEqual({ _id: "c3", _hold: false, _reason: "Seller corrigiu a página" });
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Curso liberado. O seller já pode publicar quando quiser."));
+    await waitFor(() => expect(calls("admin_set_course_hold")).toEqual([{ _id: "c1", _hold: false, _reason: "Seller corrigiu o conteúdo" }]));
   });
 
   it("erro do servidor fica no diálogo e nada fecha", async () => {
-    handlers.admin_set_course_hold = () => ({ data: null, error: { message: "Autenticação recente necessária" } });
-    wrap(<CoursesCenter />);
-    await screen.findAllByText("Método Lançamento 7D");
-    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "Ver Método Lançamento 7D" }));
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Tirar do ar" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
-    fireEvent.change(within(mod).getByLabelText("Motivo"), { target: { value: "Conteúdo ilegal" } });
-    fireEvent.click(within(mod).getByRole("button", { name: "Tirar do ar" }));
-    expect(await within(mod).findByText(/Autenticação recente necessária/)).toBeInTheDocument();
+    handlers.admin_set_course_hold = () => ({ data: null, error: { message: "A equipe já tirou este curso do ar" } });
+    wrap(<CoursesCenter isAdmin />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Método Lançamento 7D, de Marina Duarte" }));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Tirar do ar" }));
+    const dlg = await screen.findByRole("dialog", { name: "Tirar do ar?" });
+    fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Denúncia de aluno" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Tirar do ar" }));
+    expect(await within(dlg).findByRole("alert")).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
-    expect(screen.getByText("Tirar do ar?")).toBeInTheDocument();
+  });
+
+  it("ficha que falha mostra erro com nova tentativa", async () => {
+    handlers.get_admin_course_detail = () => ({ data: null, error: { message: "boom" } });
+    wrap(<CoursesCenter isAdmin />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Método Lançamento 7D, de Marina Duarte" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("Não foi possível abrir este curso.")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
   });
 });

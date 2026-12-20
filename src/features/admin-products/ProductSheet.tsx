@@ -1,216 +1,374 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, Loader2, Package } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, Copy, ExternalLink, Package, RotateCcw, ShieldAlert, Trash2, Ban, UserRound } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { DialogBody, DialogFoot, DialogHead, dialogBox } from "@/components/seller-ui/form";
-import { brl } from "@/features/admin-finance/types";
-import { dateLabel, typeLabel } from "@/features/admin-disputes/disputesModel";
-import { Info } from "@/features/admin-disputes/parts";
-import { getCheckoutLink } from "@/components/products/productPresentation";
-import { friendlyError } from "@/lib/friendlyError";
-import { openExternal } from "@/lib/safeUrl";
-import { cn } from "@/lib/utils";
-import { ModerationDialog, type ModerationTarget } from "./ModerationDialog";
-import { Block, ClassPicker, Figure, Thumb, ToneTag } from "./parts";
 import {
-  actionIsDanger, actionLabel, approvalRate, availableActions, historyLabel, isDeleted, paymentLabel, parseProductDetail, saleStatus, shortId, statusInfo,
-  type ProductAction, type ProductDetail, type ProductItem,
+  AdminButton, DetailSheet, ErrorState, InfoList, Notice, RowMenu, SheetSection, SkeletonRows, ViewTabs, count, money, percent, useAdminShell, useLastValue,
+  type InfoItem, type RowMenuItem,
+} from "@/features/admin-ui";
+import { copyText } from "@/components/seller-ui/copy";
+import { useConfirm } from "@/components/seller-ui/confirm";
+import { getCheckoutLink } from "@/components/products/productPresentation";
+import { ReasonDialog } from "@/features/admin-settings/ReasonDialog";
+import { SellerSheet } from "@/features/admin-finance/SellerSheet";
+import { accountStatus } from "@/features/admin-finance/sellersModel";
+import { fmtDateTime } from "@/features/admin-finance/format";
+import { typeLabel } from "@/features/admin-disputes/disputesModel";
+import { TransactionSheet } from "@/features/admin-transactions/TransactionSheet";
+import { friendlyError } from "@/lib/friendlyError";
+import { openExternal, safeNavigationUrl } from "@/lib/safeUrl";
+import { HistoryLog, kitTone, plural, useSaleRow, CoverThumb } from "./catalog";
+import {
+  CLASS_INFO, CLASS_NOTE, actionEffect, actionIsDanger, actionLabel, actionNeedsReason, actionPlan, actionSuccess, approvalOf, approvalText, deliveryLabel,
+  historyLabel, isDeleted, parseProductDetail, paymentLabel, saleStatus, statusInfo, takenDownByTeam, REASON_PRESETS,
+  type Approval, type Classification, type PostOffer, type ProductAction, type ProductDetail, type ProductItem,
 } from "./productsModel";
 
-/** Raio-X do produto: o que o admin precisa ver para aprovar, e as ações. Lê tudo de uma vez do servidor. */
-export function ProductSheet({ id, seed, onClose }: { id: string | null; seed: ProductItem | null; onClose: () => void }) {
-  // guarda o último produto para o texto não sumir durante a animação de fechar
-  const [last, setLast] = useState<{ id: string; seed: ProductItem | null } | null>(id ? { id, seed } : null);
-  useEffect(() => { if (id) setLast({ id, seed }); }, [id, seed]);
-  const cur = id ? { id, seed } : last;
-  return (
-    <Dialog open={!!id} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className={dialogBox("xl")}>{cur && <SheetBody key={cur.id} id={cur.id} seed={cur.seed} onClose={onClose} />}</DialogContent>
-    </Dialog>
-  );
+export type ProductView = "summary" | "sales" | "checkout" | "history";
+
+/** Números de um período, para quem abre a ficha a partir do ranking. */
+export interface PeriodFigures { title: string; items: InfoItem[] }
+
+export interface ProductSheetProps {
+  /** Produto aberto; `null` fecha a ficha. */
+  id: string | null;
+  /** A linha clicada (aparece na hora enquanto a ficha carrega). */
+  seed?: Pick<ProductItem, "name" | "seller_name" | "status" | "deleted_at" | "created_at"> | null;
+  onClose: () => void;
+  /** Assunto em que a ficha abre. */
+  initialView?: ProductView;
+  period?: PeriodFigures | null;
+  /** Depois de uma ação que deu certo (a fila de análise usa para abrir o próximo). */
+  onDecided?: (action: ProductAction, id: string) => void;
 }
 
-function SheetBody({ id, seed, onClose }: { id: string; seed: ProductItem | null; onClose: () => void }) {
-  const [mod, setMod] = useState<ModerationTarget | null>(null);
+const ICON = { approve: CheckCircle2, review: ShieldAlert, deactivate: Ban, delete: Trash2, restore: RotateCcw } as const;
+const DISPUTE_STATE: Record<string, { label: string; tone: "warn" | "info" | "good" | "bad" | "neutral" }> = {
+  open: { label: "Em aberto", tone: "warn" }, in_review: { label: "Em análise", tone: "info" },
+  resolved_seller: { label: "A favor do seller", tone: "good" }, resolved_buyer: { label: "Contra o seller", tone: "bad" },
+};
+
+async function runAction(id: string, action: ProductAction, reason: string): Promise<unknown> {
+  const { data, error } = action === "delete"
+    ? await supabase.rpc("admin_delete_product" as never, { _id: id, _reason: reason } as never)
+    : action === "restore"
+      ? await supabase.rpc("admin_restore_product" as never, { _id: id, _reason: reason } as never)
+      : await supabase.rpc("admin_set_product_status" as never, { _id: id, _status: action === "approve" ? "active" : action === "review" ? "pending_review" : "inactive", _reason: action === "approve" ? null : reason } as never);
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Ficha do produto (o "raio-X"): a MESMA em Produtos e no Ranking de produtos. Quatro assuntos (Resumo, Vendas,
+ * Checkout, Histórico), uma ação principal no rodapé conforme a situação e o resto no menu. Toda mudança de
+ * situação pede motivo (quando muda a vida do seller) e a senha de novo; o servidor confere tudo outra vez.
+ */
+export function ProductSheet({ id, seed, onClose, initialView = "summary", period, onDecided }: ProductSheetProps) {
+  const qc = useQueryClient();
+  const shell = useAdminShell();
+  const openId = useLastValue(id);
+  const [view, setView] = useState<ProductView>(initialView);
+  const [action, setAction] = useState<ProductAction | null>(null);
+  const [sellerOf, setSellerOf] = useState<string | null>(null);
+  const [saleId, setSaleId] = useState<string | null>(null);
+  const sale = useSaleRow(saleId);
+  const { ask, dialog: confirmDialog } = useConfirm();
+  // a ação some do estado ao fechar; o texto do popup fica enquanto ele anima para fora
+  const shown = useLastValue(action);
+
+  useEffect(() => { if (id) { setView(initialView); setAction(null); } }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (saleId && sale.isError) { toast.error("Não foi possível abrir a venda.", { description: friendlyError(sale.error, "Tente de novo em instantes.") }); setSaleId(null); }
+    if (saleId && sale.isSuccess && !sale.data) { toast.error("Essa venda não foi encontrada."); setSaleId(null); }
+  }, [saleId, sale.isError, sale.isSuccess, sale.data, sale.error]);
+
   const q = useQuery({
-    queryKey: ["admin-product-detail", id],
+    queryKey: ["admin-product-detail", openId],
+    enabled: !!openId,
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_admin_product_detail" as never, { _id: id } as never);
+      const { data, error } = await supabase.rpc("get_admin_product_detail" as never, { _id: openId } as never);
       if (error) throw error;
       return parseProductDetail(data);
     },
   });
-  const d = q.data;
+  const d = q.data && q.data.product.id === openId ? q.data : null;
   const p = d?.product;
-  const head = p ?? seed;
+  const approval: Approval = p ? approvalOf(p, d?.history ?? []) : { kind: "unknown" };
+  const plan = p ? actionPlan(p, approval) : { primary: null, footer: [], menu: [] };
+
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: ["admin-products"] });
+    void qc.invalidateQueries({ queryKey: ["admin-product-detail", openId] });
+    void qc.invalidateQueries({ queryKey: ["admin-top-products"] });
+    void qc.invalidateQueries({ queryKey: ["admin-queues"] });
+  };
+
+  const classify = useMutation({
+    mutationFn: async (next: Classification) => {
+      const { error } = await supabase.rpc("admin_set_product_classification" as never, { _id: openId, _class: next, _note: null } as never);
+      if (error) throw error;
+      return next;
+    },
+    onSuccess: (next) => { toast.success(`Classificado como ${CLASS_INFO[next].label}.`); invalidate(); },
+    onError: (e) => toast.error(friendlyError(e, "Não foi possível mudar a classificação. Nada mudou.")),
+  });
+  const pickClass = async (next: Classification) => {
+    if (!p || next === p.classification || classify.isPending) return;
+    if (next === "black") {
+      const ok = await ask({ title: "Marcar como Black?", description: `${CLASS_INFO.black.hint} A marca é interna: o seller não vê e o checkout não muda. Fica no histórico do produto.`, confirmLabel: "Marcar como Black", tone: "warning" });
+      if (!ok) return;
+    }
+    classify.mutate(next);
+  };
+
+  if (!openId) return null;
+  const head = p ?? seed ?? null;
   const st = head ? statusInfo(head) : null;
   const sellerName = d?.seller.name ?? seed?.seller_name ?? "Seller";
-  const actions = p ? availableActions(p) : [];
-  const primary: ProductAction | undefined = actions.find((a) => a === "approve" || a === "restore");
-  const others = actions.filter((a) => a !== primary);
-  const start = (action: ProductAction) => { if (p) setMod({ product: { id: p.id, name: p.name, status: p.status, deleted_at: p.deleted_at, seller_name: sellerName }, action }); };
   const checkoutLink = p?.checkout_url && !isDeleted(p) && p.status === "active" ? getCheckoutLink(p.checkout_url) : "";
+
+  const actionItem = (a: ProductAction, separatorBefore = false): RowMenuItem => ({ label: p ? actionLabel(a, p, approval) : "", icon: ICON[a], danger: actionIsDanger(a), separatorBefore, onSelect: () => setAction(a) });
+  const menu: RowMenuItem[] = !p ? [] : [
+    ...(d?.seller.user_id ? [{ label: "Abrir a ficha do seller", icon: UserRound, onSelect: () => setSellerOf(d.seller.user_id) }] : []),
+    ...(checkoutLink ? [{ label: "Abrir o checkout", icon: ExternalLink, onSelect: () => { openExternal(checkoutLink); } }] : []),
+    { label: "Copiar código do produto", icon: Copy, onSelect: () => { void copyText(p.id, "Código copiado"); } },
+    ...plan.menu.map((a, i) => actionItem(a, i === 0)),
+  ];
+
+  const footer = p && (plan.footer.length > 0 || plan.primary) ? <>
+    {plan.footer.map((a) => <AdminButton key={a} variant={actionIsDanger(a) ? "danger" : "secondary"} onClick={() => setAction(a)}>{actionLabel(a, p, approval)}</AdminButton>)}
+    {plan.primary && <AdminButton variant="primary" onClick={() => setAction(plan.primary)}>{actionLabel(plan.primary, p, approval)}</AdminButton>}
+  </> : undefined;
+
+  const label = shown && p ? actionLabel(shown, p, approval) : "";
+  const presets = shown && shown !== "approve" ? REASON_PRESETS[shown] : [];
 
   return (
     <>
-      <DialogHead icon={<Package className="h-5 w-5" />} title={head?.name ?? "Produto"} subtitle={`${sellerName}${head?.created_at ? `, criado em ${dateLabel(head.created_at)}` : ""}`}
-        aside={st ? <ToneTag tone={st.tone}>{st.label}</ToneTag> : undefined} />
-      <div className="flex min-h-0 flex-1 flex-col">
-        <DialogBody>
-          {q.isPending ? <p className="flex items-center gap-2 py-8 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando o raio-X do produto…</p>
-            : q.isError || !d ? (
-              <p role="alert" className="py-6 text-[14px] font-medium text-destructive">
-                {friendlyError(q.error, "Não foi possível carregar o produto.")} <button type="button" className="underline" onClick={() => void q.refetch()}>Tentar de novo</button>
-              </p>
-            ) : <Detail d={d} onChanged={() => void q.refetch()} />}
-        </DialogBody>
-        <DialogFoot>
-          <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose}>Fechar</button>
-          {checkoutLink && <button type="button" className="vp-ghost !h-12 justify-center gap-2" onClick={() => openExternal(checkoutLink)}><ExternalLink className="h-4 w-4" /> Abrir checkout</button>}
-          {others.map((a) => (
-            <button key={a} type="button" onClick={() => start(a)} className={cn("vp-ghost !h-12 justify-center", actionIsDanger(a) && "!text-destructive")}>{p ? actionLabel(a, p) : ""}</button>
-          ))}
-          {primary && p && <button type="button" onClick={() => start(primary)} className="vp-cta !h-12 justify-center sm:min-w-[150px]">{actionLabel(primary, p)}</button>}
-        </DialogFoot>
-      </div>
-      <ModerationDialog target={mod} onClose={() => setMod(null)} />
+      <DetailSheet open={!!id} onClose={onClose} wide title={head?.name ?? "Produto"}
+        subtitle={`${sellerName}${head?.created_at ? `, criado em ${fmtDateTime(head.created_at)}` : ""}`}
+        badge={st ? { tone: kitTone(st.tone), label: st.label } : null}
+        menu={menu.length ? <RowMenu items={menu} label="Mais ações do produto" /> : null} footer={footer}>
+        {q.isError && !d ? (
+          <div className="cat-gap"><ErrorState title="Não foi possível abrir este produto." text={friendlyError(q.error, "Tente de novo em instantes.")} onRetry={() => void q.refetch()} retrying={q.isFetching} /></div>
+        ) : !d ? (
+          <div className="cat-gap"><SkeletonRows rows={6} label="Carregando a ficha do produto" /></div>
+        ) : (
+          <>
+            <TopNotices d={d} approval={approval} />
+            <div className="cat-tabs">
+              <ViewTabs<ProductView> label="Assuntos da ficha" value={view} onChange={setView} panelId="prod-panel" tabs={[
+                { value: "summary", label: "Resumo" }, { value: "sales", label: "Vendas", count: d.disputes.open || undefined },
+                { value: "checkout", label: "Checkout" }, { value: "history", label: "Histórico" },
+              ]} />
+            </div>
+            <div id="prod-panel" role="tabpanel" className="cat-panel" aria-label={{ summary: "Resumo", sales: "Vendas", checkout: "Checkout", history: "Histórico" }[view]}>
+              {view === "summary" && <SummaryPanel d={d} approval={approval} busyClass={classify.isPending} onClass={(c) => void pickClass(c)} onSeller={() => setSellerOf(d.seller.user_id)} />}
+              {view === "sales" && <SalesPanel d={d} period={period ?? null} onSale={setSaleId} />}
+              {view === "checkout" && <CheckoutPanel d={d} />}
+              {view === "history" && <HistoryPanel d={d} />}
+            </div>
+          </>
+        )}
+      </DetailSheet>
+
+      <ReasonDialog open={!!action && !!p} onClose={() => setAction(null)}
+        icon={shown ? (() => { const I = ICON[shown]; return <I className="h-5 w-5" />; })() : null}
+        title={`${label}?`} subtitle={p ? `${p.name}, ${sellerName}` : undefined}
+        confirmLabel={label} danger={!!shown && actionIsDanger(shown)}
+        reason={shown && actionNeedsReason(shown) ? "required" : "none"} presets={presets}
+        confirmText={shown && p ? `${label}: ${p.name}, de ${sellerName}. ${actionEffect(shown, p, approval)}` : ""}
+        onSubmit={async (reason) => {
+          if (!shown || !p) return;
+          const result = await runAction(p.id, shown, reason);
+          toast.success(actionSuccess(shown, p, approval, result));
+          invalidate();
+          onDecided?.(shown, p.id);
+        }}>
+        {shown && p && <p className="cat-effect">{actionEffect(shown, p, approval)}{actionNeedsReason(shown) && shown !== "restore" ? " O seller vê o motivo que você escrever." : ""}</p>}
+      </ReasonDialog>
+      {confirmDialog}
+
+      <SellerSheet userId={sellerOf} onClose={() => setSellerOf(null)} />
+      <TransactionSheet tx={saleId && sale.data ? sale.data : null} onClose={() => setSaleId(null)}
+        sellerOf={() => ({ name: sellerName, email: d?.seller.email })} productOf={() => p?.name ?? "Produto"} onNavigate={shell.navigate} />
     </>
   );
 }
 
-function Detail({ d, onChanged }: { d: ProductDetail; onChanged: () => void }) {
-  const { product: p, seller: s, stats: x } = d;
-  const rate = approvalRate(x.sales, x.attempts);
-  const deleted = isDeleted(p);
-  const showReason = p.rejection_reason && (deleted || p.status !== "active");
-  const flags = [
-    { on: p.pix, label: "Pix" }, { on: p.card, label: "Cartão" }, { on: p.boleto, label: "Boleto" },
-    { on: p.timer !== null, label: p.timer !== null ? `Cronômetro de ${p.timer} min` : "Cronômetro" },
-    { on: p.guarantee, label: "Garantia" }, { on: p.address_required, label: "Pede endereço" },
-    { on: p.affiliate_enabled, label: `Afiliados (${p.affiliate_commission}%)` }, { on: p.co_production_enabled, label: "Coprodução" },
-    { on: p.upsell_enabled, label: "Upsell" }, { on: p.downsell_enabled, label: "Downsell" },
-  ];
+function TopNotices({ d, approval }: { d: ProductDetail; approval: Approval }) {
+  const p = d.product;
+  const notices: JSX.Element[] = [];
+  if (isDeleted(p)) notices.push(<Notice key="del" tone="bad">Apagado em {fmtDateTime(p.deleted_at)}{p.rejection_reason ? `. Motivo: ${p.rejection_reason}` : ", pelo seller."}</Notice>);
+  else if (p.status === "pending_review") notices.push(<Notice key="rev" tone="warn">Esperando a sua análise. Enquanto isso o checkout não vende este produto.</Notice>);
+  else if (takenDownByTeam(p)) notices.push(<Notice key="off" tone="bad">Desativado pela equipe: {p.rejection_reason}. O seller só volta pedindo revisão.</Notice>);
+  if (!isDeleted(p) && p.status === "inactive" && approval.kind === "never") notices.push(<Notice key="never" tone="info">Nunca foi ao ar: o seller não consegue reativar sozinho, só pela revisão.</Notice>);
+  if (p.status === "pending_review" && p.rejection_reason && !isDeleted(p)) notices.push(<Notice key="why" tone="info">Último motivo registrado: {p.rejection_reason}</Notice>);
+  if (notices.length === 0) return null;
+  return <div className="cat-stack cat-gap">{notices}</div>;
+}
 
+function ClassChoice({ value, busy, onPick }: { value: Classification; busy: boolean; onPick: (c: Classification) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Classificação do produto" className="cat-class">
+      {(Object.keys(CLASS_INFO) as Classification[]).map((c) => (
+        <button key={c} type="button" role="radio" aria-checked={value === c} disabled={busy} className="cat-class-opt" onClick={() => onPick(c)}>
+          <b>{CLASS_INFO[c].label}</b><span>{CLASS_INFO[c].hint}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SummaryPanel({ d, approval, busyClass, onClass, onSeller }: { d: ProductDetail; approval: Approval; busyClass: boolean; onClass: (c: Classification) => void; onSeller: () => void }) {
+  const { product: p, seller: s } = d;
+  const acc = s.account_status ? accountStatus(s.account_status) : null;
+  const info: InfoItem[] = [
+    { label: "Preço", value: money(p.price), strong: true },
+    { label: "Entrega", value: deliveryLabel(p.delivery_type) },
+    { label: "Aprovação", value: approvalText(approval), hidden: !approvalText(approval) },
+    { label: "Criado em", value: fmtDateTime(p.created_at) },
+    { label: "Atualizado em", value: fmtDateTime(p.updated_at), hidden: !p.updated_at },
+  ];
+  const seller: InfoItem[] = [
+    { label: "Nome", value: s.name },
+    { label: "E-mail", value: s.email, copy: s.email, hidden: !s.email },
+    { label: "Telefone", value: s.phone, hidden: !s.phone },
+    { label: "Documento", value: s.document_masked, hidden: !s.document_masked },
+    { label: "Situação da conta", value: acc?.label, tone: acc?.tone === "bad" ? "bad" : acc?.tone === "warn" ? "warn" : undefined, hidden: !acc },
+    { label: "Produtos na conta", value: count(s.products_total) },
+  ];
   return (
     <>
-      {p.status === "pending_review" && !deleted && (
-        <p className="rounded-[14px] bg-warning/10 px-4 py-3 text-[14px] font-medium text-warning">Esperando a sua análise. Enquanto isso o checkout não vende este produto.</p>
-      )}
-      {showReason && <p className="text-[14px] text-foreground/90"><span className="font-semibold">Último motivo registrado:</span> {p.rejection_reason}</p>}
-
-      <div className="flex flex-col gap-4 sm:flex-row">
-        <Thumb url={p.image_url} name={p.name} size={112} className="self-start" />
-        <div className="min-w-0 flex-1 space-y-3">
-          <dl className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-6 gap-y-3">
-            <Info label="Preço">{brl(p.price)}</Info>
-            <Info label="Entrega">{p.delivery_type === "digital" || !p.delivery_type ? "Digital" : p.delivery_type}</Info>
-          </dl>
-          <div>
-            <p className="text-[12px] font-medium text-muted-foreground">Descrição que o comprador lê</p>
-            {p.description.trim()
-              ? <p className="mt-0.5 max-h-44 overflow-y-auto whitespace-pre-wrap break-words text-[14px] leading-relaxed text-foreground/90">{p.description}</p>
-              : <p className="mt-0.5 text-[14px] text-muted-foreground">O seller não escreveu descrição.</p>}
-          </div>
+      <SheetSection title="Produto"><InfoList items={info} /></SheetSection>
+      <SheetSection title="Descrição que o comprador lê">
+        <div className="cat-cover">
+          <CoverThumb url={p.image_url} name={p.name} size={88} />
+          {p.description.trim() ? <p className="cat-text cat-desc">{p.description}</p> : <p className="cat-none">O seller não escreveu descrição.</p>}
         </div>
-      </div>
+      </SheetSection>
+      <SheetSection title="Classificação" description={CLASS_NOTE}>
+        <ClassChoice value={p.classification} busy={busyClass} onPick={onClass} />
+      </SheetSection>
+      <SheetSection title="Seller">
+        <InfoList items={seller} />
+        {s.user_id && <div className="cat-shortcuts"><AdminButton size="sm" icon={UserRound} onClick={onSeller}>Abrir a ficha do seller</AdminButton></div>}
+      </SheetSection>
+    </>
+  );
+}
 
-      <Block title="Classificação"><ClassPicker productId={p.id} value={p.classification} onChanged={onChanged} /></Block>
-
-      <Block title="Seller" aside={`${s.products_total} ${s.products_total === 1 ? "produto" : "produtos"} na conta`}>
-        <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-          <Info label="Nome">{s.name}</Info>
-          <Info label="E-mail">{s.email ?? "—"}</Info>
-          <Info label="Telefone">{s.phone ?? "—"}</Info>
-          <Info label="Documento">{s.document_masked ?? "—"}</Info>
-        </dl>
-      </Block>
-
-      <Block title="Financeiro" aside="vendas reais, sem simulações">
-        <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2.5 md:grid-cols-[repeat(3,minmax(0,1fr))]">
-          <Figure label="Vendas pagas" value={x.sales.toLocaleString("pt-BR")} sub={x.attempts === 0 ? "nenhuma tentativa" : `${x.attempts.toLocaleString("pt-BR")} tentativas${rate !== null ? ` · ${String(rate).replace(".", ",")}% pagas` : ""}`} />
-          <Figure label="Faturado" value={brl(x.gross)} sub={`líquido ${brl(x.net)}`} />
-          <Figure label="Taxas pagas" value={brl(x.fees)} />
-          <Figure label="Reembolsado" value={brl(x.refunded)} sub={x.refunds > 0 ? `${x.refunds} ${x.refunds === 1 ? "venda" : "vendas"}` : "nenhum"} tone={x.refunds > 0 ? "warning" : undefined} />
-          <Figure label="Chargebacks" value={x.chargebacks.toLocaleString("pt-BR")} sub={x.chargebacks > 0 ? brl(x.chargeback_amount) : "nenhum"} tone={x.chargebacks > 0 ? "destructive" : undefined} />
-          <Figure label="Aguardando pagamento" value={x.pending.toLocaleString("pt-BR")} sub={x.failed > 0 ? `${x.failed} recusadas ou expiradas` : undefined} />
-        </div>
-      </Block>
-
+function SalesPanel({ d, period, onSale }: { d: ProductDetail; period: PeriodFigures | null; onSale: (id: string) => void }) {
+  const x = d.stats;
+  const totals: InfoItem[] = [
+    { label: "Vendas pagas", value: x.attempts === 0 ? "Nenhuma tentativa ainda" : `${count(x.sales)} de ${plural(x.attempts, "tentativa", "tentativas")}`, strong: true },
+    { label: "Faturado", value: money(x.gross) },
+    { label: "Líquido do seller", value: money(x.net) },
+    { label: "Taxas pagas", value: money(x.fees) },
+    { label: "Reembolsado", value: `${money(x.refunded)} em ${plural(x.refunds, "venda", "vendas")}`, tone: "warn", hidden: x.refunds === 0 },
+    { label: "Chargebacks", value: `${count(x.chargebacks)}, ${money(x.chargeback_amount)}`, tone: "bad", hidden: x.chargebacks === 0 },
+    { label: "Aguardando pagamento", value: count(x.pending), hidden: x.pending === 0 },
+    { label: "Recusadas ou expiradas", value: count(x.failed), hidden: x.failed === 0 },
+  ];
+  return (
+    <>
+      {period && <SheetSection title={period.title}><InfoList items={period.items} /></SheetSection>}
+      <SheetSection title="Desde a criação" description="Vendas reais, sem simulações. Vendas pagas contam também as em disputa e as com reembolso parcial."><InfoList items={totals} /></SheetSection>
       {d.methods.length > 0 && (
-        <Block title="Como pagam">
-          <ul className="divide-y divide-border/50 rounded-[14px] bg-muted/30">
-            {d.methods.map((m) => (
-              <li key={m.method} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[14px]">
-                <span className="font-semibold text-foreground">{paymentLabel(m.method)}</span>
-                <span className="text-muted-foreground">{m.count} {m.count === 1 ? "venda" : "vendas"}, <span className="font-semibold tabular-nums text-foreground">{brl(m.gross)}</span></span>
-              </li>
-            ))}
-          </ul>
-        </Block>
+        <SheetSection title="Como pagam">
+          <InfoList items={d.methods.map((m) => ({ label: paymentLabel(m.method), value: `${plural(m.count, "venda", "vendas")}, ${money(m.gross)}` }))} />
+        </SheetSection>
       )}
-
-      <Block title="Vendas recentes" aside={d.recent_sales.length > 0 ? `as ${d.recent_sales.length} mais novas` : undefined}>
-        {d.recent_sales.length === 0 ? <p className="text-[13.5px] text-muted-foreground">Este produto ainda não teve nenhuma tentativa de compra.</p> : (
-          <ul className="divide-y divide-border/50 rounded-[14px] bg-muted/30">
+      <SheetSection title="Últimas tentativas de compra" description={d.recent_sales.length > 0 ? "Inclui Pix gerado e não pago. Clique para abrir a venda." : undefined}>
+        {d.recent_sales.length === 0 ? <p className="cat-none">Este produto ainda não teve nenhuma tentativa de compra.</p> : (
+          <ul className="cat-list">
             {d.recent_sales.map((t) => {
               const ss = saleStatus(t.status);
               return (
-                <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5 text-[14px]">
-                  <span className="min-w-0 truncate"><span className="font-semibold text-foreground">{t.buyer || "Comprador"}</span> <span className="text-muted-foreground">· {paymentLabel(t.payment_method)}, {dateLabel(t.created_at)}</span></span>
-                  <span className="flex items-center gap-2"><span className="font-semibold tabular-nums text-foreground">{brl(t.amount)}</span><ToneTag tone={ss.tone}>{ss.label}</ToneTag></span>
+                <li key={t.id}>
+                  <button type="button" className="cat-list-btn" aria-label={`Abrir a venda de ${t.buyer || "comprador sem nome"}`} onClick={() => onSale(t.id)}>
+                    <span className="cat-list-main"><b>{t.buyer || "Comprador sem nome"}</b><span>{paymentLabel(t.payment_method)}, {fmtDateTime(t.created_at)}</span></span>
+                    <span className="cat-list-side"><span className="au-badge" data-tone={kitTone(ss.tone)}>{ss.label}</span><span>{money(t.amount)}</span></span>
+                  </button>
                 </li>
               );
             })}
           </ul>
         )}
-      </Block>
-
+      </SheetSection>
       {d.disputes.total > 0 && (
-        <Block title="Disputas" aside={`${d.disputes.total} no total, ${brl(d.disputes.amount)} contestados${d.disputes.open > 0 ? `, ${d.disputes.open} em aberto` : ""}`}>
-          <ul className="divide-y divide-border/50 rounded-[14px] bg-muted/30">
-            {d.disputes.items.map((x2) => (
-              <li key={x2.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[14px]">
-                <span className="font-semibold text-foreground">{typeLabel(x2.type)} <span className="font-normal text-muted-foreground">· {dateLabel(x2.created_at)}</span></span>
-                <span className="tabular-nums text-foreground">{brl(x2.amount)}</span>
-              </li>
-            ))}
+        <SheetSection title="Disputas" description={`${plural(d.disputes.total, "disputa", "disputas")}, ${money(d.disputes.amount)} contestados${d.disputes.open > 0 ? `, ${count(d.disputes.open)} em aberto` : ""}.`}>
+          <ul className="cat-list">
+            {d.disputes.items.map((x2) => {
+              const ds = DISPUTE_STATE[x2.status] ?? { label: "Encerrada", tone: "neutral" as const };
+              return (
+                <li key={x2.id}>
+                  <span className="cat-list-main"><b>{typeLabel(x2.type)}</b><span>{fmtDateTime(x2.created_at)}</span></span>
+                  <span className="cat-list-side"><span className="au-badge" data-tone={ds.tone}>{ds.label}</span><span>{money(x2.amount)}</span></span>
+                </li>
+              );
+            })}
           </ul>
-        </Block>
+        </SheetSection>
       )}
+    </>
+  );
+}
 
-      <Block title="Ofertas e vendas ligadas">
-        <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 sm:grid-cols-[repeat(3,minmax(0,1fr))]">
-          <Info label="Order bumps">{d.bumps.length === 0 ? "Nenhum" : d.bumps.map((b) => `${b.name} (${brl(b.price)})${b.is_active ? "" : ", desligado"}`).join("; ")}</Info>
-          <Info label="Vendas por afiliados">{d.affiliate.sales === 0 ? "Nenhuma" : `${d.affiliate.sales}, ${brl(d.affiliate.commission)} de comissão`}</Info>
-          <Info label="Área de membros">{d.courses.length === 0 ? "Sem curso" : d.courses.map((c) => `${c.title}${c.is_published ? "" : " (rascunho)"}`).join("; ")}</Info>
-        </dl>
-      </Block>
+const onOff = (v: boolean) => (v ? "Ligado" : "Desligado");
 
-      <Block title="Como o checkout está configurado">
-        <ul className="flex flex-wrap gap-2">
-          {flags.filter((f) => f.on).map((f) => <li key={f.label} className="rounded-full bg-accent px-3 py-1 text-[13px] font-medium text-accent-foreground">{f.label}</li>)}
-          {flags.every((f) => !f.on) && <li className="text-[13.5px] text-muted-foreground">Nada ligado ainda.</li>}
-        </ul>
-        {flags.some((f) => !f.on) && <p className="mt-2 text-[12.5px] text-muted-foreground">Desligado: {flags.filter((f) => !f.on).map((f) => f.label).join(", ")}.</p>}
-        {(p.upsell_enabled || p.downsell_enabled) && <p className="mt-2 text-[12.5px] text-muted-foreground">Upsell e downsell ficam salvos, mas o checkout público ainda não os mostra.</p>}
-      </Block>
+function offerValue(enabled: boolean, offer: PostOffer | null | undefined) {
+  if (!enabled) return "Desligado";
+  if (!offer) return "Ligado: aparece depois do pagamento aprovado";
+  const safe = offer.url ? safeNavigationUrl(offer.url) : null;
+  return (
+    <span>
+      {[offer.name, offer.price != null ? money(offer.price) : null].filter(Boolean).join(", ") || "Ligado"}
+      {safe && <><br /><a className="au-link" href={safe} target="_blank" rel="noopener noreferrer">{safe}</a></>}
+    </span>
+  );
+}
 
-      <Block title="Histórico do produto">
-        {d.history.length === 0 ? <p className="text-[13.5px] text-muted-foreground">Nenhuma ação da equipe registrada.</p> : (
-          <ol className="space-y-3 border-l border-border pl-4">
-            {d.history.map((h) => (
-              <li key={h.id} className="relative">
-                <span aria-hidden className="absolute -left-[21px] top-[7px] h-2 w-2 rounded-full bg-primary" />
-                <p className="text-[13.5px] font-semibold text-foreground">{historyLabel(h)}</p>
-                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? `, ${h.admin_name}` : ""}</p>
-                {h.reason && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{h.reason}</p>}
-              </li>
-            ))}
-          </ol>
-        )}
-        <p className="mt-3 text-[12px] text-muted-foreground">Código do produto: {shortId(p.id)}</p>
-      </Block>
+function CheckoutPanel({ d }: { d: ProductDetail }) {
+  const p = d.product;
+  const methods: InfoItem[] = [
+    { label: "Pix", value: onOff(p.pix) }, { label: "Cartão", value: onOff(p.card) }, { label: "Boleto", value: onOff(p.boleto) },
+  ];
+  const page: InfoItem[] = [
+    { label: "Cronômetro", value: p.timer !== null ? `${count(p.timer)} min` : "Desligado" },
+    { label: "Garantia", value: onOff(p.guarantee) },
+    { label: "Pede endereço", value: p.address_required ? "Sim" : "Não" },
+  ];
+  const offers: InfoItem[] = [
+    { label: "Order bumps", value: d.bumps.length === 0 ? "Nenhum" : <span>{d.bumps.map((b) => <span key={b.id} style={{ display: "block" }}>{b.name}, {money(b.price)}{b.is_active ? "" : " (desligado)"}</span>)}</span> },
+    { label: "Upsell", value: offerValue(p.upsell_enabled, p.upsell) },
+    { label: "Downsell", value: offerValue(p.downsell_enabled, p.downsell) },
+  ];
+  const partners: InfoItem[] = [
+    { label: "Programa de afiliados", value: p.affiliate_enabled ? `Aberto, ${percent(p.affiliate_commission, 0)} de comissão` : "Fechado" },
+    { label: "Vendas por afiliados", value: d.affiliate.sales === 0 ? "Nenhuma" : `${count(d.affiliate.sales)}, ${money(d.affiliate.commission)} de comissão` },
+    { label: "Coprodução", value: onOff(p.co_production_enabled) },
+    { label: "Área de membros", value: d.courses.length === 0 ? "Sem curso ligado" : <span>{d.courses.map((c) => <span key={c.id} style={{ display: "block" }}>{c.title}{c.is_published ? "" : " (rascunho)"}</span>)}</span> },
+  ];
+  return (
+    <>
+      <SheetSection title="Formas de pagamento" description="Como estão no produto. Um bloqueio na conta do seller não aparece aqui: confira na ficha dele."><InfoList items={methods} /></SheetSection>
+      <SheetSection title="Página de pagamento"><InfoList items={page} /></SheetSection>
+      <SheetSection title="Ofertas"><InfoList items={offers} /></SheetSection>
+      <SheetSection title="Parceiros e conteúdo"><InfoList items={partners} /></SheetSection>
+    </>
+  );
+}
+
+function HistoryPanel({ d }: { d: ProductDetail }) {
+  const p = d.product;
+  return (
+    <>
+      <SheetSection title="Histórico da equipe" description="As 20 ações mais recentes.">
+        <HistoryLog items={d.history.map((h) => ({ id: h.id, title: historyLabel(h), created_at: h.created_at, admin_name: h.admin_name, reason: h.reason }))} />
+      </SheetSection>
+      <SheetSection title="Código"><InfoList items={[{ label: "Código do produto", value: p.id, copy: p.id }]} /></SheetSection>
     </>
   );
 }

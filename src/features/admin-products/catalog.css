@@ -1,0 +1,85 @@
+/* Produtos, Ranking de produtos, Cursos e Cupons do admin (prefixo cat-). Só tokens do kit (--au-*): claro e escuro saem dos mesmos nomes. */
+
+/* Célula com capa: miniatura à esquerda, nome e apoio à direita. */
+.cat-item { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.cat-item .au-ident { max-width: 220px; }
+.cat-tight .au-ident { max-width: 180px; }
+.cat-thumb { flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 10px; background: hsl(var(--muted) / .6); color: var(--au-soft); }
+.cat-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.cat-thumb svg { width: 42%; height: 42%; }
+
+/* Situação na tabela: etiqueta e, embaixo, uma linha de apoio. */
+.cat-state { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.cat-state-tags { display: inline-flex; flex-wrap: nowrap; gap: 6px; white-space: nowrap; }
+.cat-state small { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--au-soft); }
+.cat-state small[data-tone="warn"] { color: var(--au-warn); font-weight: 600; }
+.cat-state small[data-tone="bad"] { color: var(--au-bad); font-weight: 600; }
+
+/* Número de tabela com apoio embaixo, alinhado à direita. */
+.cat-num { display: inline-flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cat-num b { font-weight: 600; color: var(--au-ink); }
+.cat-num b[data-tone="bad"] { color: var(--au-bad); }
+.cat-num b[data-tone="warn"] { color: var(--au-warn); }
+.cat-num b[data-tone="soft"] { font-weight: 500; color: var(--au-soft); }
+.cat-num small { font-size: 12.5px; color: var(--au-soft); }
+
+/* Posição do ranking: os três primeiros em tinta forte. */
+.cat-rank { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--au-soft); }
+.cat-rank[data-top="true"] { font-weight: 800; color: var(--au-ink); }
+.cat-ranked { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.cat-ranked .cat-rank { flex: none; min-width: 28px; }
+@media (max-width: 767px) { .cat-ranked .cat-thumb { display: none; } }
+
+/* Ficha: blocos de texto, atalhos e espaçamentos. */
+.cat-gap, .au-sheet-sec > .cat-gap { margin-top: 16px; }
+.cat-stack { display: grid; gap: 10px; }
+.cat-text, .au-sheet-sec > p.cat-text { margin: 0; font-size: 14px; line-height: 1.55; color: var(--au-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cat-meta, .au-sheet-sec > p.cat-meta { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--au-soft); }
+.cat-none, .au-sheet-sec > p.cat-none { margin: 0; font-size: 13.5px; color: var(--au-soft); }
+.cat-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.cat-cover { display: flex; gap: 16px; align-items: flex-start; }
+.cat-cover > :last-child { flex: 1; min-width: 0; }
+.cat-desc { max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
+.cat-tabs { margin-top: 20px; }
+.cat-panel { padding-top: 4px; }
+
+/* Classificação: três opções com a legenda visível. */
+.cat-class { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cat-class-opt.cat-class-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 64px; padding: 10px 12px; text-align: left; border-radius: var(--au-r-field) !important; border: 1px solid var(--au-line); background: transparent; color: var(--au-ink); cursor: pointer; }
+.cat-class-opt.cat-class-opt:hover:not(:disabled) { background: hsl(var(--muted) / .5); }
+.cat-class-opt.cat-class-opt[aria-checked="true"] { border-color: var(--au-ink); box-shadow: inset 0 0 0 1px var(--au-ink); }
+.cat-class-opt.cat-class-opt:disabled { opacity: .6; cursor: default; }
+.cat-class-opt b { font-size: 14px; font-weight: 700; }
+.cat-class-opt span { font-size: 12.5px; line-height: 1.4; color: var(--au-soft); }
+@media (max-width: 639px) { .cat-class { grid-template-columns: minmax(0, 1fr); } .cat-class-opt.cat-class-opt { min-height: 48px; } }
+
+/* Listas da ficha (vendas, disputas, aulas): linha com o principal à esquerda e o valor à direita. */
+.cat-list { margin: 0; padding: 0; list-style: none; }
+.cat-list > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 0; }
+.cat-list > li + li { box-shadow: inset 0 1px 0 var(--au-line); }
+.cat-list-main { display: flex; flex-direction: column; min-width: 0; }
+.cat-list-main b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--au-ink); }
+.cat-list-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--au-soft); }
+.cat-list-side { display: inline-flex; flex: none; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; color: var(--au-ink); }
+.cat-list-btn.cat-list-btn { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 0; text-align: left; background: transparent; border: 0; color: inherit; cursor: pointer; border-radius: 6px !important; }
+.cat-list-btn.cat-list-btn:hover .cat-list-main b { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 639px) { .cat-list > li, .cat-list-btn.cat-list-btn { flex-wrap: wrap; } .cat-list-side { flex-wrap: wrap; } }
+
+/* Módulos do curso: título do módulo e as aulas. */
+.cat-module + .cat-module { margin-top: 18px; }
+.cat-module h4 { margin: 0 0 2px; font-size: 13.5px; font-weight: 700; color: var(--au-ink); }
+.cat-lesson-tags { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; font-size: 12.5px; color: var(--au-soft); }
+.cat-lesson-tags [data-tone="warn"] { color: var(--au-warn); font-weight: 600; }
+
+/* Histórico: fio vertical com um ponto por registro. */
+.cat-log { margin: 0; padding: 0 0 0 18px; list-style: none; position: relative; }
+.cat-log::before { content: ""; position: absolute; left: 4px; top: 6px; bottom: 6px; width: 1px; background: var(--au-line); }
+.cat-log li { position: relative; padding-bottom: 14px; }
+.cat-log li:last-child { padding-bottom: 0; }
+.cat-log li::before { content: ""; position: absolute; left: -17px; top: 6px; width: 7px; height: 7px; border-radius: 999px; background: var(--au-ink); }
+.cat-log b { display: block; font-size: 13.5px; font-weight: 600; color: var(--au-ink); }
+.cat-log span { display: block; font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.cat-log p { margin: 2px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--au-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Texto do popup de confirmação. */
+.cat-effect { margin: 0; font-size: 14px; line-height: 1.55; color: hsl(var(--foreground) / .9); }

@@ -1,108 +1,98 @@
-import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, FileEdit, GraduationCap, Loader2, Search, ShieldOff, X } from "lucide-react";
+import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { GraduationCap } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import AdminPager from "@/components/admin/AdminPager";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
+import {
+  AdminButton, AdminPage, DataTable, EmptyState, Pager, ResultCount, SearchInput, Stat, StatRow, Toolbar, ViewTabs, count,
+  type BadgeSpec, type ViewTab,
+} from "@/features/admin-ui";
 import { useDebouncedValue } from "@/features/admin-antifraud/antifraudModel";
-import { uniqueChannelName } from "@/lib/realtime";
-import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel, PremiumSegmented } from "@/pages/admin/tabs/AdminPremium";
+import { LIST_REFRESH_MS, useClampPage } from "@/features/admin-products/catalog";
+import { friendlyError } from "@/lib/friendlyError";
 import { CourseSheet } from "./CourseSheet";
-import { CoursesCards, CoursesTable } from "./CoursesList";
-import { PAGE_SIZE, STATUS_PILLS, parseCoursesPage, type CourseItem, type StatusFilter } from "./coursesModel";
+import { CourseStateCell, courseColumns, courseRowLabel } from "./CoursesList";
+import { PAGE_SIZE, STATUS_PILLS, courseAttention, parseCoursesPage, type CourseItem, type StatusFilter } from "./coursesModel";
 
-/** Cursos da área de membros de todos os sellers: o que está no ar, o que tem problema e a ação de tirar do ar. Só administrador. */
-export default function CoursesCenter({ isAdmin = true }: { isAdmin?: boolean }) {
-  if (!isAdmin) return <PremiumEmpty icon={GraduationCap} title="A curadoria de cursos é do administrador" subtitle="Peça ao administrador para revisar ou tirar um curso do ar." />;
-  return <Center />;
+async function fetchCourses(status: StatusFilter, search: string, page: number, size: number) {
+  const { data, error } = await supabase.rpc("get_admin_courses_page" as never, { _status: status, _search: search || null, _page: page, _page_size: size } as never);
+  if (error) throw error;
+  return parseCoursesPage(data);
 }
 
-function Center() {
-  const qc = useQueryClient();
+/** Cursos da área de membros de todos os sellers: o que está no ar, o que pede atenção e a ação de tirar do ar. Só administrador (a casca só monta para admin). */
+export default function CoursesCenter(_props: { isAdmin?: boolean }) {
   const [status, setStatus] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search.trim());
   const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [open, setOpen] = useState<CourseItem | null>(null);
 
   const q = useQuery({
-    queryKey: ["admin-courses", status, debounced, page],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_admin_courses_page" as never, { _status: status, _search: debounced || null, _page: page, _page_size: PAGE_SIZE } as never);
-      if (error) throw error;
-      return parseCoursesPage(data);
-    },
+    queryKey: ["admin-courses", "list", status, debounced, page],
+    queryFn: () => fetchCourses(status, debounced, page, PAGE_SIZE),
     placeholderData: keepPreviousData,
+    refetchInterval: LIST_REFRESH_MS,
   });
-
-  useEffect(() => {
-    const ch = supabase.channel(uniqueChannelName("admin-courses-center"))
-      .on("postgres_changes", { event: "*", schema: "public", table: "courses" }, () => { void qc.invalidateQueries({ queryKey: ["admin-courses"] }); })
-      .subscribe();
-    return () => { void supabase.removeChannel(ch); };
-  }, [qc]);
+  /* números do topo e selo: todos os cursos, sem a busca */
+  const overview = useQuery({ queryKey: ["admin-courses", "overview"], queryFn: () => fetchCourses("all", "", 1, 1), refetchInterval: LIST_REFRESH_MS });
+  useClampPage(page, setPage, q.data, PAGE_SIZE);
 
   const items = q.data?.items ?? [];
+  const total = q.data?.total ?? 0;
   const s = q.data?.summary;
-  const seed: CourseItem | null = useMemo(() => items.find((i) => i.id === selectedId) ?? null, [items, selectedId]);
-  const attention = s ? s.published_empty + s.published_product_off : undefined;
-
-  const filtersActive = status !== "all" || !!debounced;
+  const g = overview.data?.summary;
+  const filtersActive = status !== "all" || !!search.trim();
   const clear = () => { setStatus("all"); setSearch(""); setPage(1); };
-  const n = (v?: number) => (v === undefined ? "—" : v.toLocaleString("pt-BR"));
-  const pending = q.isError ? "Indisponível" : "Carregando…";
+  const go = (v: StatusFilter) => { setStatus(v); setPage(1); };
+  const dash = overview.isError ? "Indisponível" : "Carregando";
 
-  const heroStatus = !s ? (q.isError ? { tone: "destructive" as const, label: "Não foi possível carregar" } : { tone: "neutral" as const, label: "Carregando…" })
-    : attention && attention > 0 ? { tone: "warning" as const, label: `${attention} no ar com problema`, pulse: true }
-      : { tone: "success" as const, label: `${s.published} no ar, sem problemas` };
+  const badge: BadgeSpec | null = overview.isError ? { tone: "bad", label: "Não foi possível carregar" }
+    : !g ? null
+      : g.published_empty > 0 ? { tone: "warn", label: `${count(g.published_empty)} no ar sem aula` }
+        : null;
 
-  const pills = useMemo(() => STATUS_PILLS.map((p) => ({ ...p, label: s ? `${p.label} · ${s[p.value].toLocaleString("pt-BR")}` : p.label })), [s]);
+  const tabs: ViewTab<StatusFilter>[] = STATUS_PILLS.map((p) => ({ value: p.value, label: p.label, count: s ? s[p.value] : null }));
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader eyebrow="Conteúdo" title="Cursos" subtitle="Os cursos das áreas de membros dos sellers. Veja o que está no ar e tire do ar o que não deveria estar." status={heroStatus} />
+    <AdminPage title="Cursos" description="As áreas de membros dos sellers: o que está no ar e o que a equipe tirou." badge={badge}>
+      <StatRow cols={4} label="Números dos cursos">
+        <Stat label="No ar" value={g ? count(g.published) : "—"} hint={g ? `de ${count(g.all)} cursos` : dash} onClick={() => go("published")} actionLabel="Ver os cursos no ar" />
+        <Stat label="Rascunhos" value={g ? count(g.draft) : "—"} hint={g ? "O seller ainda não publicou" : dash} onClick={() => go("draft")} actionLabel="Ver os rascunhos" />
+        <Stat label="Tirados do ar" value={g ? count(g.held) : "—"} tone={g && g.held > 0 ? "bad" : "neutral"} hint={g ? "Pela equipe" : dash} onClick={() => go("held")} actionLabel="Ver os cursos tirados do ar" />
+        <Stat label="No ar sem aula" value={g ? count(g.published_empty) : "—"} tone={g && g.published_empty > 0 ? "warn" : "neutral"}
+          hint={g ? (g.published_product_off > 0 ? `${count(g.published_product_off)} com produto fora do ar` : "O aluno não tem o que assistir") : dash} />
+      </StatRow>
 
-      <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={CheckCircle2} label="No ar" value={n(s?.published)} tone="success" sub={s ? "visíveis aos alunos" : pending} />
-        <PremiumMetric icon={FileEdit} label="Rascunhos" value={n(s?.draft)} sub={s ? "ainda não publicados" : pending} />
-        <PremiumMetric icon={ShieldOff} label="Tirados do ar" value={n(s?.held)} tone={s && s.held > 0 ? "destructive" : "neutral"} sub={s ? (s.held > 0 ? "seller não republica" : "nenhum") : pending} />
-        <PremiumMetric icon={AlertTriangle} label="No ar com problema" value={n(attention)} tone={attention && attention > 0 ? "warning" : "neutral"}
-          sub={s ? (attention ? "marcados na lista" : "nenhum") : pending} />
-      </PremiumMetricGrid>
+      <ViewTabs<StatusFilter> label="Situação dos cursos" value={status} onChange={go} tabs={tabs} panelId="course-lista" />
 
-      <PremiumPanel title="Cursos" icon={GraduationCap}>
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <PremiumSegmented<StatusFilter> value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={pills} />
-          <div className="relative min-w-[240px] max-w-md flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input aria-label="Buscar cursos" placeholder="Curso, categoria, produto, seller ou e-mail" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} style={{ paddingLeft: 40 }}
-              className="h-10 w-full rounded-xl border border-border bg-muted/30 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary/40 focus:outline-none" />
-          </div>
-          {filtersActive && <Button type="button" variant="ghost" size="sm" className="gap-1" onClick={clear}><X className="h-3.5 w-3.5" /> Limpar filtros</Button>}
-        </div>
+      <Toolbar end={<>
+        {filtersActive && <AdminButton variant="quiet" size="sm" onClick={clear}>Limpar filtros</AdminButton>}
+        {q.data && <ResultCount>{count(total)} {total === 1 ? "curso" : "cursos"}</ResultCount>}
+      </>}>
+        <SearchInput label="Buscar curso" placeholder="Curso, categoria, produto, seller ou e-mail" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
+      </Toolbar>
 
-        {q.isError && !q.isFetching ? (
-          <ErrorBlock title="Não foi possível carregar os cursos." error={q.error} onRetry={() => void q.refetch()} />
-        ) : q.isPending ? (
-          <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando os cursos…</p>
-        ) : items.length === 0 ? (
-          <div>
-            <PremiumEmpty icon={GraduationCap} title={filtersActive ? "Nada por aqui" : "Nenhum curso criado ainda"}
-              subtitle={filtersActive ? "Nenhum curso bate com esses filtros." : "Quando um seller criar um curso na área de membros, ele aparece aqui."} />
-            {filtersActive && <div className="-mt-8 pb-6 text-center"><Button type="button" variant="outline" size="sm" onClick={clear}>Limpar filtros</Button></div>}
-          </div>
-        ) : (
-          <div aria-busy={q.isPlaceholderData} className={q.isPlaceholderData ? "opacity-60 transition-opacity" : undefined}>
-            <CoursesTable rows={items} onOpen={(c) => setSelectedId(c.id)} />
-            <CoursesCards rows={items} onOpen={(c) => setSelectedId(c.id)} />
-            <AdminPager page={page} pageSize={PAGE_SIZE} totalCount={q.data?.total ?? 0} onPageChange={setPage} loading={q.isFetching} />
-          </div>
-        )}
-      </PremiumPanel>
+      <div id="course-lista" role="tabpanel" aria-label="Lista de cursos">
+        <DataTable<CourseItem>
+          caption="Cursos"
+          columns={courseColumns}
+          rows={items}
+          rowKey={(c) => c.id}
+          onRowClick={setOpen}
+          rowLabel={courseRowLabel}
+          rowTone={(c) => (c.hold_at ? "bad" : courseAttention(c) ? "warn" : undefined)}
+          cardMeta={(c) => <CourseStateCell c={c} />}
+          loading={q.isPending}
+          stale={q.isPlaceholderData}
+          error={q.isError && !q.isFetching ? { title: "Não foi possível carregar os cursos.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch() } : null}
+          empty={<EmptyState icon={GraduationCap} title={filtersActive ? "Nenhum curso aqui" : "Nenhum curso criado ainda"}
+            text={filtersActive ? "Nenhum curso bate com esses filtros." : "Quando um seller criar uma área de membros, ela aparece aqui."}
+            action={filtersActive ? { label: "Limpar filtros", onClick: clear } : undefined} />}
+          footer={<Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} busy={q.isFetching} noun="cursos" />}
+        />
+      </div>
 
-      <CourseSheet id={selectedId} seed={seed} onClose={() => setSelectedId(null)} />
-    </div>
+      <CourseSheet id={open?.id ?? null} seed={open} onClose={() => setOpen(null)} />
+    </AdminPage>
   );
 }

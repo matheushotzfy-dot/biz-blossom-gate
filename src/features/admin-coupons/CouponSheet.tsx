@@ -1,151 +1,212 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Loader2, Tag } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Copy, Package, PlayCircle, ShieldOff, UserRound } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { DialogBody, DialogFoot, DialogHead, dialogBox } from "@/components/seller-ui/form";
-import { dateLabel } from "@/features/admin-disputes/disputesModel";
-import { Info } from "@/features/admin-disputes/parts";
-import { brl } from "@/features/admin-finance/types";
-import { Block, Figure, ToneTag } from "@/features/admin-products/parts";
-import { saleStatus } from "@/features/admin-products/productsModel";
+import {
+  AdminButton, DetailSheet, ErrorState, InfoList, Notice, RowMenu, SheetSection, SkeletonRows, StatusBadge, ViewTabs, count, money, useAdminShell, useLastValue,
+  type InfoItem, type RowMenuItem,
+} from "@/features/admin-ui";
+import { copyText } from "@/components/seller-ui/copy";
+import { ReasonDialog } from "@/features/admin-settings/ReasonDialog";
+import { SellerSheet } from "@/features/admin-finance/SellerSheet";
+import { accountStatus } from "@/features/admin-finance/sellersModel";
+import { fmtDateTime } from "@/features/admin-finance/format";
+import { HistoryLog, kitTone, plural, useSaleRow } from "@/features/admin-products/catalog";
+import { ProductSheet } from "@/features/admin-products/ProductSheet";
+import { paymentLabel, saleStatus } from "@/features/admin-products/productsModel";
+import { TransactionSheet } from "@/features/admin-transactions/TransactionSheet";
 import { friendlyError } from "@/lib/friendlyError";
-import { HoldDialog, type HoldTarget } from "./HoldDialog";
-import { dayLabel, discountLabel, expiryLabel, historyLabel, isFullDiscount, parseCouponDetail, stateInfo, usesLabel, type CouponDetail, type CouponItem } from "./couponsModel";
+import {
+  HOLD_PRESETS, RELEASE_PRESETS, dayLabel, discountLabel, expiryLabel, historyLabel, parseCouponDetail, stateInfo, usesLabel, zeroesPrice,
+  type CouponDetail, type CouponItem,
+} from "./couponsModel";
 
-/** Raio-X do cupom: o que o admin precisa ver para decidir, e a ação de pausar ou liberar. */
+type View = "summary" | "sales" | "history";
+
+/** Ficha do cupom: regras, uso, vendas e histórico; pausar ou liberar no rodapé. */
 export function CouponSheet({ id, seed, onClose }: { id: string | null; seed: CouponItem | null; onClose: () => void }) {
-  // guarda o último cupom para o texto não sumir durante a animação de fechar
-  const [last, setLast] = useState<{ id: string; seed: CouponItem | null } | null>(id ? { id, seed } : null);
-  useEffect(() => { if (id) setLast({ id, seed }); }, [id, seed]);
-  const cur = id ? { id, seed } : last;
-  return (
-    <Dialog open={!!id} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className={dialogBox("xl")}>{cur && <SheetBody key={cur.id} id={cur.id} seed={cur.seed} onClose={onClose} />}</DialogContent>
-    </Dialog>
-  );
-}
+  const qc = useQueryClient();
+  const shell = useAdminShell();
+  const openId = useLastValue(id);
+  const base = useLastValue(seed);
+  const [view, setView] = useState<View>("summary");
+  const [holding, setHolding] = useState<boolean | null>(null);
+  const shownHold = useLastValue(holding);
+  const [sellerOf, setSellerOf] = useState<string | null>(null);
+  const [productOf, setProductOf] = useState<string | null>(null);
+  const [saleId, setSaleId] = useState<string | null>(null);
+  const sale = useSaleRow(saleId);
 
-function SheetBody({ id, seed, onClose }: { id: string; seed: CouponItem | null; onClose: () => void }) {
-  const [hold, setHold] = useState<HoldTarget | null>(null);
+  useEffect(() => { if (id) { setView("summary"); setHolding(null); } }, [id]);
+  useEffect(() => {
+    if (saleId && sale.isError) { toast.error("Não foi possível abrir a venda.", { description: friendlyError(sale.error, "Tente de novo em instantes.") }); setSaleId(null); }
+    if (saleId && sale.isSuccess && !sale.data) { toast.error("Essa venda não foi encontrada."); setSaleId(null); }
+  }, [saleId, sale.isError, sale.isSuccess, sale.data, sale.error]);
+
   const q = useQuery({
-    queryKey: ["admin-coupon-detail", id],
+    queryKey: ["admin-coupon-detail", openId],
+    enabled: !!openId,
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_admin_coupon_detail" as never, { _id: id } as never);
+      const { data, error } = await supabase.rpc("get_admin_coupon_detail" as never, { _id: openId } as never);
       if (error) throw error;
       return parseCouponDetail(data);
     },
   });
-  const d = q.data;
-  const head = d?.coupon ?? seed;
+  if (!openId) return null;
+  const d = q.data && q.data.coupon.id === openId ? q.data : null;
+  const seedRow = base && base.id === openId ? base : null;
+  const head = d?.coupon ?? seedRow;
   const st = head ? stateInfo(head.state) : null;
-  const sellerName = d?.seller.name ?? seed?.seller_name ?? "Seller";
+  const sellerName = d?.seller.name ?? seedRow?.seller_name ?? "Seller";
   const held = !!d?.coupon.hold_at;
-  const start = (h: boolean) => { if (d) setHold({ coupon: { id: d.coupon.id, code: d.coupon.code, seller_name: sellerName }, hold: h }); };
+  const label = shownHold ? "Pausar cupom" : "Liberar cupom";
+  const effect = shownHold
+    ? "O checkout recusa o código na hora. Quem já gerou um Pix com ele continua com o desconto. O seller recebe o motivo e não consegue ativar de novo nem apagar o cupom até você liberar."
+    : "O cupom continua pausado: o seller decide quando ativar de novo. Ele recebe um aviso de que foi liberado.";
+
+  const menu: RowMenuItem[] = !d ? [] : [
+    ...(d.seller.user_id ? [{ label: "Abrir a ficha do seller", icon: UserRound, onSelect: () => setSellerOf(d.seller.user_id) }] : []),
+    ...(d.product ? [{ label: "Abrir o produto", icon: Package, onSelect: () => setProductOf(d.product?.id ?? null) }] : []),
+    { label: "Copiar o código", icon: Copy, onSelect: () => { void copyText(d.coupon.code, "Código copiado"); } },
+  ];
 
   return (
     <>
-      <DialogHead icon={<Tag className="h-5 w-5" />} title={head?.code ?? "Cupom"} subtitle={`${sellerName}${head?.created_at ? `, criado em ${dateLabel(head.created_at)}` : ""}`}
-        aside={st ? <ToneTag tone={st.tone}>{st.label}</ToneTag> : undefined} />
-      <div className="flex min-h-0 flex-1 flex-col">
-        <DialogBody>
-          {q.isPending ? <p className="flex items-center gap-2 py-8 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando o raio-X do cupom…</p>
-            : q.isError || !d ? (
-              <p role="alert" className="py-6 text-[14px] font-medium text-destructive">
-                {friendlyError(q.error, "Não foi possível carregar o cupom.")} <button type="button" className="underline" onClick={() => void q.refetch()}>Tentar de novo</button>
-              </p>
-            ) : <Detail d={d} />}
-        </DialogBody>
-        <DialogFoot>
-          <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose}>Fechar</button>
-          {d && !held && <button type="button" onClick={() => start(true)} className="vp-ghost !h-12 justify-center !text-destructive">Pausar cupom</button>}
-          {d && held && <button type="button" onClick={() => start(false)} className="vp-cta !h-12 justify-center sm:min-w-[150px]">Liberar cupom</button>}
-        </DialogFoot>
-      </div>
-      <HoldDialog target={hold} onClose={() => setHold(null)} />
+      <DetailSheet open={!!id} onClose={onClose} wide title={head?.code ?? "Cupom"}
+        subtitle={`${sellerName}${head?.created_at ? `, criado em ${fmtDateTime(head.created_at)}` : ""}`}
+        badge={st ? { tone: kitTone(st.tone), label: st.label } : null}
+        menu={menu.length ? <RowMenu items={menu} label="Mais ações do cupom" /> : null}
+        footer={d ? (held
+          ? <AdminButton variant="primary" onClick={() => setHolding(false)}>Liberar cupom</AdminButton>
+          : <AdminButton variant="danger" icon={ShieldOff} onClick={() => setHolding(true)}>Pausar cupom</AdminButton>) : undefined}>
+        {q.isError && !d ? (
+          <div className="cat-gap"><ErrorState title="Não foi possível abrir este cupom." text={friendlyError(q.error, "Tente de novo em instantes.")} onRetry={() => void q.refetch()} retrying={q.isFetching} /></div>
+        ) : !d ? (
+          <div className="cat-gap"><SkeletonRows rows={6} label="Carregando a ficha do cupom" /></div>
+        ) : (
+          <>
+            <Notices d={d} />
+            <div className="au-sheet-hero" style={{ marginTop: 16 }}>
+              <div><p>Desconto</p><b>{discountLabel(d.coupon)}</b></div>
+              <p>{usesLabel(d.coupon)}</p>
+            </div>
+            <div className="cat-tabs">
+              <ViewTabs<View> label="Assuntos da ficha" value={view} onChange={setView} panelId="coupon-panel" tabs={[
+                { value: "summary", label: "Regras e uso" }, { value: "sales", label: "Vendas", count: d.sales.length }, { value: "history", label: "Histórico" },
+              ]} />
+            </div>
+            <div id="coupon-panel" role="tabpanel" className="cat-panel" aria-label={{ summary: "Regras e uso", sales: "Vendas", history: "Histórico" }[view]}>
+              {view === "summary" && <Summary d={d} onSeller={() => setSellerOf(d.seller.user_id)} onProduct={() => setProductOf(d.product?.id ?? null)} />}
+              {view === "sales" && <Sales d={d} onSale={setSaleId} />}
+              {view === "history" && (
+                <SheetSection title="Histórico da equipe" description="As 20 ações mais recentes.">
+                  <HistoryLog items={d.history.map((h) => ({ id: h.id, title: historyLabel(h.action), created_at: h.created_at, admin_name: h.admin_name, reason: h.reason }))} />
+                </SheetSection>
+              )}
+            </div>
+          </>
+        )}
+      </DetailSheet>
+
+      <ReasonDialog open={holding !== null && !!d} onClose={() => setHolding(null)}
+        icon={shownHold ? <ShieldOff className="h-5 w-5" /> : <PlayCircle className="h-5 w-5" />}
+        title={`${label}?`} subtitle={d ? `${d.coupon.code}, ${sellerName}` : undefined}
+        confirmLabel={label} danger={!!shownHold} reason="required" presets={shownHold ? HOLD_PRESETS : RELEASE_PRESETS}
+        confirmText={d ? `${label}: ${d.coupon.code}, de ${sellerName}. ${effect}` : ""}
+        onSubmit={async (reason) => {
+          if (!d || shownHold === null) return;
+          const { error } = await supabase.rpc("admin_set_coupon_hold" as never, { _id: d.coupon.id, _hold: shownHold, _reason: reason } as never);
+          if (error) throw error;
+          toast.success(shownHold ? "Cupom pausado. O checkout já recusa o código." : "Cupom liberado. O seller decide quando ativar.");
+          void qc.invalidateQueries({ queryKey: ["admin-coupons"] });
+          void qc.invalidateQueries({ queryKey: ["admin-coupon-detail", d.coupon.id] });
+        }}>
+        <p className="cat-effect">{effect}{shownHold ? " O seller vê o motivo que você escrever." : ""}</p>
+      </ReasonDialog>
+
+      <SellerSheet userId={sellerOf} onClose={() => setSellerOf(null)} />
+      <ProductSheet id={productOf} onClose={() => setProductOf(null)} />
+      <TransactionSheet tx={saleId && sale.data ? sale.data : null} onClose={() => setSaleId(null)}
+        sellerOf={() => ({ name: sellerName, email: d?.seller.email })} productOf={() => d?.product?.name ?? "Produto"} onNavigate={shell.navigate} />
     </>
   );
 }
 
-const int = (v: number) => v.toLocaleString("pt-BR");
+function Notices({ d }: { d: CouponDetail }) {
+  const c = d.coupon;
+  const list: JSX.Element[] = [];
+  if (c.hold_at) list.push(<Notice key="held" tone="bad">Pausado pela equipe em {fmtDateTime(c.hold_at)}{c.hold_reason ? `. Motivo: ${c.hold_reason}` : ""}. O seller não consegue ativar nem apagar até você liberar.</Notice>);
+  else if (zeroesPrice(c, d.product?.price)) {
+    list.push(<Notice key="zero" tone="warn">Este cupom derruba o preço para R$ 0,01{d.product ? "" : " em qualquer produto do seller"}. Confira se isso foi combinado com o seller.</Notice>);
+  }
+  if (list.length === 0) return null;
+  return <div className="cat-stack cat-gap">{list}</div>;
+}
 
-function Detail({ d }: { d: CouponDetail }) {
+function Summary({ d, onSeller, onProduct }: { d: CouponDetail; onSeller: () => void; onProduct: () => void }) {
   const { coupon: c, seller: s, stats: x, product: p } = d;
-  const expiry = expiryLabel(c);
-  const full = isFullDiscount(c);
-
+  const acc = s.account_status ? accountStatus(s.account_status) : null;
+  const rules: InfoItem[] = [
+    { label: "Vale para", value: p ? `${p.name}${p.deleted ? " (apagado)" : ""}, ${money(p.price)}` : "Todos os produtos do seller" },
+    { label: "Ofertas adicionais", value: c.apply_to_bumps ? "O desconto vale também nelas" : "Só no produto principal" },
+    { label: "Validade", value: expiryLabel(c) ?? "Sem validade" },
+    { label: "Limite de usos", value: c.max_uses == null ? "Sem limite" : count(c.max_uses) },
+  ];
+  const use: InfoItem[] = [
+    { label: "Vendas pagas", value: `${plural(x.sales, "venda", "vendas")}, ${plural(x.buyers, "comprador", "compradores")}`, strong: true },
+    { label: "Desconto dado", value: money(x.discount) },
+    { label: "Vendido com o cupom", value: money(x.gross) },
+    { label: "Usos reservados", value: usesLabel(c) },
+    { label: "Aguardando Pix", value: count(x.open_reservations), hidden: x.open_reservations === 0 },
+    { label: "Reservas que voltaram", value: count(x.lost), hidden: x.lost === 0 },
+    { label: "Reembolsos", value: count(x.refunds), tone: "warn", hidden: x.refunds === 0 },
+    { label: "Chargebacks", value: count(x.chargebacks), tone: "bad", hidden: x.chargebacks === 0 },
+    { label: "Vendas simuladas", value: `${count(x.simulated)}, fora das contas`, hidden: x.simulated === 0 },
+  ];
+  const owner: InfoItem[] = [
+    { label: "Seller", value: s.name },
+    { label: "E-mail", value: s.email, copy: s.email, hidden: !s.email },
+    { label: "Situação da conta", value: acc?.label, tone: acc?.tone === "bad" ? "bad" : acc?.tone === "warn" ? "warn" : undefined, hidden: !acc },
+  ];
   return (
     <>
-      {c.hold_at && (
-        <div className="rounded-[14px] bg-destructive/10 px-4 py-3 text-[14px] text-destructive">
-          <p className="font-semibold">Pausado pela equipe em {dateLabel(c.hold_at)}. O seller não consegue ativar de novo.</p>
-          {c.hold_reason && <p className="mt-0.5 whitespace-pre-wrap break-words font-medium">Motivo: {c.hold_reason}</p>}
+      <SheetSection title="Regras"><InfoList items={rules} /></SheetSection>
+      <SheetSection title="Uso" description="O uso é reservado quando o comprador gera o Pix e volta para o cupom se o pagamento não acontece. Venda simulada não conta."><InfoList items={use} /></SheetSection>
+      <SheetSection title="Seller">
+        <InfoList items={owner} />
+        <div className="cat-shortcuts">
+          {s.user_id && <AdminButton size="sm" icon={UserRound} onClick={onSeller}>Abrir a ficha do seller</AdminButton>}
+          {p && <AdminButton size="sm" icon={Package} onClick={onProduct}>Abrir o produto</AdminButton>}
         </div>
-      )}
-      {full && !c.hold_at && <p className="rounded-[14px] bg-warning/10 px-4 py-3 text-[14px] font-medium text-warning">Cupom de 100%: quem usa leva {p ? "o produto" : "qualquer produto do seller"} de graça. Confira se isso foi combinado com o seller.</p>}
-
-      <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 sm:grid-cols-[repeat(3,minmax(0,1fr))]">
-        <Info label="Desconto">{discountLabel(c)}</Info>
-        <Info label="Vale para">{p ? `${p.name}${p.deleted ? " (apagado)" : ""}` : "Todos os produtos do seller"}</Info>
-        <Info label="Ofertas adicionais">{c.apply_to_bumps ? "O desconto vale também nelas" : "Só no produto principal"}</Info>
-        <Info label="Validade">{expiry ?? "Sem validade"}</Info>
-        <Info label="Limite de usos">{c.max_uses == null ? "Sem limite" : int(c.max_uses)}</Info>
-        <Info label="Seller">{s.name}{s.email ? `, ${s.email}` : ""}</Info>
-      </dl>
-
-      <Block title="Uso" aside="não conta venda simulada">
-        <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2.5 md:grid-cols-[repeat(4,minmax(0,1fr))]">
-          <Figure label="Vendas pagas" value={int(x.sales)} sub={`${int(x.buyers)} ${x.buyers === 1 ? "comprador" : "compradores"}`} />
-          <Figure label="Desconto dado" value={brl(x.discount)} />
-          <Figure label="Vendido com o cupom" value={brl(x.gross)} sub="já com o desconto" />
-          <Figure label="Usos reservados" value={usesLabel(c)} sub={x.open_reservations > 0 ? `${int(x.open_reservations)} aguardando Pix` : undefined} />
-        </div>
-        <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">
-          O uso é reservado quando o comprador gera o Pix e volta para o cupom se o pagamento não acontece ({int(x.lost)} {x.lost === 1 ? "voltou" : "voltaram"}).
-          {x.refunds + x.chargebacks > 0 && ` ${int(x.refunds)} ${x.refunds === 1 ? "reembolso" : "reembolsos"} e ${int(x.chargebacks)} ${x.chargebacks === 1 ? "chargeback" : "chargebacks"} com este cupom.`}
-          {x.simulated > 0 && ` ${int(x.simulated)} ${x.simulated === 1 ? "venda simulada" : "vendas simuladas"} fora das contas.`}
-        </p>
-      </Block>
-
-      <Block title="Últimas vendas" aside={d.sales.length >= 50 ? "50 mais recentes" : undefined}>
-        {d.sales.length === 0 ? <p className="text-[13.5px] text-muted-foreground">Ninguém comprou com este cupom ainda.</p> : (
-          <ul className="divide-y divide-border/50 overflow-hidden rounded-[14px] bg-muted/30">
-            {d.sales.map((t) => {
-              const ss = saleStatus(t.status);
-              return (
-                <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 text-[14px]">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-foreground">{t.buyer_name ?? t.buyer_email ?? "Comprador sem identificação"}</span>
-                    {t.buyer_name && t.buyer_email && <span className="block truncate text-[12.5px] text-muted-foreground">{t.buyer_email}</span>}
-                  </span>
-                  <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-                    {t.simulated && <ToneTag tone="info">Simulada</ToneTag>}
-                    <ToneTag tone={ss.tone}>{ss.label}</ToneTag>
-                    <span className="tabular-nums text-foreground">{brl(t.amount)}</span>
-                    {t.discount_amount > 0 && <span className="tabular-nums">−{brl(t.discount_amount)}</span>}
-                    <span>{dayLabel(t.created_at)}</span>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Block>
-
-      <Block title="Histórico do cupom">
-        {d.history.length === 0 ? <p className="text-[13.5px] text-muted-foreground">Nenhuma ação da equipe registrada.</p> : (
-          <ol className="space-y-3 border-l border-border pl-4">
-            {d.history.map((h) => (
-              <li key={h.id} className="relative">
-                <span aria-hidden className="absolute -left-[21px] top-[7px] h-2 w-2 rounded-full bg-primary" />
-                <p className="text-[13.5px] font-semibold text-foreground">{historyLabel(h.action)}</p>
-                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? `, ${h.admin_name}` : ""}</p>
-                {h.reason && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{h.reason}</p>}
-              </li>
-            ))}
-          </ol>
-        )}
-      </Block>
+      </SheetSection>
     </>
+  );
+}
+
+function Sales({ d, onSale }: { d: CouponDetail; onSale: (id: string) => void }) {
+  if (d.sales.length === 0) return <SheetSection title="Tentativas com o cupom"><p className="cat-none">Ninguém usou este cupom ainda.</p></SheetSection>;
+  return (
+    <SheetSection title="Tentativas com o cupom" description={`${d.sales.length >= 50 ? "As 50 mais recentes, " : ""}inclui Pix gerado e não pago. Clique para abrir a venda.`}>
+      <ul className="cat-list">
+        {d.sales.map((t) => {
+          const ss = saleStatus(t.status);
+          const who = t.buyer_name ?? t.buyer_email ?? "Comprador sem identificação";
+          return (
+            <li key={t.id}>
+              <button type="button" className="cat-list-btn" aria-label={`Abrir a venda de ${who}`} onClick={() => onSale(t.id)}>
+                <span className="cat-list-main"><b>{who}</b><span>{[t.buyer_name ? t.buyer_email : null, paymentLabel(t.payment_method), dayLabel(t.created_at)].filter(Boolean).join(", ")}</span></span>
+                <span className="cat-list-side">
+                  {t.simulated && <StatusBadge tone="info">Simulada</StatusBadge>}
+                  <StatusBadge tone={kitTone(ss.tone)}>{ss.label}</StatusBadge>
+                  <span>{money(t.amount)}</span>
+                  {t.discount_amount > 0 && <span style={{ color: "var(--au-soft)" }}>{`−${money(t.discount_amount)}`}</span>}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </SheetSection>
   );
 }

@@ -5,10 +5,10 @@ import type { Classification } from "@/features/admin-products/productsModel";
 export const PAGE_SIZE = 25;
 export type SortKey = "gross" | "sales" | "risk";
 
-export const SORT_PILLS: { value: SortKey; label: string }[] = [
-  { value: "gross", label: "Mais faturaram" },
-  { value: "sales", label: "Mais vendas" },
-  { value: "risk", label: "Mais contestações" },
+export const SORT_PILLS: { value: SortKey; label: string; name: string }[] = [
+  { value: "gross", label: "Faturamento", name: "Ordenar por faturamento" },
+  { value: "sales", label: "Vendas", name: "Ordenar por vendas" },
+  { value: "risk", label: "Contestações", name: "Ordenar por contestações" },
 ];
 
 export const SORT_NOTE: Record<SortKey, string> = {
@@ -60,7 +60,11 @@ export function parseTopProducts(raw: unknown): TopProductsPage {
 }
 
 export const ticket = (p: Pick<TopProduct, "gross" | "sales">) => (p.sales > 0 ? p.gross / p.sales : 0);
-export const approval = (p: Pick<TopProduct, "sales" | "attempts">) => approvalRate(p.sales, p.attempts);
+/**
+ * Aprovação = tentativas que chegaram a ser pagas ÷ todas as tentativas. Venda reembolsada ou com chargeback
+ * depois foi paga, então conta em cima (antes ficava só embaixo e 8 pagas, 2 devolvidas em 10 davam 60%).
+ */
+export const approval = (p: Pick<TopProduct, "sales" | "attempts" | "refunds" | "chargebacks">) => approvalRate(p.sales + p.refunds + p.chargebacks, p.attempts);
 /** Quanto do faturamento do período (de todos os produtos) é deste produto, em %, com uma casa. */
 export const share = (gross: number, total: number) => (total > 0 ? Math.round((gross / total) * 1000) / 10 : 0);
 export const pct = (v: number | null) => (v === null ? "—" : `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
@@ -74,10 +78,12 @@ export function productStateLabel(p: Pick<TopProduct, "deleted" | "product_statu
   return null;
 }
 
-export function topProductsCSV(rows: TopProduct[], from: string, to: string, totalGross: number): string {
+/** CSV do ranking. Com `rank: false` (busca aberta) a posição sai vazia: a do servidor seria a posição dentro da busca. */
+export function topProductsCSV(rows: TopProduct[], from: string, to: string, totalGross: number, opts: { rank?: boolean } = {}): string {
+  const withRank = opts.rank !== false;
   const header = ["Posição", "Início", "Fim", "Produto ID", "Produto", "Situação", "Seller", "E-mail do seller", "Vendas", "Tentativas", "Faturamento", "Líquido", "Taxas", "Ticket médio", "Aprovação %", "Compradores", "Participação %", "Reembolsos", "Valor reembolsado", "Chargebacks", "Valor chargeback"];
   const body = rows.map((p) => [
-    p.rank, from, to, p.product_id, p.name, productStateLabel(p) ?? "Ativo", p.seller_name, p.seller_email ?? "",
+    withRank ? p.rank : "", from, to, p.product_id, p.name, productStateLabel(p) ?? "Ativo", p.seller_name, p.seller_email ?? "",
     p.sales, p.attempts, p.gross.toFixed(2), p.net.toFixed(2), p.fees.toFixed(2), ticket(p).toFixed(2), (approval(p) ?? 0).toFixed(1), p.buyers,
     share(p.gross, totalGross).toFixed(1), p.refunds, p.refunded.toFixed(2), p.chargebacks, p.chargeback_amount.toFixed(2),
   ]);

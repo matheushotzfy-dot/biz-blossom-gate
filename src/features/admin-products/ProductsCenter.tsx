@@ -1,116 +1,152 @@
-import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, CheckCircle2, Clock, Loader2, Package, PackageX, Search, ShieldCheck, Trash2, X } from "lucide-react";
+import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Package, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import AdminPager from "@/components/admin/AdminPager";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
+import {
+  AdminButton, AdminPage, DataTable, EmptyState, FilterSelect, Pager, ResultCount, SearchInput, Stat, StatRow, Toolbar, ViewTabs, count,
+  type BadgeSpec, type ViewTab,
+} from "@/features/admin-ui";
 import { useDebouncedValue } from "@/features/admin-antifraud/antifraudModel";
-import { uniqueChannelName } from "@/lib/realtime";
-import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel, PremiumSegmented } from "@/pages/admin/tabs/AdminPremium";
+import { friendlyError } from "@/lib/friendlyError";
+import { LIST_REFRESH_MS, useClampPage } from "./catalog";
 import { ProductSheet } from "./ProductSheet";
-import { ProductsCards, ProductsTable } from "./ProductsList";
-import { CLASS_PILLS, PAGE_SIZE, STATUS_PILLS, parseProductsPage, type ClassFilter, type ProductItem, type StatusFilter } from "./productsModel";
+import { needsLook, productCardMeta, productColumns, productRowLabel } from "./ProductsList";
+import { CLASS_PILLS, PAGE_SIZE, STATUS_PILLS, parseProductsPage, type ClassFilter, type ProductAction, type ProductItem, type StatusFilter } from "./productsModel";
+
+async function fetchProducts(args: { status: StatusFilter; cls: ClassFilter; search: string; page: number; size: number }) {
+  const { data, error } = await supabase.rpc("get_admin_products_page" as never, {
+    _status: args.status, _class: args.cls === "all" ? null : args.cls, _search: args.search || null, _page: args.page, _page_size: args.size,
+  } as never);
+  if (error) throw error;
+  return parseProductsPage(data);
+}
 
 /** Curadoria de produtos: fila de análise, produtos no ar, inativos e apagados. Tudo lido do servidor por página; toda ação passa por RPC com senha e auditoria. */
 export default function ProductsCenter({ isAdmin = true }: { isAdmin?: boolean }) {
-  if (!isAdmin) return <PremiumEmpty icon={Package} title="A curadoria de produtos é do administrador" subtitle="Peça ao administrador para aprovar, desativar ou classificar produtos." />;
+  if (!isAdmin) {
+    return (
+      <AdminPage title="Produtos" refresh={false}>
+        <EmptyState icon={Package} title="A curadoria de produtos é do administrador" text="Peça ao administrador para aprovar, desativar ou classificar produtos." />
+      </AdminPage>
+    );
+  }
   return <Center />;
 }
 
 function Center() {
-  const qc = useQueryClient();
   const [status, setStatus] = useState<StatusFilter>("live");
   const [cls, setCls] = useState<ClassFilter>("all");
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search.trim());
   const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ id: string; seed: ProductItem | null } | null>(null);
+  const [queue, setQueue] = useState(false);
+  const [finding, setFinding] = useState(false);
 
   const q = useQuery({
-    queryKey: ["admin-products", status, cls, debounced, page],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_admin_products_page" as never, { _status: status, _class: cls === "all" ? null : cls, _search: debounced || null, _page: page, _page_size: PAGE_SIZE } as never);
-      if (error) throw error;
-      return parseProductsPage(data);
-    },
+    queryKey: ["admin-products", "list", status, cls, debounced, page],
+    queryFn: () => fetchProducts({ status, cls, search: debounced, page, size: PAGE_SIZE }),
     placeholderData: keepPreviousData,
+    refetchInterval: LIST_REFRESH_MS,
   });
-
-  useEffect(() => {
-    const ch = supabase.channel(uniqueChannelName("admin-products-center"))
-      .on("postgres_changes", { event: "*", schema: "public", table: "products" }, () => { void qc.invalidateQueries({ queryKey: ["admin-products"] }); })
-      .subscribe();
-    return () => { void supabase.removeChannel(ch); };
-  }, [qc]);
+  /* números do topo e selo: a operação inteira, sem busca e sem classe (antes mudavam com a busca) */
+  const overview = useQuery({
+    queryKey: ["admin-products", "overview"],
+    queryFn: () => fetchProducts({ status: "live", cls: "all", search: "", page: 1, size: 1 }),
+    refetchInterval: LIST_REFRESH_MS,
+  });
+  useClampPage(page, setPage, q.data, PAGE_SIZE);
 
   const items = q.data?.items ?? [];
   const total = q.data?.total ?? 0;
   const s = q.data?.summary;
+  const g = overview.data?.summary;
   const counts = q.data?.classCounts;
-  const seed: ProductItem | null = useMemo(() => items.find((i) => i.id === selectedId) ?? null, [items, selectedId]);
-
-  const filtersActive = status !== "live" || cls !== "all" || !!debounced;
+  const filtersActive = status !== "live" || cls !== "all" || !!search.trim();
   const clear = () => { setStatus("live"); setCls("all"); setSearch(""); setPage(1); };
-  const n = (v?: number) => (v === undefined ? "—" : v.toLocaleString("pt-BR"));
-  const pending = q.isError ? "Indisponível" : "Carregando…";
+  const go = (next: StatusFilter) => { setStatus(next); setPage(1); };
+  const dash = overview.isError ? "Indisponível" : "Carregando";
 
-  const heroStatus = !s ? (q.isError ? { tone: "destructive" as const, label: "Não foi possível carregar" } : { tone: "neutral" as const, label: "Carregando…" })
-    : s.pending_review > 0 ? { tone: "warning" as const, label: `${s.pending_review} esperando análise`, pulse: true }
-      : { tone: "success" as const, label: "Nenhum esperando análise" };
+  // erro vale mais que o número antigo: o selo não fica verde depois de uma leitura que falhou
+  const badge: BadgeSpec | null = overview.isError ? { tone: "bad", label: "Não foi possível carregar" }
+    : !g ? null
+      : g.pending_review > 0 ? { tone: "warn", label: `${count(g.pending_review)} esperando análise` }
+        : { tone: "good", label: "Nenhum esperando análise" };
 
-  const withCount = (label: string, c?: number) => (c === undefined ? label : `${label} · ${c.toLocaleString("pt-BR")}`);
-  const statusPills = useMemo(() => STATUS_PILLS.map((p) => ({ ...p, label: withCount(p.label, s?.[p.value]) })), [s]);
-  const classPills = useMemo(() => CLASS_PILLS.map((p) => ({ ...p, label: withCount(p.label, counts?.[p.value]) })), [counts]);
+  /* Fila: abre o mais antigo em revisão e, depois de cada decisão, o próximo. */
+  const openNext = async (skip?: string) => {
+    setFinding(true);
+    try {
+      const next = await fetchProducts({ status: "pending_review", cls: "all", search: "", page: 1, size: 2 });
+      const item = next.items.find((i) => i.id !== skip) ?? null;
+      if (!item) {
+        setOpen(null); setQueue(false);
+        toast.success(skip ? "Fila em dia: nenhum outro produto esperando análise." : "Nenhum produto esperando análise.");
+        return;
+      }
+      setOpen({ id: item.id, seed: item });
+      setQueue(true);
+    } catch (e) {
+      toast.error("Não foi possível abrir a fila.", { description: friendlyError(e, "Tente de novo em instantes.") });
+    } finally {
+      setFinding(false);
+    }
+  };
+  const onDecided = (_a: ProductAction, id: string) => { if (queue) void openNext(id); };
+
+  const tabs: ViewTab<StatusFilter>[] = STATUS_PILLS.map((p) => ({ value: p.value, label: p.label, count: s ? s[p.value] : null }));
+  const classOptions = CLASS_PILLS.map((p) => ({ value: p.value, label: counts && p.value !== "all" ? `${p.label} (${count(counts[p.value])})` : p.label }));
+  const columns = productColumns((p) => { setQueue(false); setOpen({ id: p.id, seed: p }); });
+  const pending = g?.pending_review ?? 0;
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader eyebrow="Conteúdo" title="Produtos" subtitle="Aprove o que entra no ar, tire o que não deveria estar e acompanhe as vendas de cada produto."
-        status={heroStatus} />
+    <AdminPage
+      title="Produtos"
+      description="Aprove o que entra no ar e tire o que não deveria estar."
+      badge={badge}
+      actions={<AdminButton variant="primary" busy={finding} disabled={!g || pending === 0} onClick={() => void openNext()}>{g && pending > 0 ? `Analisar fila (${count(pending)})` : "Analisar fila"}</AdminButton>}
+    >
+      <StatRow cols={4} label="Números da curadoria">
+        <Stat label="Esperando análise" value={g ? count(g.pending_review) : "—"} tone={g && g.pending_review > 0 ? "warn" : "neutral"}
+          hint={g ? (g.pending_review > 0 ? "Os mais antigos primeiro" : "Fila vazia") : dash} onClick={() => go("pending_review")} actionLabel="Ver os produtos em revisão" />
+        <Stat label="No ar" value={g ? count(g.active) : "—"} hint={g ? "Vendendo no checkout" : dash} onClick={() => go("active")} actionLabel="Ver os produtos no ar" />
+        <Stat label="Inativos" value={g ? count(g.inactive) : "—"} hint={g ? "Fora do ar" : dash} onClick={() => go("inactive")} actionLabel="Ver os produtos inativos" />
+        <Stat label="Apagados" value={g ? count(g.deleted) : "—"} hint={g ? "Dá para restaurar" : dash} onClick={() => go("deleted")} actionLabel="Ver os produtos apagados" />
+      </StatRow>
 
-      <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={Clock} label="Esperando análise" value={n(s?.pending_review)} tone={s && s.pending_review > 0 ? "warning" : "neutral"}
-          sub={s ? (s.pending_review > 0 ? "os mais antigos primeiro" : "fila vazia") : pending} />
-        <PremiumMetric icon={CheckCircle2} label="No ar" value={n(s?.active)} tone="success" sub={s ? "ativos no checkout" : pending} />
-        <PremiumMetric icon={PackageX} label="Inativos" value={n(s?.inactive)} sub={s ? "fora do ar" : pending} />
-        <PremiumMetric icon={Archive} label="Apagados" value={n(s?.deleted)} sub={s ? "dá para restaurar" : pending} />
-      </PremiumMetricGrid>
+      <ViewTabs<StatusFilter> label="Situação dos produtos" value={status} onChange={go} tabs={tabs} panelId="prod-lista" />
 
-      <PremiumPanel title="Produtos" icon={Package}>
-        <div className="mb-4 space-y-3">
-          <PremiumSegmented<StatusFilter> value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusPills} />
-          <div className="flex flex-wrap items-center gap-3">
-            <PremiumSegmented<ClassFilter> value={cls} onChange={(v) => { setCls(v); setPage(1); }} options={classPills} />
-            <div className="relative min-w-[240px] max-w-md flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input aria-label="Buscar produtos" placeholder="Produto, seller, e-mail ou código" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} style={{ paddingLeft: 40 }}
-                className="h-10 w-full rounded-xl border border-border bg-muted/30 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary/40 focus:outline-none" />
-            </div>
-            {filtersActive && <Button type="button" variant="ghost" size="sm" className="gap-1" onClick={clear}><X className="h-3.5 w-3.5" /> Limpar filtros</Button>}
-          </div>
-        </div>
+      <Toolbar end={<>
+        {filtersActive && <AdminButton variant="quiet" size="sm" onClick={clear}>Limpar filtros</AdminButton>}
+        {q.data && <ResultCount>{count(total)} {total === 1 ? "produto" : "produtos"}</ResultCount>}
+      </>}>
+        <SearchInput label="Buscar produto" placeholder="Produto, seller, e-mail ou código" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
+        <FilterSelect<ClassFilter> label="Filtrar por classe" value={cls} onChange={(v) => { setCls(v); setPage(1); }} options={classOptions} width={200} />
+      </Toolbar>
 
-        {q.isError && !q.isFetching ? (
-          <ErrorBlock title="Não foi possível carregar os produtos." error={q.error} onRetry={() => void q.refetch()} />
-        ) : q.isPending ? (
-          <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando os produtos…</p>
-        ) : items.length === 0 ? (
-          <div>
-            <PremiumEmpty icon={status === "deleted" ? Trash2 : ShieldCheck} title={filtersActive ? "Nada por aqui" : "Nenhum produto cadastrado ainda"}
-              subtitle={filtersActive ? "Nenhum produto bate com esses filtros." : "Quando um seller criar um produto, ele aparece aqui."} />
-            {filtersActive && <div className="-mt-8 pb-6 text-center"><Button type="button" variant="outline" size="sm" onClick={clear}>Limpar filtros</Button></div>}
-          </div>
-        ) : (
-          <div aria-busy={q.isPlaceholderData} className={q.isPlaceholderData ? "opacity-60 transition-opacity" : undefined}>
-            <ProductsTable rows={items} onOpen={(p) => setSelectedId(p.id)} />
-            <ProductsCards rows={items} onOpen={(p) => setSelectedId(p.id)} />
-            <AdminPager page={page} pageSize={PAGE_SIZE} totalCount={total} onPageChange={setPage} loading={q.isFetching} />
-          </div>
-        )}
-      </PremiumPanel>
+      <div id="prod-lista" role="tabpanel" aria-label="Lista de produtos">
+        <DataTable<ProductItem>
+          caption="Produtos"
+          columns={columns}
+          rows={items}
+          rowKey={(p) => p.id}
+          onRowClick={(p) => { setQueue(false); setOpen({ id: p.id, seed: p }); }}
+          rowLabel={productRowLabel}
+          rowTone={(p) => (needsLook(p) ? "warn" : undefined)}
+          cardMeta={productCardMeta}
+          loading={q.isPending}
+          stale={q.isPlaceholderData}
+          error={q.isError && !q.isFetching ? { title: "Não foi possível carregar os produtos.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch() } : null}
+          empty={<EmptyState icon={status === "deleted" ? Trash2 : Package}
+            title={filtersActive ? "Nenhum produto aqui" : "Nenhum produto cadastrado ainda"}
+            text={filtersActive ? "Nenhum produto bate com esses filtros." : "Quando um seller criar um produto, ele aparece aqui."}
+            action={filtersActive ? { label: "Limpar filtros", onClick: clear } : undefined} />}
+          footer={<Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} busy={q.isFetching} noun="produtos" />}
+        />
+      </div>
 
-      <ProductSheet id={selectedId} seed={seed} onClose={() => setSelectedId(null)} />
-    </div>
+      <ProductSheet id={open?.id ?? null} seed={open?.seed ?? null} onClose={() => { setOpen(null); setQueue(false); }} onDecided={onDecided} />
+    </AdminPage>
   );
 }

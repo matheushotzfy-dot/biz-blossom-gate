@@ -1,45 +1,50 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, BarChart3, Download, Loader2, Package, RefreshCw, Search, ShoppingCart, Undo2, Wallet, X } from "lucide-react";
+import { BarChart3, Download } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import AdminPager from "@/components/admin/AdminPager";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
+import {
+  AdminButton, AdminPage, DataTable, EmptyState, MoneyCell, Notice, Pager, ResultCount, SearchInput, Segmented, Stat, StatRow, StatusBadge, Toolbar, count, money,
+  type BadgeSpec, type Column, type InfoItem,
+} from "@/features/admin-ui";
 import { useDebouncedValue } from "@/features/admin-antifraud/antifraudModel";
 import { dateKey } from "@/features/admin-finance/overviewModel";
-import { ClassTag, Thumb, ToneTag } from "@/features/admin-products/parts";
-import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel, PremiumSegmented } from "@/pages/admin/tabs/AdminPremium";
-import { cn } from "@/lib/utils";
+import { ItemCell, NumCell, kitTone, plural } from "@/features/admin-products/catalog";
+import { ProductSheet } from "@/features/admin-products/ProductSheet";
+import { CLASS_INFO } from "@/features/admin-products/productsModel";
+import { friendlyError } from "@/lib/friendlyError";
 import { PAGE_SIZE, SORT_NOTE, SORT_PILLS, approval, parseTopProducts, pct, productStateLabel, share, ticket, topProductsCSV, type SortKey, type TopProduct } from "./topProductsModel";
 
 type Money = (v: number) => string;
-export interface TopProductsProps { dateRange: { from: Date; to: Date }; fmtCurrency: Money }
+export interface TopProductsProps { dateRange: { from: Date; to: Date }; fmtCurrency?: Money }
 
+const EXPORT_SIZE = 100;
+const EXPORT_PAGES = 20;
 const dm = (key: string) => key.split("-").reverse().join("/");
-const int = (v: number) => v.toLocaleString("pt-BR");
 
-/** Ranking de produtos do período escolhido no topo do painel. Tudo calculado no servidor, em dias de São Paulo. */
-export default function TopProductsCenter(props: TopProductsProps) {
-  // trocar o período recomeça a lista na primeira página
-  return <Center key={`${dateKey(props.dateRange.from)}:${dateKey(props.dateRange.to)}`} {...props} />;
+async function fetchRanking(from: string, to: string, sort: SortKey, search: string, page: number, size: number) {
+  const { data, error } = await supabase.rpc("get_admin_top_products" as never, { _from: from, _to: to, _search: search || null, _sort: sort, _page: page, _page_size: size } as never);
+  if (error) throw error;
+  return parseTopProducts(data);
 }
 
-function Center({ dateRange, fmtCurrency: money }: TopProductsProps) {
+/** Ranking de produtos do período escolhido no cabeçalho. Tudo calculado no servidor, em dias de São Paulo. */
+export default function TopProductsCenter({ dateRange }: TopProductsProps) {
   const from = dateKey(dateRange.from), to = dateKey(dateRange.to);
   const [sort, setSort] = useState<SortKey>("gross");
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search.trim());
   const [page, setPage] = useState(1);
+  const [open, setOpen] = useState<TopProduct | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  // trocar o período volta para a primeira página e mantém busca e ordenação (antes a tela inteira remontava)
+  useEffect(() => { setPage(1); }, [from, to]);
 
   const q = useQuery({
     queryKey: ["admin-top-products", from, to, sort, debounced, page],
     staleTime: 60_000,
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_admin_top_products" as never, { _from: from, _to: to, _search: debounced || null, _sort: sort, _page: page, _page_size: PAGE_SIZE } as never);
-      if (error) throw error;
-      return parseTopProducts(data);
-    },
+    queryFn: () => fetchRanking(from, to, sort, debounced, page, PAGE_SIZE),
     placeholderData: keepPreviousData,
   });
 
@@ -47,221 +52,143 @@ function Center({ dateRange, fmtCurrency: money }: TopProductsProps) {
   const items = data?.items ?? [];
   const s = data?.summary;
   const totalGross = s?.gross ?? 0;
-  const filtersActive = !!debounced || sort !== "gross";
-  const clear = () => { setSort("gross"); setSearch(""); setPage(1); };
-  const n = (v?: number) => (v === undefined ? "—" : int(v));
-  const pending = q.isError ? "Indisponível" : "Carregando…";
-  const podium = useMemo(() => (page === 1 && !debounced && sort !== "risk" ? items.slice(0, 3) : []), [items, page, debounced, sort]);
+  const searching = !!debounced;
+  const periodText = from === to ? `em ${dm(from)}` : `de ${dm(from)} a ${dm(to)}`;
+  const dash = q.isError ? "Indisponível" : "Carregando";
 
-  const heroStatus = !s ? (q.isError ? { tone: "destructive" as const, label: "Não foi possível carregar" } : { tone: "neutral" as const, label: "Carregando…" })
-    : s.sales === 0 ? { tone: "neutral" as const, label: "Nenhuma venda no período" }
-      : { tone: s.chargebacks > 0 ? "warning" as const : "success" as const, label: `${int(s.sales)} ${s.sales === 1 ? "venda" : "vendas"} em ${int(s.selling)} ${s.selling === 1 ? "produto" : "produtos"}` };
+  const badge: BadgeSpec | null = q.isError ? { tone: "bad", label: "Não foi possível carregar" }
+    : !s ? null
+      : s.sales === 0 ? { tone: "neutral", label: "Nenhuma venda no período" }
+        : { tone: "neutral", label: `${plural(s.sales, "venda", "vendas")} em ${plural(s.selling, "produto", "produtos")}` };
 
-  const exportPage = () => {
-    if (!data || !items.length || q.isFetching) return;
-    const blob = new Blob([topProductsCSV(items, from, to, totalGross)], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = `top-produtos-${from}-${to}-pagina-${page}.csv`;
-    a.click(); URL.revokeObjectURL(url);
+  const exportAll = async () => {
+    if (!data || data.total === 0) { toast.error("Não há produtos para exportar neste período."); return; }
+    setExporting(true);
+    try {
+      const rows: TopProduct[] = [];
+      const pages = Math.min(EXPORT_PAGES, Math.ceil(data.total / EXPORT_SIZE));
+      for (let pg = 1; pg <= pages; pg++) {
+        const res = await fetchRanking(from, to, sort, debounced, pg, EXPORT_SIZE);
+        rows.push(...res.items);
+        if (res.items.length < EXPORT_SIZE) break;
+      }
+      const csv = topProductsCSV(rows, from, to, totalGross, { rank: !searching });
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = `ranking-produtos-${from}-${to}.csv`; a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (rows.length < data.total) toast.warning(`${count(rows.length)} de ${count(data.total)} produtos exportados (limite de ${count(EXPORT_SIZE * EXPORT_PAGES)}). Estreite o período ou a busca para o resto.`);
+      else toast.success(`${plural(rows.length, "produto exportado", "produtos exportados")}.`);
+    } catch (e) {
+      toast.error("Não foi possível exportar. Nada foi baixado.", { description: friendlyError(e, "Tente de novo em instantes.") });
+    } finally {
+      setExporting(false);
+    }
   };
 
-  const actions = (
-    <div className="flex flex-wrap gap-2">
-      <Button type="button" variant="outline" size="sm" className="gap-2" disabled={q.isFetching} onClick={() => void q.refetch()}>
-        <RefreshCw className={cn("h-4 w-4", q.isFetching && "animate-spin")} /> Atualizar
-      </Button>
-      <Button type="button" variant="outline" size="sm" className="gap-2" disabled={!items.length || q.isFetching || q.isError} onClick={exportPage}>
-        <Download className="h-4 w-4" /> CSV desta página
-      </Button>
-    </div>
-  );
+  const columns = useMemo<Column<TopProduct>[]>(() => {
+    const cols: Column<TopProduct>[] = [
+      {
+        key: "product", header: searching ? "Produto" : "Posição e produto", cell: (p) => (
+          <span className="cat-ranked">
+            {/* com busca a posição do servidor é a posição dentro da busca: melhor não mostrar */}
+            {!searching && <span className="cat-rank" data-top={p.rank <= 3 ? "true" : undefined}>{p.rank}º</span>}
+            <ItemCell url={p.image_url} name={p.name} sub={p.seller_name} />
+          </span>
+        ),
+      },
+      {
+        key: "state", header: "Situação", card: "hide", cell: (p) => {
+          const st = productStateLabel(p);
+          return (
+            <span className="cat-state-tags">
+              <StatusBadge tone={p.deleted ? "bad" : st ? "warn" : "good"}>{st ?? "No ar"}</StatusBadge>
+              {p.classification !== "white" && <StatusBadge tone={kitTone(CLASS_INFO[p.classification].tone)}>{CLASS_INFO[p.classification].label}</StatusBadge>}
+            </span>
+          );
+        },
+      },
+      { key: "sales", header: "Vendas", align: "end", cell: (p) => <NumCell value={count(p.sales)} sub={p.buyers > 0 ? plural(p.buyers, "comprador", "compradores") : undefined} /> },
+      { key: "gross", header: "Faturamento", align: "end", card: "aside", cell: (p) => <MoneyCell value={money(p.gross)} sub={`${pct(share(p.gross, totalGross))} do total`} /> },
+      { key: "approval", header: "Aprovação", align: "end", cell: (p) => <NumCell value={pct(approval(p))} sub={`de ${plural(p.attempts, "tentativa", "tentativas")}`} /> },
+      {
+        key: "issues", header: "Contestações", align: "end", cell: (p) => p.chargebacks === 0 && p.refunds === 0
+          ? <NumCell value="Nenhuma" tone="soft" />
+          : <NumCell value={p.chargebacks > 0 ? plural(p.chargebacks, "chargeback", "chargebacks") : plural(p.refunds, "reembolso", "reembolsos")} tone={p.chargebacks > 0 ? "bad" : undefined}
+            sub={p.chargebacks > 0 && p.refunds > 0 ? plural(p.refunds, "reembolso", "reembolsos") : undefined} />,
+      },
+    ];
+    return cols;
+  }, [searching, totalGross]);
+
+  const period = open ? {
+    title: `No período (${from === to ? dm(from) : `${dm(from)} a ${dm(to)}`})`,
+    items: [
+      { label: "Posição no ranking", value: `${open.rank}º por ${SORT_PILLS.find((o) => o.value === sort)?.label.toLowerCase()}`, hidden: searching },
+      { label: "Vendas pagas", value: `${count(open.sales)} de ${plural(open.attempts, "tentativa", "tentativas")}`, strong: true },
+      { label: "Compradores", value: count(open.buyers) },
+      { label: "Faturamento", value: money(open.gross) },
+      { label: "Líquido do seller", value: money(open.net) },
+      { label: "Taxas", value: money(open.fees) },
+      { label: "Ticket médio", value: money(ticket(open)) },
+      { label: "Aprovação", value: pct(approval(open)) },
+      { label: "Reembolsos", value: `${count(open.refunds)}, ${money(open.refunded)}`, tone: "warn", hidden: open.refunds === 0 },
+      { label: "Chargebacks", value: `${count(open.chargebacks)}, ${money(open.chargeback_amount)}`, tone: "bad", hidden: open.chargebacks === 0 },
+      { label: "Parte do faturamento", value: pct(share(open.gross, totalGross)) },
+    ] as InfoItem[],
+  } : null;
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader eyebrow="Conteúdo" title="Top Produtos" subtitle={`Quais produtos mais venderam ${from === to ? `em ${dm(from)}` : `de ${dm(from)} a ${dm(to)}`}, no horário de Brasília.`} status={heroStatus} actions={actions} />
-
-      <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={Wallet} label="Faturamento" value={s ? money(s.gross) : "—"} tone="primary" sub={s ? `${money(s.net)} líquido` : pending} />
-        <PremiumMetric icon={ShoppingCart} label="Vendas pagas" value={n(s?.sales)} tone="success" sub={s ? `ticket médio ${money(s.sales ? s.gross / s.sales : 0)}` : pending} />
-        <PremiumMetric icon={Undo2} label="Reembolsos" value={n(s?.refunds)} tone={s && s.refunds > 0 ? "warning" : "neutral"} sub={s ? (s.refunds > 0 ? `${money(s.refunded)} devolvidos` : "nenhum no período") : pending} />
-        <PremiumMetric icon={AlertTriangle} label="Chargebacks" value={n(s?.chargebacks)} tone={s && s.chargebacks > 0 ? "destructive" : "neutral"} sub={s ? (s.chargebacks > 0 ? `${money(s.chargeback_amount)} contestados` : "nenhum no período") : pending} />
-      </PremiumMetricGrid>
-
-      {podium.length > 0 && !q.isError && (
-        <ol aria-label="Os três primeiros do ranking" className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[repeat(3,minmax(0,1fr))]">
-          {podium.map((p) => <PodiumCard key={p.product_id} p={p} totalGross={totalGross} money={money} />)}
-        </ol>
-      )}
-
-      <PremiumPanel title="Ranking completo" icon={BarChart3}>
-        <div className="mb-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <PremiumSegmented<SortKey> value={sort} onChange={(v) => { setSort(v); setPage(1); }} options={SORT_PILLS} />
-            <div className="relative min-w-[240px] max-w-md flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input aria-label="Buscar no ranking" placeholder="Produto, seller, e-mail ou código" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} style={{ paddingLeft: 40 }}
-                className="h-10 w-full rounded-xl border border-border bg-muted/30 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary/40 focus:outline-none" />
-            </div>
-            {filtersActive && <Button type="button" variant="ghost" size="sm" className="gap-1" onClick={clear}><X className="h-3.5 w-3.5" /> Limpar filtros</Button>}
-          </div>
-          <p className="text-[13px] text-muted-foreground">{SORT_NOTE[sort]}</p>
-        </div>
-
-        {q.isError && !q.isFetching ? (
-          <ErrorBlock title="Não foi possível carregar o ranking." error={q.error} onRetry={() => void q.refetch()} />
-        ) : q.isPending ? (
-          <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando o ranking…</p>
-        ) : items.length === 0 ? (
-          <div>
-            <PremiumEmpty icon={Package} title={debounced ? "Nada por aqui" : "Nenhuma venda no período"}
-              subtitle={debounced ? "Nenhum produto com venda no período bate com essa busca." : "Quando um produto vender nesse período, ele entra no ranking. Troque as datas no topo do painel para ver outros dias."} />
-            {filtersActive && <div className="-mt-8 pb-6 text-center"><Button type="button" variant="outline" size="sm" onClick={clear}>Limpar filtros</Button></div>}
-          </div>
-        ) : (
-          <div aria-busy={q.isPlaceholderData} className={q.isPlaceholderData ? "opacity-60 transition-opacity" : undefined}>
-            <RankTable rows={items} totalGross={totalGross} money={money} />
-            <RankCards rows={items} totalGross={totalGross} money={money} />
-            <AdminPager page={page} pageSize={PAGE_SIZE} totalCount={data?.total ?? 0} onPageChange={setPage} loading={q.isFetching} />
-          </div>
-        )}
-      </PremiumPanel>
+    <AdminPage
+      title="Ranking de produtos"
+      description={`Quais produtos mais venderam ${periodText}, no horário de Brasília.`}
+      badge={badge}
+      actions={<AdminButton variant="primary" icon={Download} busy={exporting} disabled={q.isError || !data || data.total === 0} onClick={() => void exportAll()}>{exporting ? "Exportando" : "Exportar CSV"}</AdminButton>}
+    >
+      <StatRow cols={4} label="Números do período">
+        <Stat label="Faturamento" value={s ? money(s.gross) : "—"} hint={s ? `${money(s.net)} líquido` : dash} />
+        <Stat label="Vendas pagas" value={s ? count(s.sales) : "—"} hint={s ? `Ticket médio de ${money(s.sales ? s.gross / s.sales : 0)}` : dash} />
+        <Stat label="Reembolsos" value={s ? count(s.refunds) : "—"} tone={s && s.refunds > 0 ? "warn" : "neutral"} hint={s ? (s.refunds > 0 ? `${money(s.refunded)} devolvidos` : "Nenhum no período") : dash} />
+        <Stat label="Chargebacks" value={s ? count(s.chargebacks) : "—"} tone={s && s.chargebacks > 0 ? "bad" : "neutral"} hint={s ? (s.chargebacks > 0 ? `${money(s.chargeback_amount)} contestados` : "Nenhum no período") : dash} />
+      </StatRow>
 
       {data && !q.isError && (
-        <p className="text-[12.5px] text-muted-foreground">
-          Os totais de cima são de toda a operação no período, sem depender da busca. Conta como venda o que está pago agora; reembolso e chargeback contam pelo status atual da venda. Vendas simuladas ficam de fora.
-          {data.summary.without_sales > 0 ? ` ${int(data.summary.without_sales)} ${data.summary.without_sales === 1 ? "produto teve tentativas e nenhuma venda" : "produtos tiveram tentativas e nenhuma venda"} no período, e por isso não aparece${data.summary.without_sales === 1 ? "" : "m"} no ranking.` : ""}
-          {data.generatedAt ? ` Consultado em ${new Date(data.generatedAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}.` : ""}
-        </p>
+        <Notice tone="info" details={<>
+          <p>Os números de cima somam todos os produtos do período, sem depender da busca. Conta como venda o que está pago agora; reembolso e chargeback contam pelo status atual da venda, e venda em disputa fica fora das três contas. Vendas simuladas ficam de fora.</p>
+          <p style={{ marginTop: 6 }}>Aprovação é a parte das tentativas que chegou a ser paga, inclusive as que depois foram reembolsadas ou contestadas.{data.generatedAt ? ` Consultado às ${new Date(data.generatedAt).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" })}.` : ""}</p>
+        </>}>
+          {s && s.without_sales > 0
+            ? `${plural(s.without_sales, "produto teve", "produtos tiveram")} tentativas e nenhuma venda paga no período e ${s.without_sales === 1 ? "fica" : "ficam"} fora do ranking.`
+            : "Só entram no ranking produtos com pelo menos uma venda paga no período."}
+        </Notice>
       )}
-    </div>
-  );
-}
 
-function PodiumCard({ p, totalGross, money }: { p: TopProduct; totalGross: number; money: Money }) {
-  const first = p.rank === 1;
-  return (
-    <li className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 rounded-[16px] border bg-card p-5 md:grid-cols-[repeat(2,minmax(0,1fr))] md:items-center md:gap-x-8 xl:grid-cols-[minmax(0,1fr)]", first ? "border-primary/50 shadow-sm" : "border-border/60")}>
-      <div className="flex min-w-0 items-center gap-3">
-        <Thumb url={p.image_url} name={p.name} size={52} />
-        <div className="min-w-0">
-          <p className={cn("text-[13px] font-semibold tabular-nums", first ? "text-primary" : "text-muted-foreground")}>{p.rank}º lugar</p>
-          <p className="line-clamp-2 text-[15px] font-semibold leading-snug text-foreground" title={p.name}>{p.name}</p>
-          <p className="truncate text-[13px] text-muted-foreground">{p.seller_name}</p>
-        </div>
+      <Toolbar end={q.data && <ResultCount>{plural(q.data.total, "produto", "produtos")}</ResultCount>}>
+        <SearchInput label="Buscar no ranking" placeholder="Produto, seller, e-mail ou código" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
+        <Segmented<SortKey> label="Ordenar o ranking" value={sort} onChange={(v) => { setSort(v); setPage(1); }} options={SORT_PILLS} />
+      </Toolbar>
+
+      <div role="region" aria-label="Ranking">
+        <DataTable<TopProduct>
+          caption={`Ranking de produtos, ${SORT_NOTE[sort].toLowerCase()}`}
+          columns={columns}
+          rows={items}
+          rowKey={(p) => p.product_id}
+          onRowClick={setOpen}
+          rowLabel={(p) => `Abrir ${p.name}, de ${p.seller_name}`}
+          cardMeta={(p) => <><StatusBadge tone={p.deleted ? "bad" : productStateLabel(p) ? "warn" : "good"}>{productStateLabel(p) ?? "No ar"}</StatusBadge></>}
+          loading={q.isPending}
+          stale={q.isPlaceholderData}
+          error={q.isError && !q.isFetching ? { title: "Não foi possível carregar o ranking.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch() } : null}
+          empty={<EmptyState icon={BarChart3} title={searching ? "Nenhum produto aqui" : "Nenhuma venda no período"}
+            text={searching ? "Nenhum produto com venda no período bate com essa busca." : "Quando um produto vender nesse período, ele entra no ranking. Troque o período no cabeçalho para ver outros dias."}
+            action={searching ? { label: "Limpar busca", onClick: () => setSearch("") } : undefined} />}
+          footer={<Pager page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} onPage={setPage} busy={q.isFetching} noun="produtos" />}
+        />
       </div>
-      <div className="space-y-3">
-        <div>
-          <p className="font-display text-[26px] font-semibold leading-none tabular-nums text-foreground">{money(p.gross)}</p>
-          <p className="mt-1.5 text-[13px] text-muted-foreground">{int(p.sales)} {p.sales === 1 ? "venda" : "vendas"}, ticket médio {money(ticket(p))}</p>
-        </div>
-        <ShareBar value={share(p.gross, totalGross)} long />
-      </div>
-      <div className="md:col-span-2 xl:col-span-1 empty:hidden"><Flags p={p} /></div>
-    </li>
-  );
-}
 
-function ShareBar({ value, long }: { value: number; long?: boolean }) {
-  const width = `${Math.min(100, Math.max(value > 0 ? 2 : 0, value))}%`;
-  return (
-    <div title="Parte do faturamento de todos os produtos no período">
-      <div className="flex items-center gap-2.5">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted/60" aria-hidden>
-          <div className="h-full rounded-full bg-primary" style={{ width }} />
-        </div>
-        {!long && <span className="w-[52px] shrink-0 text-right text-[13px] tabular-nums text-muted-foreground">{pct(value)}</span>}
-      </div>
-      {long && <p className="mt-1.5 text-[13px] text-muted-foreground">{pct(value)} do faturamento do período</p>}
-    </div>
-  );
-}
-
-/** Situação do produto e contestações, só quando há algo a dizer. */
-function Flags({ p }: { p: TopProduct }) {
-  const state = productStateLabel(p);
-  if (!state && p.classification === "white" && p.refunds === 0 && p.chargebacks === 0) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {state && <ToneTag tone={p.deleted ? "destructive" : "warning"}>{state}</ToneTag>}
-      {p.classification !== "white" && <ClassTag value={p.classification} />}
-      {p.chargebacks > 0 && <ToneTag tone="destructive">{p.chargebacks} {p.chargebacks === 1 ? "chargeback" : "chargebacks"}</ToneTag>}
-      {p.refunds > 0 && <ToneTag tone="neutral">{p.refunds} {p.refunds === 1 ? "reembolso" : "reembolsos"}</ToneTag>}
-    </div>
-  );
-}
-
-const Name = ({ p }: { p: TopProduct }) => (
-  <div className="flex min-w-0 items-center gap-3">
-    <Thumb url={p.image_url} name={p.name} size={40} />
-    <div className="min-w-0">
-      <p className="truncate text-[14px] font-semibold text-foreground" title={p.name}>{p.name}</p>
-      <p className="truncate text-[13px] text-muted-foreground" title={p.seller_email ?? undefined}>{p.seller_name}</p>
-    </div>
-  </div>
-);
-
-const Rank = ({ n }: { n: number }) => <span className="text-[14px] font-semibold tabular-nums text-muted-foreground">{n}º</span>;
-
-function Issues({ p }: { p: TopProduct }) {
-  if (p.chargebacks === 0 && p.refunds === 0) return <span className="text-[13px] text-muted-foreground">Nenhuma</span>;
-  return (
-    <div className="space-y-0.5 text-[13px]">
-      {p.chargebacks > 0 && <p className="font-semibold text-destructive">{p.chargebacks} {p.chargebacks === 1 ? "chargeback" : "chargebacks"}</p>}
-      {p.refunds > 0 && <p className="text-muted-foreground">{p.refunds} {p.refunds === 1 ? "reembolso" : "reembolsos"}</p>}
-    </div>
-  );
-}
-
-function RankTable({ rows, totalGross, money }: { rows: TopProduct[]; totalGross: number; money: Money }) {
-  return (
-    <div className="hidden overflow-x-auto rounded-[12px] border border-border/60 xl:block">
-      <table className="w-full border-collapse text-left">
-        <thead><tr className="border-b border-border bg-muted/25 text-[12px] font-medium text-muted-foreground">
-          {["", "Produto e seller", "Vendas", "Faturamento", "Aprovação", "Contestações", "Participação"].map((h, i) => <th key={h + i} className="whitespace-nowrap px-4 py-3">{h}</th>)}
-        </tr></thead>
-        <tbody>
-          {rows.map((p) => (
-            <tr key={p.product_id} className={cn("border-b border-border/40 align-middle last:border-b-0", p.deleted && "opacity-75")}>
-              <td className="w-10 px-4 py-3"><Rank n={p.rank} /></td>
-              <td className="max-w-[300px] px-4 py-3">
-                <Name p={p} />
-                {(productStateLabel(p) || p.classification !== "white") && <div className="mt-1.5 pl-[52px]"><Flags p={{ ...p, refunds: 0, chargebacks: 0 }} /></div>}
-              </td>
-              <td className="whitespace-nowrap px-4 py-3"><p className="text-[14px] font-semibold tabular-nums text-foreground">{int(p.sales)}</p><p className="text-[12.5px] tabular-nums text-muted-foreground">ticket {money(ticket(p))}</p></td>
-              <td className="whitespace-nowrap px-4 py-3"><p className="text-[14px] font-semibold tabular-nums text-foreground">{money(p.gross)}</p><p className="text-[12.5px] tabular-nums text-muted-foreground">{money(p.net)} líquido</p></td>
-              <td className="whitespace-nowrap px-4 py-3 text-[14px] tabular-nums text-muted-foreground" title={`${int(p.sales)} pagas em ${int(p.attempts)} tentativas`}>{pct(approval(p))}</td>
-              <td className="whitespace-nowrap px-4 py-3"><Issues p={p} /></td>
-              <td className="min-w-[200px] px-4 py-3"><ShareBar value={share(p.gross, totalGross)} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function RankCards({ rows, totalGross, money }: { rows: TopProduct[]; totalGross: number; money: Money }) {
-  return (
-    <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))] xl:hidden">
-      {rows.map((p) => (
-        <li key={p.product_id} className={cn("flex min-w-0 flex-col gap-3 rounded-[12px] border border-border/60 p-4", p.deleted && "opacity-75")}>
-          <div className="flex items-start gap-3">
-            <div className="pt-2.5"><Rank n={p.rank} /></div>
-            <div className="min-w-0 flex-1"><Name p={p} /></div>
-          </div>
-          <Flags p={{ ...p, refunds: 0, chargebacks: 0 }} />
-          <dl className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-3 border-t border-border/40 pt-3">
-            <div className="min-w-0"><dt className="text-[12px] text-muted-foreground">Vendas</dt><dd className="text-[14px] font-semibold tabular-nums text-foreground">{int(p.sales)}</dd></div>
-            <div className="min-w-0"><dt className="text-[12px] text-muted-foreground">Faturamento</dt><dd className="break-words text-[14px] font-semibold tabular-nums text-foreground">{money(p.gross)}</dd></div>
-            <div className="min-w-0"><dt className="text-[12px] text-muted-foreground">Líquido</dt><dd className="break-words text-[14px] tabular-nums text-foreground">{money(p.net)}</dd></div>
-            <div className="min-w-0"><dt className="text-[12px] text-muted-foreground">Ticket médio</dt><dd className="break-words text-[14px] tabular-nums text-foreground">{money(ticket(p))}</dd></div>
-            <div className="min-w-0"><dt className="text-[12px] text-muted-foreground">Aprovação</dt><dd className="text-[14px] tabular-nums text-foreground">{pct(approval(p))}</dd></div>
-            <div className="min-w-0"><dt className="text-[12px] text-muted-foreground">Contestações</dt><dd><Issues p={p} /></dd></div>
-          </dl>
-          <ShareBar value={share(p.gross, totalGross)} />
-        </li>
-      ))}
-    </ul>
+      <ProductSheet id={open?.product_id ?? null} onClose={() => setOpen(null)} initialView="sales" period={period}
+        seed={open ? { name: open.name, seller_name: open.seller_name, status: open.product_status, deleted_at: open.deleted ? "apagado" : null, created_at: "" } : null} />
+    </AdminPage>
   );
 }

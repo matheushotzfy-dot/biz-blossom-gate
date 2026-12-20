@@ -109,8 +109,15 @@ export function discountLabel(c: { discount_type: string; discount_value: number
   return `${c.discount_value.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
 }
 
-/** Cupom de 100% entrega o produto de graça: vale destacar para o admin. */
+/** Cupom de 100%: o checkout derruba o preço para R$ 0,01 (`validate_coupon` sempre deixa um centavo). */
 export const isFullDiscount = (c: { discount_type: string; discount_value: number }) => c.discount_type === "percentage" && c.discount_value >= 100;
+
+/**
+ * Zera o preço: 100% ou valor fixo igual ou maior que o preço do produto (quando o preço é conhecido).
+ * Em qualquer caso o comprador paga R$ 0,01.
+ */
+export const zeroesPrice = (c: { discount_type: string; discount_value: number }, price?: number | null) =>
+  isFullDiscount(c) || (c.discount_type === "fixed" && price != null && price > 0 && c.discount_value >= price);
 
 /** "38 de 100 usos" com limite, "2 usos" sem limite. */
 export const usesLabel = (c: { current_uses: number; max_uses: number | null }) =>
@@ -141,6 +148,7 @@ export function historyLabel(action: string): string {
   }
 }
 
+export const RELEASE_PRESETS = ["Seller explicou e foi combinado", "Análise concluída sem problema", "Pausa feita por engano"];
 export const HOLD_PRESETS = ["Desconto usado para fraude", "Autocompra do seller", "Cupom de 100% sem justificativa", "Denúncia de comprador", "Desconto acima do combinado"];
 export const REASON_MIN = 5;
 export const checkReason = (text: string) => (text.trim().length < REASON_MIN ? `Escreva o motivo (mínimo ${REASON_MIN} caracteres).` : null);

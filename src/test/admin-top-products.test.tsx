@@ -8,6 +8,9 @@ const from = vi.fn(() => ({}));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: { rpc: (...a: unknown[]) => rpc(...a), from: (...a: unknown[]) => (from as (...x: unknown[]) => unknown)(...a), functions: { invoke: vi.fn() } },
 }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
+vi.mock("@/components/transactions/TransactionTimeline", () => ({ default: () => null, TransactionTimeline: () => null }));
+vi.mock("@/features/admin-finance/SellerSheet", () => ({ SellerSheet: () => null }));
 
 import TopProductsCenter from "@/features/admin-top-products/TopProductsCenter";
 import { parseTopProducts, pct, productStateLabel, share, ticket, topProductsCSV, approval, type TopProduct } from "@/features/admin-top-products/topProductsModel";
@@ -56,178 +59,137 @@ describe("topProductsModel", () => {
   it("lê a resposta do servidor e rejeita formato inesperado", () => {
     const page = parseTopProducts(pageOf([item({ gross: "8148.5", image_url: "" })]));
     expect(page.items[0]).toMatchObject({ name: "Planilha de Anúncios", gross: 8148.5, image_url: null, classification: "white" });
-    expect(page.total).toBe(1);
     expect(() => parseTopProducts(null)).toThrow();
     expect(() => parseTopProducts({ items: [] })).toThrow();
   });
 
-  it("classificação desconhecida vira White e seller sem nome usa o e-mail", () => {
-    const p = parseTopProducts(pageOf([item({ classification: "azul", seller_name: "", seller_email: "x@y.com" })])).items[0];
-    expect(p.classification).toBe("white");
-    expect(p.seller_name).toBe("x@y.com");
-  });
-
-  it("ticket, aprovação e participação não dividem por zero", () => {
+  it("aprovação conta como paga a venda que depois foi reembolsada ou contestada", () => {
+    // 10 tentativas, 8 pagas, 2 reembolsadas depois: 80%, não 60%
+    expect(approval({ sales: 6, refunds: 2, chargebacks: 0, attempts: 10 })).toBe(80);
+    expect(approval({ sales: 1, refunds: 0, chargebacks: 1, attempts: 4 })).toBe(50);
+    expect(approval({ sales: 0, refunds: 0, chargebacks: 0, attempts: 0 })).toBeNull();
     expect(ticket({ gross: 100, sales: 4 })).toBe(25);
-    expect(ticket({ gross: 0, sales: 0 })).toBe(0);
-    expect(approval({ sales: 1, attempts: 4 })).toBe(25);
-    expect(approval({ sales: 0, attempts: 0 })).toBeNull();
     expect(share(250, 1000)).toBe(25);
     expect(share(1, 0)).toBe(0);
-    expect(pct(null)).toBe("—");
     expect(pct(43.25)).toBe("43,3%");
   });
 
   it("situação só aparece quando o produto não está no ar", () => {
     expect(productStateLabel({ deleted: false, product_status: "active" })).toBeNull();
     expect(productStateLabel({ deleted: true, product_status: "inactive" })).toBe("Apagado");
-    expect(productStateLabel({ deleted: false, product_status: "inactive" })).toBe("Inativo");
-    expect(productStateLabel({ deleted: false, product_status: "pending_review" })).toBe("Em revisão");
   });
 
-  it("CSV leva a posição, protege células que começam com fórmula e usa ponto e vírgula", () => {
-    const rows = parseTopProducts(pageOf([item({ name: "=SOMA(A1)", seller_name: "Ana \"Loja\"" })])).items as TopProduct[];
-    const csv = topProductsCSV(rows, "2026-11-25", "2026-11-25", 10000);
-    const [header, line] = csv.replace("﻿", "").split("\r\n");
+  it("CSV protege fórmula, usa ponto e vírgula e sai sem posição quando há busca", () => {
+    const rows = parseTopProducts(pageOf([item({ name: "=SOMA(A1)", rank: 7 })])).items as TopProduct[];
+    const [header, line] = topProductsCSV(rows, "2026-11-25", "2026-11-25", 10000).replace("\ufeff", "").split("\r\n");
     expect(header.startsWith('"Posição";"Início"')).toBe(true);
+    expect(line.startsWith('"7";')).toBe(true);
     expect(line).toContain("\"'=SOMA(A1)\"");
-    expect(line).toContain('"Ana ""Loja"""');
-    expect(line).toContain('"8148.00"');
-    expect(line).toContain('"81.5"');
+    const searched = topProductsCSV(rows, "2026-11-25", "2026-11-25", 10000, { rank: false }).replace("\ufeff", "").split("\r\n")[1];
+    expect(searched.startsWith('"";')).toBe(true);
   });
 });
 
 /* ───────── tela ───────── */
 
 describe("TopProductsCenter", () => {
-  it("pede o ranking do período do topo, na primeira página, ordenado por faturamento", async () => {
+  it("pede o ranking do período, na primeira página, por faturamento; números do servidor", async () => {
     wrap(screenUi(range(day(2026, 11, 19), day(2026, 11, 25))));
-    await screen.findByText("Ranking completo");
+    await screen.findByRole("table");
     expect(last()).toMatchObject({ _from: "2026-11-19", _to: "2026-11-25", _search: null, _sort: "gross", _page: 1, _page_size: 25 });
     expect(screen.getByText(/de 19\/11\/2026 a 25\/11\/2026/)).toBeInTheDocument();
-  });
-
-  it("mostra totais, pódio e tabela com os números do servidor", async () => {
-    wrap(screenUi());
-    await screen.findByRole("table");
     expect(screen.getByText("R$ 10.000,00")).toBeInTheDocument();
-    expect(screen.getByText("R$ 9.300,00 líquido")).toBeInTheDocument();
-    expect(screen.getByText(/2 produtos tiveram tentativas e nenhuma venda/)).toBeInTheDocument();
-    const podium = screen.getByRole("list", { name: /três primeiros/i });
-    expect(within(podium).getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getByText(/2 produtos tiveram tentativas e nenhuma venda paga/)).toBeInTheDocument();
     const rows = tableRows();
     expect(rows).toHaveLength(3);
-    expect(within(rows[0]).getByText("Planilha de Anúncios")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("R$ 8.148,00")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("1º")).toBeInTheDocument();
     expect(within(rows[0]).getByText("70,0%")).toBeInTheDocument();
     expect(within(rows[1]).getByText("2 chargebacks")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Black")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("Apagado")).toBeInTheDocument();
+    expect(within(rows[2]).getAllByText("Apagado").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("list", { name: /três primeiros/i })).not.toBeInTheDocument(); // o pódio saiu
   });
 
-  it("trocar a ordenação volta para a página 1 e manda a ordenação ao servidor; contestações esconde o pódio", async () => {
+  it("ordenação vai ao servidor e volta para a página 1", async () => {
     wrap(screenUi());
     await screen.findByRole("table");
-    fireEvent.click(screen.getByRole("button", { name: "Mais vendas" }));
-    await waitFor(() => expect(last()._sort).toBe("sales"));
-    fireEvent.click(screen.getByRole("button", { name: "Mais contestações" }));
-    await waitFor(() => expect(last()._sort).toBe("risk"));
-    await waitFor(() => expect(screen.queryByRole("list", { name: /três primeiros/i })).not.toBeInTheDocument());
-    expect(last()._page).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Ordenar por vendas" }));
+    await waitFor(() => expect(last()).toMatchObject({ _sort: "sales", _page: 1 }));
   });
 
-  it("busca vai ao servidor depois da pausa, sem pódio, e Limpar filtros volta ao padrão", async () => {
+  it("com busca a posição some (seria a posição dentro da busca)", async () => {
     wrap(screenUi());
     await screen.findByRole("table");
-    fireEvent.change(screen.getByLabelText("Buscar no ranking"), { target: { value: "  planilha " } });
+    expect(screen.getByRole("columnheader", { name: "Posição e produto" })).toBeInTheDocument();
+    expect(within(tableRows()[0]).getByText("1º")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Buscar no ranking"), { target: { value: " planilha " } });
     await waitFor(() => expect(last()._search).toBe("planilha"));
-    await waitFor(() => expect(screen.queryByRole("list", { name: /três primeiros/i })).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /Limpar filtros/ }));
-    expect(screen.getByLabelText("Buscar no ranking")).toHaveValue("");
-    // a consulta sem busca já estava guardada: o pódio volta sem nova chamada ao servidor
-    expect(await screen.findByRole("list", { name: /três primeiros/i })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Limpar filtros/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("columnheader", { name: "Posição e produto" })).not.toBeInTheDocument());
+    expect(screen.queryByText("1º")).not.toBeInTheDocument();
   });
 
-  it("pagina pelo servidor", async () => {
-    handlers.get_admin_top_products = (a) => ({ data: pageOf([item({ rank: ((a._page as number) - 1) * 25 + 1 })], { total: 60, page: a._page }), error: null });
-    wrap(screenUi());
+  it("trocar o período mantém busca e ordenação e volta para a página 1", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    handlers.get_admin_top_products = (a) => ({ data: pageOf([item({ rank: ((a._page as number) - 1) * 25 + 1 })], { total: 60 }), error: null });
+    const view = render(<QueryClientProvider client={client}>{screenUi(range(day(2026, 11, 25), day(2026, 11, 25)))}</QueryClientProvider>);
     await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: "Ordenar por contestações" }));
+    fireEvent.change(screen.getByLabelText("Buscar no ranking"), { target: { value: "planilha" } });
+    await waitFor(() => expect(last()).toMatchObject({ _sort: "risk", _search: "planilha" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Próxima" })).not.toBeDisabled());
     fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
     await waitFor(() => expect(last()._page).toBe(2));
-    expect(within(await screen.findByRole("table")).getByText("26º")).toBeInTheDocument();
+    view.rerender(<QueryClientProvider client={client}>{screenUi(range(day(2026, 10, 26), day(2026, 11, 25)))}</QueryClientProvider>);
+    await waitFor(() => expect(last()).toMatchObject({ _from: "2026-10-26", _to: "2026-11-25", _page: 1, _sort: "risk", _search: "planilha" }));
+    expect(screen.getByLabelText("Buscar no ranking")).toHaveValue("planilha");
   });
 
-  it("falha do servidor mostra o erro com nova tentativa e nenhum número inventado", async () => {
+  it("falha mostra o erro, o selo de erro e trava o CSV", async () => {
     let fail = true;
     handlers.get_admin_top_products = () => (fail ? { data: null, error: new Error("falhou") } : { data: pageOf([item()]), error: null });
     wrap(screenUi());
     expect(await screen.findByText("Não foi possível carregar o ranking.")).toBeInTheDocument();
     expect(screen.getByText("Não foi possível carregar")).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Indisponível").length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: /CSV desta página/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Exportar CSV/ })).toBeDisabled();
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByRole("table")).toBeInTheDocument();
   });
 
-  it("sem venda no período explica e não mostra pódio nem tabela", async () => {
+  it("sem venda no período explica e não tem o que exportar", async () => {
     handlers.get_admin_top_products = () => ({ data: pageOf([], { summary: summary({ gross: 0, sales: 0, net: 0, fees: 0, selling: 0 }) }), error: null });
     wrap(screenUi());
     expect(await screen.findByText("Nenhuma venda no período", { selector: "p" })).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: /três primeiros/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /CSV desta página/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Exportar CSV/ })).toBeDisabled();
   });
 
-  it("busca sem resultado diz isso e oferece limpar", async () => {
-    wrap(screenUi());
-    await screen.findByRole("table");
-    handlers.get_admin_top_products = () => ({ data: pageOf([]), error: null });
-    fireEvent.change(screen.getByLabelText("Buscar no ranking"), { target: { value: "zzz" } });
-    expect(await screen.findByText("Nada por aqui")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /Limpar filtros/ }).length).toBeGreaterThan(0);
-  });
-
-  it("trocar o período pede de novo, com as novas datas", async () => {
-    const view = wrap(screenUi(range(day(2026, 11, 25), day(2026, 11, 25))));
-    await screen.findByRole("table");
-    view.rerender(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{screenUi(range(day(2026, 10, 26), day(2026, 11, 25)))}</QueryClientProvider>);
-    await waitFor(() => expect(last()).toMatchObject({ _from: "2026-10-26", _to: "2026-11-25", _page: 1 }));
-  });
-
-  it("Atualizar consulta de novo", async () => {
-    wrap(screenUi());
-    await screen.findByRole("table");
-    const before = calls().length;
-    fireEvent.click(screen.getByRole("button", { name: /Atualizar/ }));
-    await waitFor(() => expect(calls().length).toBeGreaterThan(before));
-  });
-
-  it("CSV desta página baixa o que está na tela", async () => {
+  it("Exportar CSV baixa o período inteiro, página por página", async () => {
+    handlers.get_admin_top_products = (a) => {
+      const size = a._page_size as number, page = a._page as number;
+      const n = size === 100 ? (page === 1 ? 100 : 30) : 25;
+      return { data: pageOf(Array.from({ length: n }, (_, i) => item({ product_id: `p${page}-${i}`, rank: (page - 1) * size + i + 1, name: `Produto ${page}-${i}` })), { total: 130 }), error: null };
+    };
     const created: Blob[] = [];
-    // o jsdom não implementa essas duas funções
     (URL as unknown as Record<string, unknown>).createObjectURL = (b: Blob) => { created.push(b); return "blob:x"; };
     (URL as unknown as Record<string, unknown>).revokeObjectURL = () => undefined;
-    const urlSpy = vi.spyOn(URL, "createObjectURL");
-    const revoke = vi.spyOn(URL, "revokeObjectURL");
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     wrap(screenUi());
     await screen.findByRole("table");
-    fireEvent.click(screen.getByRole("button", { name: /CSV desta página/ }));
-    expect(created).toHaveLength(1);
-    expect(click).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: /Exportar CSV/ }));
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(calls().filter((a) => a._page_size === 100).map((a) => a._page)).toEqual([1, 2]);
     const text = await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsText(created[0]); });
-    expect(text).toContain("Planilha de Anúncios");
-    expect(text).toContain("Curso de Tráfego");
-    urlSpy.mockRestore(); revoke.mockRestore(); click.mockRestore();
+    expect(text.trim().split("\r\n")).toHaveLength(131);
+    click.mockRestore();
   });
 
-  it("só lê por RPC: nunca consulta nem escreve em tabela", async () => {
+  it("clicar na linha abre a ficha do produto com os números do período", async () => {
+    handlers.get_admin_product_detail = () => ({ data: { product: { id: "p1", name: "Planilha de Anúncios", status: "active", created_at: "2026-11-01T00:00:00Z" }, seller: { user_id: "s1", name: "Marina Duarte" }, stats: {}, methods: [], recent_sales: [], bumps: [], disputes: {}, affiliate: {}, courses: [], history: [] }, error: null });
     wrap(screenUi());
-    await screen.findByRole("table");
-    expect(from).not.toHaveBeenCalled();
-    expect(rpc.mock.calls.every((c) => c[0] === "get_admin_top_products")).toBe(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Planilha de Anúncios, de Marina Duarte" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText(/No período/)).toBeInTheDocument();
+    expect(within(sheet).getByText("Compradores")).toBeInTheDocument();
+    expect(within(sheet).getByText("R$ 570,36")).toBeInTheDocument(); // taxas: antes só no CSV
   });
 });

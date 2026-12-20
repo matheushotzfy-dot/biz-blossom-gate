@@ -1,13 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Package, type LucideIcon } from "lucide-react";
-import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
-import { friendlyError } from "@/lib/friendlyError";
 import { cn } from "@/lib/utils";
 import { safeNavigationUrl } from "@/lib/safeUrl";
 import { ToneTag } from "@/features/admin-disputes/parts";
-import { CLASS_INFO, CLASS_NOTE, type Classification } from "./productsModel";
+
+/* Peças antigas usadas por outras telas do admin (Assinaturas, Indicações, Avisos, Erros...). As quatro telas de conteúdo usam `catalog.tsx`. */
 
 export { ToneTag };
 
@@ -20,45 +17,6 @@ export function Thumb({ url, name, size = 44, className, icon: Icon = Package }:
       {safe && !broken
         ? <img src={safe} alt={`Capa de ${name}`} loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="h-full w-full object-cover" />
         : <Icon className="h-[42%] w-[42%] text-muted-foreground" aria-hidden />}
-    </div>
-  );
-}
-
-export const ClassTag = ({ value }: { value: Classification }) => <ToneTag tone={CLASS_INFO[value].tone}>{CLASS_INFO[value].label}</ToneTag>;
-
-/** Escolha da classificação interna do produto (White, Gray, Black): grava na hora e fica no histórico. */
-export function ClassPicker({ productId, value, onChanged }: { productId: string; value: Classification; onChanged?: () => void }) {
-  const qc = useQueryClient();
-  const m = useMutation({
-    mutationFn: async (next: Classification) => {
-      const { error } = await supabase.rpc("admin_set_product_classification" as never, { _id: productId, _class: next, _note: null } as never);
-      if (error) throw error;
-      return next;
-    },
-    onSuccess: (next) => {
-      toast.success(`Classificado como ${CLASS_INFO[next].label}.`);
-      void qc.invalidateQueries({ queryKey: ["admin-products"] });
-      void qc.invalidateQueries({ queryKey: ["admin-product-detail", productId] });
-      onChanged?.();
-    },
-    onError: (e) => toast.error(friendlyError(e, "Não foi possível mudar a classificação. Nada mudou.")),
-  });
-  return (
-    <div>
-      <div role="radiogroup" aria-label="Classificação do produto" className="inline-flex gap-1 rounded-full bg-muted/50 p-1">
-        {(Object.keys(CLASS_INFO) as Classification[]).map((c) => {
-          const on = value === c;
-          return (
-            <button key={c} type="button" role="radio" aria-checked={on} disabled={m.isPending} title={CLASS_INFO[c].hint}
-              onClick={() => { if (!on) m.mutate(c); }}
-              className={cn("vp-r12 h-8 rounded-full px-3.5 text-[13px] font-semibold transition-colors disabled:opacity-60",
-                on ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
-              {CLASS_INFO[c].label}
-            </button>
-          );
-        })}
-      </div>
-      <p className="mt-1.5 text-[12.5px] text-muted-foreground">{CLASS_NOTE}</p>
     </div>
   );
 }
