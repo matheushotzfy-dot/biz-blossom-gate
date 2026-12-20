@@ -1,117 +1,60 @@
-import { ExternalLink, History } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { brl } from "@/features/admin-finance/types";
-import { fmtDateTime } from "@/features/admin-finance/format";
-import { cn } from "@/lib/utils";
-import { ACTION_LABEL, linkSituation, moderationActions, publicLinkUrl, type LinkRow, type ModerationAction } from "./linksModel";
+import { Copy, ExternalLink, ShieldAlert, ShieldCheck, ShieldOff, UserRound } from "lucide-react";
+import { toast } from "sonner";
+import { copyText } from "@/components/seller-ui/copy";
+import { IdentityCell, MoneyCell, RowMenu, StatusBadge, money, type Column, type RowMenuItem } from "@/features/admin-ui";
+import { ACTION_LABEL, linkSituation, moderationActions, openLinkWithoutCounting, pricingLabel, publicLinkUrl, type LinkRow, type ModerationAction } from "./linksModel";
 
 export interface LinkContext {
   busy: boolean;
-  onEvents: (l: LinkRow) => void;
   onAction: (l: LinkRow, a: ModerationAction) => void;
+  onSeller: (userId: string) => void;
 }
 
-const TONE: Record<string, string> = {
-  success: "border-success/25 bg-success/10 text-success",
-  warning: "border-warning/25 bg-warning/10 text-warning",
-  destructive: "border-destructive/25 bg-destructive/10 text-destructive",
-  muted: "border-border bg-muted/40 text-muted-foreground",
-};
+export const sellerName = (l: Pick<LinkRow, "seller_name" | "seller_email" | "user_id">) => l.seller_name || l.seller_email || `Conta ${l.user_id.slice(0, 8)}`;
 
+/** Situação do link e, quando a equipe marcou, a revisão ao lado. */
 export function SituationBadges({ l }: { l: LinkRow }) {
   const s = linkSituation(l);
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
-      <span className={cn("rounded-full border px-2.5 py-0.5 text-[12px] font-semibold", TONE[s.tone])}>{s.label}</span>
-      {l.admin_status === "review" && <span className={cn("rounded-full border px-2.5 py-0.5 text-[12px] font-semibold", TONE.warning)}>Em revisão</span>}
+    <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 6 }}>
+      <StatusBadge tone={s.tone}>{s.label}</StatusBadge>
+      {l.admin_status === "review" && <StatusBadge tone="warn">Em revisão</StatusBadge>}
     </span>
   );
 }
 
-function Actions({ l, ctx }: { l: LinkRow; ctx: LinkContext }) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-[12px]" onClick={() => ctx.onEvents(l)} aria-label={`Ver histórico do link ${l.title}`}>
-        <History className="h-3.5 w-3.5" /> Histórico
-      </Button>
-      <a href={publicLinkUrl(l.slug)} target="_blank" rel="noopener noreferrer" aria-label={`Abrir o link ${l.title} em outra aba`}
-        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[12px] font-medium text-foreground/80 hover:bg-muted/40">
-        <ExternalLink className="h-3.5 w-3.5" /> Abrir
-      </a>
-      {moderationActions(l).map((a) => (
-        <Button key={a} type="button" size="sm" variant="outline" disabled={ctx.busy}
-          className={cn("h-8 text-[12px]", a === "block" && "border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive")} onClick={() => ctx.onAction(l, a)} aria-label={`${ACTION_LABEL[a]}: ${l.title}`}>
-          {ACTION_LABEL[a]}
-        </Button>
-      ))}
-    </div>
-  );
+const ACTION_ICON = { block: ShieldOff, unblock: ShieldCheck, review: ShieldAlert, clear: ShieldCheck } as const;
+
+/** Itens do menu "Mais ações" de um link (linha e ficha usam o mesmo). */
+export function linkMenuItems(l: LinkRow, ctx: LinkContext, opts: { withModeration?: boolean } = {}): RowMenuItem[] {
+  const items: RowMenuItem[] = [
+    { label: "Abrir a página do link", icon: ExternalLink, onSelect: () => { if (!openLinkWithoutCounting(l.slug)) toast.error("O navegador bloqueou a nova aba. Libere janelas para este site."); } },
+    { label: "Copiar endereço", icon: Copy, onSelect: () => { void copyText(publicLinkUrl(l.slug), "Endereço copiado"); } },
+    { label: "Abrir ficha do seller", icon: UserRound, onSelect: () => ctx.onSeller(l.user_id) },
+  ];
+  if (opts.withModeration !== false) {
+    moderationActions(l).forEach((a, i) => items.push({
+      label: ACTION_LABEL[a], icon: ACTION_ICON[a], danger: a === "block", disabled: ctx.busy, separatorBefore: i === 0, onSelect: () => ctx.onAction(l, a),
+    }));
+  }
+  return items;
 }
 
-const Seller = ({ l }: { l: LinkRow }) => (
-  <>
-    <p className="truncate text-[13px] text-foreground/90">{l.seller_name || l.seller_email || `Conta ${l.user_id.slice(0, 8)}`}</p>
-    {l.seller_name && <p className="truncate text-[12px] text-muted-foreground">{l.seller_email}</p>}
-  </>
-);
-
-const Revenue = ({ l }: { l: LinkRow }) => (
-  <>
-    <p className="text-[13.5px] font-bold tabular-nums text-foreground">{brl(l.net_revenue)}</p>
-    <p className="text-[12px] text-muted-foreground">{l.pending_count > 0 ? `${l.pending_count} ${l.pending_count === 1 ? "pagamento pendente" : "pagamentos pendentes"}` : "Nenhum pagamento pendente"}</p>
-  </>
-);
-
-const BlockReason = ({ l }: { l: LinkRow }) => (l.admin_status === "blocked" && l.admin_block_reason
-  ? <p className="mt-1 max-w-[320px] text-[12px] text-destructive/90">Motivo: {l.admin_block_reason}</p> : null);
-
-export function LinkTable({ rows, ctx }: { rows: LinkRow[]; ctx: LinkContext }) {
-  return (
-    <div className="hidden overflow-x-auto rounded-[12px] border border-border/60 xl:block">
-      <table className="w-full border-collapse text-left">
-        <thead>
-          <tr className="border-b border-border bg-muted/25 text-[12px] font-medium text-muted-foreground">
-            {["Link", "Vendedor", "Situação", "Receita líquida", "Ações"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-3">{h}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((l) => (
-            <tr key={l.id} className="border-b border-border/40 align-top last:border-b-0">
-              <td className="max-w-[300px] px-4 py-3.5">
-                <p className="truncate text-[13px] font-semibold text-foreground">{l.title}</p>
-                <p className="truncate font-mono text-[11.5px] text-muted-foreground">/pl/{l.slug}</p>
-                <p className="mt-0.5 text-[12px] text-muted-foreground">Criado em {fmtDateTime(l.created_at)}</p>
-                <BlockReason l={l} />
-              </td>
-              <td className="max-w-[220px] px-4 py-3.5"><Seller l={l} /></td>
-              <td className="px-4 py-3.5"><SituationBadges l={l} /></td>
-              <td className="whitespace-nowrap px-4 py-3.5"><Revenue l={l} /></td>
-              <td className="min-w-[250px] px-4 py-3.5"><Actions l={l} ctx={ctx} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+/** Colunas da lista de links. A primeira (título) vira o título da ficha no celular. */
+export function linkColumns(ctx: LinkContext): Column<LinkRow>[] {
+  return [
+    { key: "link", header: "Link", cell: (l) => <IdentityCell primary={l.title} secondary={`/pl/${l.slug}`} /> },
+    { key: "seller", header: "Vendedor", cell: (l) => <IdentityCell primary={<span style={{ fontWeight: 500 }}>{sellerName(l)}</span>} secondary={l.seller_name ? l.seller_email : undefined} /> },
+    { key: "status", header: "Situação", card: "hide", cell: (l) => <SituationBadges l={l} /> },
+    { key: "price", header: "Valor", align: "end", tabular: true, cell: (l) => (l.pricing_type === "fixed" || !l.pricing_type ? money(l.amount) : <span style={{ color: "var(--au-soft)" }}>{l.pricing_type === "fixed_options" ? "Opções" : "Livre"}</span>) },
+    { key: "net", header: "Líquido vendido", align: "end", card: "aside", cell: (l) => <MoneyCell value={money(l.net_revenue)} tone={l.net_revenue > 0 ? undefined : "soft"} sub={l.pending_count > 0 ? `${l.pending_count} ${l.pending_count === 1 ? "pendente" : "pendentes"}` : undefined} /> },
+    { key: "menu", header: "", align: "end", width: 56, cell: (l) => <RowMenu label={`Mais ações do link ${l.title}`} items={linkMenuItems(l, ctx)} /> },
+  ];
 }
 
-export function LinkCards({ rows, ctx }: { rows: LinkRow[]; ctx: LinkContext }) {
-  return (
-    <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))] xl:hidden">
-      {rows.map((l) => (
-        <li key={l.id} className="flex min-w-0 flex-col gap-3 rounded-[12px] border border-border/60 p-4">
-          <div className="min-w-0">
-            <p className="truncate text-[13.5px] font-semibold text-foreground">{l.title}</p>
-            <p className="truncate font-mono text-[11.5px] text-muted-foreground">/pl/{l.slug}</p>
-          </div>
-          <SituationBadges l={l} />
-          <BlockReason l={l} />
-          <div className="min-w-0"><Seller l={l} /></div>
-          <div><Revenue l={l} /></div>
-          <p className="text-[12px] text-muted-foreground">Criado em {fmtDateTime(l.created_at)}</p>
-          <div className="border-t border-border/40 pt-3"><Actions l={l} ctx={ctx} /></div>
-        </li>
-      ))}
-    </ul>
-  );
+/** Linha de apoio da ficha no celular: situação e preço. */
+export function linkCardMeta(l: LinkRow) {
+  return <><SituationBadges l={l} /><span>{pricingLabel(l)}</span></>;
 }
+
+export const linkRowLabel = (l: LinkRow) => `Abrir link ${l.title}`;

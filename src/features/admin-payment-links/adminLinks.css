@@ -1,0 +1,43 @@
+/* Links de pagamento, Entregas e Auditoria financeira do admin (prefixo al-). Usa só os tokens --au-* do kit. */
+
+/* Histórico em linha do tempo (mesmo desenho do histórico de Produtos). */
+.al-log { margin: 0; padding: 0 0 0 18px; list-style: none; position: relative; }
+.al-log::before { content: ""; position: absolute; left: 4px; top: 6px; bottom: 6px; width: 1px; background: var(--au-line); }
+.al-log li { position: relative; padding-bottom: 14px; }
+.al-log li:last-child { padding-bottom: 0; }
+.al-log li::before { content: ""; position: absolute; left: -17px; top: 6px; width: 7px; height: 7px; border-radius: 999px; background: var(--au-ink); }
+.al-log b { display: block; font-size: 13.5px; font-weight: 600; color: var(--au-ink); }
+.al-log span { display: block; font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.al-log p { margin: 2px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--au-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Texto de apoio solto dentro da ficha. */
+.al-none, .au-sheet-sec > p.al-none { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--au-soft); }
+
+/* "O que aconteceu" na lista de entregas: pode quebrar em duas linhas, sem alargar a tabela. */
+.al-why { display: block; min-width: 200px; max-width: 320px; white-space: normal; font-size: 13px; line-height: 1.45; color: var(--au-ink); }
+.al-why small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--au-soft); }
+
+/* Avisos empilhados no topo da ficha. */
+.al-notes { display: grid; gap: 8px; margin-top: 16px; }
+
+/* Formulário da análise por IA: controles numa linha que quebra. */
+.al-form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.al-form > .au-btn[data-variant="primary"] { margin-left: auto; }
+.al-ai-summary { margin: 0; max-width: 72ch; font-size: 15px; line-height: 1.6; color: var(--au-ink); }
+.al-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 14px; }
+.al-steps li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; align-items: start; }
+.al-steps i { font-style: normal; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 999px; background: var(--au-ink); color: var(--au-paper); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.al-steps b { display: block; font-size: 14px; font-weight: 600; color: var(--au-ink); }
+.al-steps p { margin: 2px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--au-soft); }
+.al-risks { margin: 0; padding: 0; list-style: none; display: grid; }
+.al-risks li { padding: 12px 0; display: grid; gap: 4px; }
+.al-risks li + li { border-top: 1px solid var(--au-line); }
+.al-risks .al-risk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--au-ink); }
+.al-risks p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--au-soft); }
+.al-ai-result { display: grid; gap: 20px; }
+.al-ai-result h3 { margin: 0 0 8px; font-size: 15px; font-weight: 700; color: var(--au-ink); }
+
+@media (max-width: 640px) {
+  .al-form > * { flex: 1 1 100%; }
+  .al-form > .au-btn[data-variant="primary"] { margin-left: 0; }
+}

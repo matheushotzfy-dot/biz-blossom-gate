@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Ban, CircleDollarSign, Link as LinkIcon, Loader2, RefreshCw, Search, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { Link as LinkIcon, ShieldCheck, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import AdminPager from "@/components/admin/AdminPager";
-import { useConfirm, useReason } from "@/components/seller-ui/confirm";
-import { brl } from "@/features/admin-finance/types";
+import { useConfirm } from "@/components/seller-ui/confirm";
+import {
+  AdminButton, AdminPage, DataTable, EmptyState, Pager, ResultCount, SearchInput, Stat, StatRow, Toolbar, ViewTabs,
+  count, money, type BadgeSpec, type ViewTab,
+} from "@/features/admin-ui";
+import { SellerSheet } from "@/features/admin-finance/SellerSheet";
+import { ReasonDialog } from "@/features/admin-settings/ReasonDialog";
 import { friendlyError } from "@/lib/friendlyError";
-import { logAdminAction } from "@/lib/auditLog";
-import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel, PremiumSegmented } from "./AdminPremium";
-import { LinkCards, LinkTable, type LinkContext } from "@/features/admin-payment-links/LinkRows";
+import { linkCardMeta, linkColumns, linkRowLabel, type LinkContext } from "@/features/admin-payment-links/LinkRows";
 import { LinkSheet } from "@/features/admin-payment-links/LinkSheet";
 import {
-  ACTION_DONE, ACTION_STATUS, MIN_BLOCK_REASON, PAGE_SIZE, parseLinksPage,
+  ACTION_DONE, ACTION_STATUS, MAX_BLOCK_REASON, PAGE_SIZE, blockedByAccount, linkError, parseLinksPage,
   type LinkFilter, type LinkRow, type LinksPage, type ModerationAction,
 } from "@/features/admin-payment-links/linksModel";
 
@@ -26,15 +26,25 @@ async function fetchLinks(search: string, status: LinkFilter, page: number): Pro
   return parseLinksPage(data);
 }
 
+/** Muda a moderação e devolve a linha do link como ficou no banco (a função devolve `payment_links`, sem os números). */
+async function setStatus(link: LinkRow, action: ModerationAction, reason: string | null): Promise<LinkRow> {
+  const { data, error } = await supabase.rpc("admin_set_payment_link_status" as never, { _payment_link_id: link.id, _status: ACTION_STATUS[action], _reason: reason } as never);
+  if (error) throw new Error(linkError(error));
+  const row = data && typeof data === "object" && (data as { id?: unknown }).id === link.id ? (data as Partial<LinkRow>) : null;
+  return row ? { ...link, ...row, seller_name: link.seller_name, seller_email: link.seller_email, pending_count: link.pending_count, net_revenue: link.net_revenue, last_payment_at: link.last_payment_at } : link;
+}
+
+/** Links de pagamento: os links de cobrança dos vendedores, com revisão e bloqueio pela equipe. */
 export default function AdminPaymentLinksTab() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
-  const [status, setStatus] = useState<LinkFilter>("all");
+  const [status, setFilter] = useState<LinkFilter>("all");
   const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<LinkRow | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [sellerId, setSellerId] = useState<string | null>(null);
+  const [sensitive, setSensitive] = useState<{ link: LinkRow; action: "block" | "unblock" } | null>(null);
   const confirm = useConfirm();
-  const reason = useReason();
 
   useEffect(() => {
     const t = window.setTimeout(() => { setDebounced(search.trim()); setPage(1); }, 300);
@@ -46,111 +56,123 @@ export default function AdminPaymentLinksTab() {
     queryFn: () => fetchLinks(debounced, status, page),
     placeholderData: keepPreviousData,
   });
-  const items = q.data?.items ?? [];
+  const items = useMemo(() => q.data?.items ?? [], [q.data]);
   const summary = q.data?.summary;
   const total = q.data?.total ?? 0;
+  /* A ficha mostra a linha da página atual: depois de moderar, a lista relida já traz a situação nova. */
+  const [held, setHeld] = useState<LinkRow | null>(null);
+  const listed = openId ? items.find((l) => l.id === openId) ?? null : null;
+  const kept = held?.id === openId ? held : null;
+  const open = listed && kept ? (Date.parse(kept.updated_at ?? "") > Date.parse(listed.updated_at ?? "") ? kept : listed) : listed ?? kept;
 
-  const change = useMutation({
-    mutationFn: async (v: { link: LinkRow; action: ModerationAction; reason?: string }) => {
-      const { error } = await supabase.rpc("admin_set_payment_link_status" as never, { _payment_link_id: v.link.id, _status: ACTION_STATUS[v.action], _reason: v.reason ?? null } as never);
-      if (error) throw error;
-      await logAdminAction("payment_link_admin_status", "payment_link", v.link.id, { status: ACTION_STATUS[v.action], reason: v.reason ?? null }).catch(() => undefined);
-    },
-    onSuccess: (_d, v) => { toast.success(ACTION_DONE[v.action]); void qc.invalidateQueries({ queryKey: ["admin-payment-links"] }); void qc.invalidateQueries({ queryKey: ["admin-link-events"] }); },
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["admin-payment-links"] });
+    void qc.invalidateQueries({ queryKey: ["admin-link-events"] });
+  };
+
+  const review = useMutation({
+    mutationFn: (v: { link: LinkRow; action: "review" | "clear" }) => setStatus(v.link, v.action, null),
+    onSuccess: (row, v) => { toast.success(ACTION_DONE[v.action]); setHeld((h) => (h?.id === row.id ? row : h)); refresh(); },
     onError: (e) => toast.error("Não foi possível atualizar o link. Nada mudou.", { description: friendlyError(e, "Tente de novo em instantes.") }),
   });
 
   const onAction = async (link: LinkRow, action: ModerationAction) => {
-    if (action === "block") {
-      const text = await reason.ask({
-        title: "Bloquear este link?", description: `Ninguém consegue pagar por "${link.title}" enquanto estiver bloqueado. O vendedor vê o motivo.`,
-        label: "Motivo do bloqueio", minLength: MIN_BLOCK_REASON, confirmLabel: "Bloquear link", tone: "danger",
-      });
-      if (text === null) return;
-      change.mutate({ link, action, reason: text.slice(0, 500) });
-      return;
-    }
-    if (action === "unblock") {
-      const ok = await confirm.ask({ title: "Desbloquear este link?", description: `"${link.title}" volta a aceitar pagamentos e o motivo do bloqueio deixa de aparecer para o vendedor.`, confirmLabel: "Desbloquear", tone: "warning" });
-      if (!ok) return;
-    }
-    change.mutate({ link, action });
+    if (action === "block" || action === "unblock") { setSensitive({ link, action }); return; }
+    const ok = await confirm.ask(action === "review"
+      ? { title: "Marcar para revisão?", description: `"${link.title}" continua recebendo pagamentos. O vendedor passa a ver a marca "Em revisão" na lista dele.`, confirmLabel: "Marcar para revisão", tone: "warning" }
+      : { title: "Liberar da revisão?", description: `A marca "Em revisão" sai de "${link.title}" para o vendedor.`, confirmLabel: "Liberar da revisão", tone: "default" });
+    if (ok) review.mutate({ link, action });
   };
 
-  const ctx: LinkContext = { busy: change.isPending, onEvents: setSelected, onAction: (l, a) => void onAction(l, a) };
+  const ctx: LinkContext = { busy: review.isPending, onAction: (l, a) => void onAction(l, a), onSeller: setSellerId };
+  const columns = useMemo(() => linkColumns(ctx), [review.isPending]); // eslint-disable-line react-hooks/exhaustive-deps
   const filtersActive = status !== "all" || !!debounced;
-  const clear = () => { setStatus("all"); setSearch(""); setDebounced(""); setPage(1); };
-  const waiting = q.isError ? "Indisponível" : "Carregando…";
-  const withCount = (label: string, n?: number) => (n === undefined ? label : `${label} · ${n.toLocaleString("pt-BR")}`);
-  const pills = useMemo<{ value: LinkFilter; label: string }[]>(() => [
-    { value: "all", label: withCount("Tudo", summary?.total) },
-    { value: "active", label: withCount("Ativos", summary?.active) },
-    { value: "paused", label: withCount("Pausados", summary?.paused) },
-    { value: "review", label: withCount("Em revisão", summary?.review) },
-    { value: "blocked", label: withCount("Bloqueados", summary?.blocked) },
-    { value: "archived", label: withCount("Arquivados", summary?.archived) },
-  ], [summary]);
+  const clear = () => { setFilter("all"); setSearch(""); setDebounced(""); setPage(1); };
+  const pick = (v: LinkFilter) => { setFilter(v); setPage(1); };
+  const dash = q.isError ? "Indisponível" : "Carregando";
 
-  const heroStatus = !summary ? (q.isError ? { tone: "destructive" as const, label: "Não foi possível carregar" } : { tone: "neutral" as const, label: "Carregando…" })
-    : summary.review > 0 ? { tone: "warning" as const, label: `${summary.review} ${summary.review === 1 ? "link em revisão" : "links em revisão"}`, pulse: true }
-      : { tone: "success" as const, label: summary.total === 0 ? "Nenhum link criado" : "Nada em revisão" };
+  const tabs: ViewTab<LinkFilter>[] = [
+    { value: "all", label: "Tudo", count: summary?.total },
+    { value: "active", label: "Abertos", count: summary?.active },
+    { value: "paused", label: "Pausados", count: summary?.paused },
+    { value: "review", label: "Em revisão", count: summary?.review },
+    { value: "blocked", label: "Bloqueados", count: summary?.blocked },
+    { value: "archived", label: "Arquivados", count: summary?.archived },
+  ];
+  const badge: BadgeSpec | null = !summary ? (q.isError ? { tone: "bad", label: "Não foi possível carregar" } : null)
+    : summary.review > 0 ? { tone: "warn", label: `${count(summary.review)} em revisão` } : null;
+
+  const s = sensitive;
+  const fromAccount = s ? blockedByAccount(s.link) : false;
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader
-        eyebrow="Operação · Links de pagamento" title="Links de Pagamento"
-        subtitle="Links de cobrança criados pelos vendedores. Daqui você revisa, bloqueia e acompanha o histórico de cada um."
-        status={heroStatus}
-        actions={<Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => void q.refetch()} disabled={q.isFetching}><RefreshCw className={`h-3.5 w-3.5 ${q.isFetching ? "animate-spin" : ""}`} /> Atualizar</Button>}
-      />
+    <AdminPage title="Links de pagamento" description="Links de cobrança criados pelos vendedores. Revise e bloqueie o que for preciso." badge={badge}>
+      <StatRow cols={4}>
+        <Stat label="Abertos" value={summary ? count(summary.active) : "—"} hint={summary ? "Contam vencidos e esgotados" : dash}
+          onClick={summary ? () => pick("active") : undefined} actionLabel="Ver os links abertos" />
+        <Stat label="Em revisão" value={summary ? count(summary.review) : "—"} hint={summary ? "Continuam recebendo" : dash} tone={summary && summary.review > 0 ? "warn" : "neutral"}
+          onClick={summary ? () => pick("review") : undefined} actionLabel="Ver os links em revisão" />
+        <Stat label="Bloqueados" value={summary ? count(summary.blocked) : "—"} hint={summary ? "Não aceitam pagamento" : dash} tone={summary && summary.blocked > 0 ? "bad" : "neutral"}
+          onClick={summary ? () => pick("blocked") : undefined} actionLabel="Ver os links bloqueados" />
+        <Stat label="Líquido vendido" value={summary ? money(summary.net_revenue) : "—"} hint={summary ? "Vendas pagas, sem as taxas" : dash} />
+      </StatRow>
 
-      <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={LinkIcon} label="Links ativos" value={summary ? summary.active.toLocaleString("pt-BR") : "—"} sub={summary ? `de ${summary.total.toLocaleString("pt-BR")} no total` : waiting} tone="success" />
-        <PremiumMetric icon={ShieldAlert} label="Em revisão" value={summary ? summary.review.toLocaleString("pt-BR") : "—"} sub={summary ? "continuam funcionando" : waiting} tone={summary && summary.review > 0 ? "warning" : "neutral"} />
-        <PremiumMetric icon={Ban} label="Bloqueados" value={summary ? summary.blocked.toLocaleString("pt-BR") : "—"} sub={summary ? "não aceitam pagamento" : waiting} tone={summary && summary.blocked > 0 ? "destructive" : "neutral"} />
-        <PremiumMetric icon={CircleDollarSign} label="Receita líquida" value={summary ? brl(summary.net_revenue) : "—"} sub={summary ? "vendas aprovadas" : waiting} tone="info" />
-      </PremiumMetricGrid>
-      <p className="-mt-2 text-[12px] text-muted-foreground">Os números consideram todos os links que batem com a busca, não só esta página.</p>
+      <ViewTabs<LinkFilter> label="Situação dos links" value={status} onChange={pick} tabs={tabs} panelId="pl-lista" />
 
-      <PremiumPanel eyebrow="Links" title={summary ? `Links · ${total.toLocaleString("pt-BR")}` : "Links"} icon={LinkIcon}>
-        <div className="mb-4 space-y-3">
-          <PremiumSegmented<LinkFilter> value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={pills} />
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative min-w-[240px] max-w-md flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input aria-label="Buscar link" placeholder="Título, endereço, vendedor ou e-mail" value={search} onChange={(e) => setSearch(e.target.value)} style={{ paddingLeft: 40 }}
-                className="h-10 w-full rounded-xl border border-border bg-muted/30 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary/40 focus:outline-none" />
-            </div>
-            {filtersActive && <Button type="button" variant="ghost" size="sm" className="gap-1" onClick={clear}><X className="h-3.5 w-3.5" /> Limpar filtros</Button>}
-          </div>
-          <p className="flex items-start gap-1.5 text-[12px] text-muted-foreground"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Em revisão é só uma marca: o link continua recebendo. Bloqueado impede o pagamento e mostra o motivo ao vendedor.</p>
-        </div>
+      <Toolbar end={<>
+        {filtersActive && <AdminButton variant="quiet" size="sm" onClick={clear}>Limpar filtros</AdminButton>}
+        {summary && <ResultCount>{count(total)} {total === 1 ? "link" : "links"}</ResultCount>}
+      </>}>
+        <SearchInput label="Buscar link" placeholder="Título, endereço, vendedor ou e-mail" value={search} onChange={setSearch} />
+      </Toolbar>
 
-        {q.isError && !q.isFetching ? (
-          <div role="alert" className="flex flex-col items-start gap-2 rounded-[12px] border border-destructive/30 bg-destructive/5 p-4 text-[13px]">
-            <p className="flex items-center gap-2 font-semibold text-destructive"><AlertTriangle className="h-4 w-4" /> Não foi possível carregar os links.</p>
-            <p className="text-muted-foreground">{friendlyError(q.error, "Tente de novo em instantes.")}</p>
-            <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>Tentar de novo</Button>
-          </div>
-        ) : q.isPending ? (
-          <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando links…</p>
-        ) : items.length === 0 ? (
-          <div>
-            <PremiumEmpty icon={LinkIcon} title="Nenhum link aqui" subtitle={filtersActive ? "Nenhum link bate com esses filtros." : "Os vendedores ainda não criaram links de pagamento."} />
-            {filtersActive && <div className="-mt-8 pb-6 text-center"><Button type="button" variant="outline" size="sm" onClick={clear}>Limpar filtros</Button></div>}
-          </div>
-        ) : (
-          <div aria-busy={q.isPlaceholderData} className={q.isPlaceholderData ? "opacity-60 transition-opacity" : undefined}>
-            <LinkTable rows={items} ctx={ctx} />
-            <LinkCards rows={items} ctx={ctx} />
-            <AdminPager page={page} pageSize={PAGE_SIZE} totalCount={total} onPageChange={setPage} loading={q.isFetching} />
-          </div>
-        )}
-      </PremiumPanel>
+      <div id="pl-lista" role="tabpanel" aria-label="Lista de links">
+        <DataTable<LinkRow>
+          caption="Links de pagamento"
+          columns={columns}
+          rows={items}
+          rowKey={(l) => l.id}
+          onRowClick={(l) => { setHeld(l); setOpenId(l.id); }}
+          rowLabel={linkRowLabel}
+          rowTone={(l) => (l.admin_status === "review" ? "warn" : undefined)}
+          cardMeta={linkCardMeta}
+          loading={q.isPending}
+          stale={q.isPlaceholderData}
+          error={q.isError && !q.isFetching ? { title: "Não foi possível carregar os links.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch() } : null}
+          empty={<EmptyState icon={LinkIcon} title="Nenhum link aqui"
+            text={filtersActive ? "Nenhum link bate com esses filtros." : "Os vendedores ainda não criaram links de pagamento."}
+            action={filtersActive ? { label: "Limpar filtros", onClick: clear } : undefined} />}
+          footer={<Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} busy={q.isFetching} noun="links" />}
+        />
+      </div>
 
-      <LinkSheet link={selected} onClose={() => setSelected(null)} />
+      <LinkSheet link={open} onClose={() => setOpenId(null)} ctx={ctx} />
+      <SellerSheet userId={sellerId} onClose={() => setSellerId(null)} />
+
+      <ReasonDialog open={!!s} onClose={() => setSensitive(null)}
+        icon={s?.action === "unblock" ? <ShieldCheck className="h-5 w-5" /> : <ShieldOff className="h-5 w-5" />}
+        title={s?.action === "unblock" ? "Desbloquear este link?" : "Bloquear este link?"}
+        subtitle={s ? `${s.link.title}, de ${s.link.seller_name || s.link.seller_email || "seller"}` : undefined}
+        confirmLabel={s?.action === "unblock" ? "Desbloquear link" : "Bloquear link"} busyLabel={s?.action === "unblock" ? "Desbloqueando" : "Bloqueando"}
+        danger={s?.action === "block"} reason={s?.action === "block" ? "required" : "none"}
+        presets={s?.action === "block" ? ["Promete resultado garantido", "Produto proibido na plataforma", "Suspeita de golpe"] : undefined}
+        confirmText={s ? (s.action === "block" ? `Bloquear "${s.link.title}". Ninguém consegue pagar por ele enquanto estiver bloqueado.` : `Desbloquear "${s.link.title}". Ele volta a aceitar pagamentos.`) : ""}
+        onSubmit={async (reason) => {
+          if (!s) return;
+          const row = await setStatus(s.link, s.action, s.action === "block" ? reason.slice(0, MAX_BLOCK_REASON) : null);
+          toast.success(ACTION_DONE[s.action]);
+          setHeld((h) => (h?.id === row.id ? row : h));
+          refresh();
+        }}>
+        <p className="text-[14px] leading-relaxed text-foreground/90">
+          {s?.action === "block"
+            ? "Ninguém consegue pagar por este link enquanto estiver bloqueado. O vendedor vê o motivo na lista dele."
+            : fromAccount
+              ? "Este link foi bloqueado junto com a conta do seller. Para devolver todos os links, desbloqueie a conta na ficha do seller."
+              : "O link volta a aceitar pagamentos e o motivo do bloqueio deixa de aparecer para o vendedor."}
+        </p>
+      </ReasonDialog>
       {confirm.dialog}
-      {reason.dialog}
-    </div>
+    </AdminPage>
   );
 }

@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Clock3, Loader2, PackageCheck, RefreshCw, Search, TriangleAlert, X } from "lucide-react";
+import { PackageCheck } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import AdminPager from "@/components/admin/AdminPager";
+import {
+  AdminButton, AdminPage, DataTable, EmptyState, Pager, ResultCount, SearchInput, Stat, StatRow, Toolbar, ViewTabs,
+  count, type BadgeSpec, type ViewTab,
+} from "@/features/admin-ui";
+import { SellerSheet } from "@/features/admin-finance/SellerSheet";
 import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
 import { waitingLabel } from "@/features/admin-finance/format";
 import { friendlyError } from "@/lib/friendlyError";
-import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel, PremiumSegmented } from "./AdminPremium";
-import { DeliveryCards, DeliveryTable, type DeliveryContext } from "@/features/admin-deliveries/DeliveryRows";
-import { PAGE_SIZE, parseDeliveriesPage, retryOutcome, type Delivery, type DeliveriesPage, type DeliveryFilter } from "@/features/admin-deliveries/deliveriesModel";
+import { deliveryCardMeta, deliveryColumns, deliveryRowLabel, productName, type DeliveryContext } from "@/features/admin-deliveries/DeliveryRows";
+import { DeliverySheet } from "@/features/admin-deliveries/DeliverySheet";
+import { SaleSheet } from "@/features/admin-deliveries/SaleSheet";
+import { PAGE_SIZE, deliveryState, parseDeliveriesPage, retryError, retryOutcome, type Delivery, type DeliveriesPage, type DeliveryFilter } from "@/features/admin-deliveries/deliveriesModel";
 
 async function fetchDeliveries(search: string, status: DeliveryFilter, page: number): Promise<DeliveriesPage> {
   const { data, error } = await supabase.rpc("get_admin_checkout_deliveries_page" as never, { _search: search || null, _status: status, _page: page, _page_size: PAGE_SIZE } as never);
@@ -19,6 +22,7 @@ async function fetchDeliveries(search: string, status: DeliveryFilter, page: num
   return parseDeliveriesPage(data);
 }
 
+/** Entregas: o acesso ao curso liberado depois de cada compra paga de produto com curso. */
 export default function AdminCheckoutDeliveriesTab() {
   const qc = useQueryClient();
   const sensitive = useSensitiveConfirm();
@@ -27,6 +31,10 @@ export default function AdminCheckoutDeliveriesTab() {
   const [debounced, setDebounced] = useState("");
   const [page, setPage] = useState(1);
   const [retrying, setRetrying] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [held, setHeld] = useState<Delivery | null>(null);
+  const [saleId, setSaleId] = useState<string | null>(null);
+  const [sellerId, setSellerId] = useState<string | null>(null);
 
   useEffect(() => {
     const t = window.setTimeout(() => { setDebounced(search.trim()); setPage(1); }, 300);
@@ -38,14 +46,15 @@ export default function AdminCheckoutDeliveriesTab() {
     queryFn: () => fetchDeliveries(debounced, status, page),
     placeholderData: keepPreviousData,
   });
-  const items = q.data?.items ?? [];
+  const items = useMemo(() => q.data?.items ?? [], [q.data]);
   const summary = q.data?.summary;
   const total = q.data?.total ?? 0;
+  const open = openId ? items.find((d) => d.id === openId) ?? (held?.id === openId ? held : null) : null;
 
   const retry = useMutation({
     mutationFn: async (d: Delivery) => {
       const { data, error } = await supabase.rpc("admin_retry_checkout_delivery", { _delivery_id: d.id });
-      if (error) throw error;
+      if (error) throw new Error(retryError(error));
       return data;
     },
     onSuccess: (data, d) => {
@@ -58,80 +67,72 @@ export default function AdminCheckoutDeliveriesTab() {
   });
 
   const onRetry = (d: Delivery) => sensitive.confirm(
-    `Reprocessar a entrega de "${d.product_name || "produto removido"}" para ${d.customer_email}. Se o comprador já tiver conta com e-mail confirmado, o acesso ao curso é liberado agora.`,
+    `Reprocessar a entrega de "${productName(d)}" para ${d.customer_email}. Se o comprador já tiver conta com o e-mail confirmado, o acesso ao curso é liberado agora, sem duplicar.`,
     async () => { setRetrying(d.id); await retry.mutateAsync(d).catch(() => undefined); },
   );
 
-  const ctx: DeliveryContext = { retrying, busy: retry.isPending, onRetry };
+  const ctx: DeliveryContext = { retrying, busy: retry.isPending, onRetry, onSale: setSaleId, onSeller: setSellerId };
+  const columns = useMemo(() => deliveryColumns(ctx), [retrying, retry.isPending]); // eslint-disable-line react-hooks/exhaustive-deps
   const filtersActive = status !== "all" || !!debounced;
   const clear = () => { setStatus("all"); setSearch(""); setDebounced(""); setPage(1); };
-  const waiting = q.isError ? "Indisponível" : "Carregando…";
-  const withCount = (label: string, n?: number) => (n === undefined ? label : `${label} · ${n.toLocaleString("pt-BR")}`);
-  const pills = useMemo<{ value: DeliveryFilter; label: string }[]>(() => [
-    { value: "all", label: withCount("Todas", summary?.total) },
-    { value: "failed", label: withCount("Falhas", summary?.failed) },
-    { value: "pending", label: withCount("Aguardando", summary?.pending) },
-    { value: "delivered", label: withCount("Entregues", summary?.delivered) },
-    { value: "revoked", label: withCount("Revogadas", summary?.revoked) },
-  ], [summary]);
+  const pick = (v: DeliveryFilter) => { setStatus(v); setPage(1); };
+  const dash = q.isError ? "Indisponível" : "Carregando";
 
-  const heroStatus = !summary ? (q.isError ? { tone: "destructive" as const, label: "Não foi possível carregar" } : { tone: "neutral" as const, label: "Carregando…" })
-    : summary.failed > 0 ? { tone: "destructive" as const, label: `${summary.failed} ${summary.failed === 1 ? "entrega falhou" : "entregas falharam"}`, pulse: true }
-      : summary.pending > 0 ? { tone: "warning" as const, label: `${summary.pending} aguardando o comprador` }
-        : { tone: "success" as const, label: summary.total === 0 ? "Nenhuma entrega ainda" : "Tudo entregue" };
+  const tabs: ViewTab<DeliveryFilter>[] = [
+    { value: "all", label: "Todas", count: summary?.total },
+    { value: "failed", label: "Falhas", count: summary?.failed },
+    { value: "pending", label: "Aguardando", count: summary?.pending },
+    { value: "delivered", label: "Entregues", count: summary?.delivered },
+    { value: "revoked", label: "Revogadas", count: summary?.revoked },
+  ];
+  /* A contagem de falhas do servidor junta produto sem curso (que só o seller resolve): a etiqueta não pulsa. */
+  const badge: BadgeSpec | null = !summary ? (q.isError ? { tone: "bad", label: "Não foi possível carregar" } : null)
+    : summary.failed > 0 ? { tone: "warn", label: `${count(summary.failed)} ${summary.failed === 1 ? "falha" : "falhas"}` } : null;
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader
-        eyebrow="Pós-venda · Entregas" title="Entregas do checkout"
-        subtitle="Cada compra confirmada vira acesso ao curso. Aqui você vê o que ficou preso e reprocessa sem duplicar o acesso."
-        status={heroStatus}
-        actions={<Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => void q.refetch()} disabled={q.isFetching}><RefreshCw className={`h-3.5 w-3.5 ${q.isFetching ? "animate-spin" : ""}`} /> Atualizar</Button>}
-      />
+    <AdminPage title="Entregas" description="Acesso ao curso liberado depois de cada compra paga de produto com curso." badge={badge}>
+      <StatRow cols={4}>
+        <Stat label="Falhas" value={summary ? count(summary.failed) : "—"} hint={summary ? "Contando produto sem curso" : dash} tone={summary && summary.failed > 0 ? "warn" : "neutral"}
+          onClick={summary ? () => pick("failed") : undefined} actionLabel="Ver as falhas" />
+        <Stat label="Aguardando" value={summary ? count(summary.pending) : "—"} hint={summary ? "Comprador ainda sem conta" : dash}
+          onClick={summary ? () => pick("pending") : undefined} actionLabel="Ver as que aguardam" />
+        <Stat label="Entregues" value={summary ? count(summary.delivered) : "—"} hint={summary ? `De ${count(summary.total)} ${summary.total === 1 ? "compra" : "compras"}` : dash} />
+        <Stat label="Mais antiga em aberto" value={summary ? (summary.oldest_open ? waitingLabel(summary.oldest_open).replace(/^há /, "") : "Nenhuma") : "—"} hint={summary ? "Entre falhas e aguardando" : dash} />
+      </StatRow>
 
-      <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={TriangleAlert} label="Falhas" value={summary ? summary.failed.toLocaleString("pt-BR") : "—"} sub={summary ? "precisam de ação" : waiting} tone={summary && summary.failed > 0 ? "destructive" : "neutral"} />
-        <PremiumMetric icon={Clock3} label="Aguardando" value={summary ? summary.pending.toLocaleString("pt-BR") : "—"} sub={summary ? "comprador sem conta" : waiting} tone={summary && summary.pending > 0 ? "warning" : "neutral"} />
-        <PremiumMetric icon={CheckCircle2} label="Entregues" value={summary ? summary.delivered.toLocaleString("pt-BR") : "—"} sub={summary ? `de ${summary.total.toLocaleString("pt-BR")} compras` : waiting} tone="success" />
-        <PremiumMetric icon={PackageCheck} label="Mais antiga em aberto" value={summary ? (summary.oldest_open ? waitingLabel(summary.oldest_open).replace("há ", "") : "Nenhuma") : "—"} sub={summary ? "entre falhas e aguardando" : waiting} tone="info" />
-      </PremiumMetricGrid>
-      <p className="-mt-2 text-[12px] text-muted-foreground">Os números consideram todas as entregas que batem com a busca, não só esta página. Falhas e aguardando aparecem primeiro.</p>
+      <ViewTabs<DeliveryFilter> label="Situação das entregas" value={status} onChange={pick} tabs={tabs} panelId="dl-lista" />
 
-      <PremiumPanel eyebrow="Área de membros" title={summary ? `Entregas · ${total.toLocaleString("pt-BR")}` : "Entregas"} icon={PackageCheck}>
-        <div className="mb-4 space-y-3">
-          <PremiumSegmented<DeliveryFilter> value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={pills} />
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative min-w-[240px] max-w-md flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input aria-label="Buscar entrega" placeholder="E-mail, produto, vendedor ou código da compra" value={search} onChange={(e) => setSearch(e.target.value)} style={{ paddingLeft: 40 }}
-                className="h-10 w-full rounded-xl border border-border bg-muted/30 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary/40 focus:outline-none" />
-            </div>
-            {filtersActive && <Button type="button" variant="ghost" size="sm" className="gap-1" onClick={clear}><X className="h-3.5 w-3.5" /> Limpar filtros</Button>}
-          </div>
-        </div>
+      <Toolbar end={<>
+        {filtersActive && <AdminButton variant="quiet" size="sm" onClick={clear}>Limpar filtros</AdminButton>}
+        {summary && <ResultCount>{count(total)} {total === 1 ? "entrega" : "entregas"}</ResultCount>}
+      </>}>
+        <SearchInput label="Buscar entrega" placeholder="E-mail, produto, vendedor ou código da compra" value={search} onChange={setSearch} />
+      </Toolbar>
 
-        {q.isError && !q.isFetching ? (
-          <div role="alert" className="flex flex-col items-start gap-2 rounded-[12px] border border-destructive/30 bg-destructive/5 p-4 text-[13px]">
-            <p className="flex items-center gap-2 font-semibold text-destructive"><AlertTriangle className="h-4 w-4" /> Não foi possível carregar as entregas.</p>
-            <p className="text-muted-foreground">{friendlyError(q.error, "Tente de novo em instantes.")}</p>
-            <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>Tentar de novo</Button>
-          </div>
-        ) : q.isPending ? (
-          <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando entregas…</p>
-        ) : items.length === 0 ? (
-          <div>
-            <PremiumEmpty icon={PackageCheck} title="Nenhuma entrega aqui" subtitle={filtersActive ? "Nenhuma entrega bate com esses filtros." : "Quando uma compra for confirmada, a liberação do acesso aparece aqui."} />
-            {filtersActive && <div className="-mt-8 pb-6 text-center"><Button type="button" variant="outline" size="sm" onClick={clear}>Limpar filtros</Button></div>}
-          </div>
-        ) : (
-          <div aria-busy={q.isPlaceholderData} className={q.isPlaceholderData ? "opacity-60 transition-opacity" : undefined}>
-            <DeliveryTable rows={items} ctx={ctx} />
-            <DeliveryCards rows={items} ctx={ctx} />
-            <AdminPager page={page} pageSize={PAGE_SIZE} totalCount={total} onPageChange={setPage} loading={q.isFetching} />
-          </div>
-        )}
-      </PremiumPanel>
+      <div id="dl-lista" role="tabpanel" aria-label="Lista de entregas">
+        <DataTable<Delivery>
+          caption="Entregas do checkout"
+          columns={columns}
+          rows={items}
+          rowKey={(d) => d.id}
+          onRowClick={(d) => { setHeld(d); setOpenId(d.id); }}
+          rowLabel={deliveryRowLabel}
+          rowTone={(d) => (deliveryState(d).key === "failed" ? "bad" : undefined)}
+          cardMeta={deliveryCardMeta}
+          loading={q.isPending}
+          stale={q.isPlaceholderData}
+          error={q.isError && !q.isFetching ? { title: "Não foi possível carregar as entregas.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch() } : null}
+          empty={<EmptyState icon={PackageCheck} title="Nenhuma entrega aqui"
+            text={filtersActive ? "Nenhuma entrega bate com esses filtros." : "Quando uma compra de produto com curso for paga, a liberação do acesso aparece aqui."}
+            action={filtersActive ? { label: "Limpar filtros", onClick: clear } : undefined} />}
+          footer={<Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} busy={q.isFetching} noun="entregas" />}
+        />
+      </div>
+
+      <DeliverySheet delivery={open} onClose={() => setOpenId(null)} ctx={ctx} />
+      <SaleSheet id={saleId} onClose={() => setSaleId(null)} />
+      <SellerSheet userId={sellerId} onClose={() => setSellerId(null)} />
       {sensitive.dialog}
-    </div>
+    </AdminPage>
   );
 }

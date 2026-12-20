@@ -1,9 +1,11 @@
-import { csvCell } from "./topSellersExport";
+import { csvCell, csvNumber } from "./topSellersExport";
 
 export interface AuditRow {
   id: string; created_at: string; action: string; actor_role: string | null; actor_name: string | null; actor_email: string | null;
   seller_name: string | null; seller_email: string | null; reason: string | null; amount: number;
   balance_before: number | null; balance_after: number | null;
+  /** De onde a ação veio: `transaction` (venda), `dispute` (disputa) ou `balance_adjustment` (ajuste). */
+  entity_type?: string | null; entity_id?: string | null; ledger_id?: string | null; seller_user_id?: string | null;
 }
 export type AuditGroup = "all" | "ajuste" | "reembolso" | "chargeback" | "disputa";
 export interface AuditSummary { total: number; ajuste: number; reembolso: number; chargeback: number; disputa: number }
@@ -36,7 +38,24 @@ const ROLE_LABEL: Record<string, string> = { admin: "Dono", manager: "Gerente", 
 export const roleLabel = (r: string | null) => (r ? ROLE_LABEL[r] ?? r : "");
 export const who = (r: Pick<AuditRow, "actor_name" | "actor_email" | "actor_role">) => r.actor_name || r.actor_email || (r.actor_role === "sistema" ? "Sistema" : "—");
 
-const money = (v: number | null) => (v == null ? "" : v.toFixed(2).replace(".", ","));
+const money = (v: number | null) => (v == null ? "" : csvNumber(v));
+
+/**
+ * Quanto a ação mexeu no saldo do seller: a diferença entre o saldo depois e antes (com sinal).
+ * `null` quando o registro não tem os dois saldos; `0` quando a ação não moveu dinheiro (decisão de disputa).
+ */
+export function balanceEffect(r: Pick<AuditRow, "balance_before" | "balance_after">): number | null {
+  if (r.balance_before == null || r.balance_after == null) return null;
+  return Math.round((r.balance_after - r.balance_before) * 100) / 100;
+}
+
+/** Para onde a linha leva: a venda, a disputa ou nada (ajuste de saldo não tem tela própria). */
+export function auditTarget(r: Pick<AuditRow, "entity_type" | "entity_id">): "sale" | "dispute" | null {
+  if (!r.entity_id) return null;
+  if (r.entity_type === "transaction") return "sale";
+  if (r.entity_type === "dispute") return "dispute";
+  return null;
+}
 
 /** CSV para Excel em português: ";" como separador, vírgula decimal, BOM, e células iniciadas por = + - @ ficam inofensivas. */
 export function auditCsv(rows: AuditRow[], fmtDate: (iso: string) => string): string {

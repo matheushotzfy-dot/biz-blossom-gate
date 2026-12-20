@@ -1,28 +1,24 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Clock, Copy, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import "./adminLinks.css";
+import { Clock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { brl } from "@/features/admin-finance/types";
+import {
+  AdminButton, DetailSheet, EmptyState, ErrorState, InfoList, Notice, RowMenu, SheetSection, SkeletonRows, count, money, useLastValue, type InfoItem,
+} from "@/features/admin-ui";
 import { fmtDateTime } from "@/features/admin-finance/format";
 import { friendlyError } from "@/lib/friendlyError";
-import { PremiumEmpty } from "@/pages/admin/tabs/AdminPremium";
-import { SituationBadges } from "./LinkRows";
-import { actorLabel, dedupeEvents, eventLabel, eventReason, publicLinkUrl, type LinkEvent, type LinkRow } from "./linksModel";
+import { safeNavigationUrl } from "@/lib/safeUrl";
+import { linkMenuItems, sellerName, type LinkContext } from "./LinkRows";
+import {
+  ACTION_LABEL, actorLabel, billingLabel, blockedByAccount, dedupeEvents, eventLabel, eventReason, linkSituation, methodsLabel, moderationActions,
+  pricingLabel, publicLinkUrl, usesLabel, type LinkEvent, type LinkRow,
+} from "./linksModel";
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="grid grid-cols-[130px_minmax(0,1fr)] items-start gap-3 border-b border-border/40 py-2 last:border-b-0">
-      <dt className="text-[12.5px] text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words text-[13px] text-foreground">{children}</dd>
-    </div>
-  );
-}
+interface LinkOption { id: string; label: string; amount_delta: number; is_required: boolean; is_active: boolean }
 
-const uses = (l: LinkRow) => (l.max_uses ? `${l.current_uses} de ${l.max_uses}` : `${l.current_uses}`);
-
-export function LinkSheet({ link, onClose }: { link: LinkRow | null; onClose: () => void }) {
+/** Ficha do link: o que ele vende, os números, a moderação e o histórico. As ações de moderação ficam no pé. */
+export function LinkSheet({ link, onClose, ctx }: { link: LinkRow | null; onClose: () => void; ctx: LinkContext }) {
+  const l = useLastValue(link);
   const id = link?.id;
   const events = useQuery({
     queryKey: ["admin-link-events", id],
@@ -34,66 +30,100 @@ export function LinkSheet({ link, onClose }: { link: LinkRow | null; onClose: ()
       return dedupeEvents((data ?? []) as LinkEvent[]);
     },
   });
-  const url = link ? publicLinkUrl(link.slug) : "";
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(url); toast.success("Endereço copiado."); } catch { toast.error("Não foi possível copiar. Selecione o endereço e copie à mão."); }
-  };
+  const options = useQuery({
+    queryKey: ["admin-link-options", id],
+    enabled: !!id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("payment_link_options").select("id, label, amount_delta, is_required, is_active")
+        .eq("payment_link_id", id as string).order("position", { ascending: true }).limit(50);
+      if (error) throw error;
+      return (data ?? []) as LinkOption[];
+    },
+  });
+  if (!l) return null;
+
+  const s = linkSituation(l);
+  const actions = moderationActions(l);
+  const fromAccount = blockedByAccount(l);
+  const redirect = l.redirect_url ? safeNavigationUrl(l.redirect_url) : null;
+  const cover = l.cover_url || l.image_url;
+  const coverUrl = cover ? safeNavigationUrl(cover) : null;
+  const activeOptions = (options.data ?? []).filter((o) => o.is_active);
+
+  const sells: InfoItem[] = [
+    { label: "Preço", value: pricingLabel(l) },
+    { label: "Formas de pagamento", value: methodsLabel(l) },
+    { label: "Cobrança", value: billingLabel(l) },
+    { label: "Quantidade", value: l.max_quantity ? `Quem paga escolhe, até ${l.max_quantity}` : "Quem paga escolhe", hidden: !l.allow_quantity },
+    { label: "Descrição", value: <span style={{ whiteSpace: "pre-wrap" }}>{l.description}</span>, hidden: !l.description?.trim() },
+    { label: "Instruções depois de pagar", value: <span style={{ whiteSpace: "pre-wrap" }}>{l.instructions}</span>, hidden: !l.instructions?.trim() },
+    { label: "Redireciona para", value: redirect ? <a className="au-link" href={redirect} target="_blank" rel="noopener noreferrer" style={{ wordBreak: "break-all" }}>{redirect}</a> : l.redirect_url, copy: l.redirect_url, hidden: !l.redirect_url },
+    { label: "Capa", value: coverUrl ? <a className="au-link" href={coverUrl} target="_blank" rel="noopener noreferrer">Ver imagem</a> : "Endereço inválido", hidden: !cover },
+    { label: "Código de referência", value: l.reference_code, copy: l.reference_code, hidden: !l.reference_code },
+    { label: "Endereço", value: <span style={{ wordBreak: "break-all" }}>{publicLinkUrl(l.slug)}</span>, copy: publicLinkUrl(l.slug) },
+  ];
+  const numbers: InfoItem[] = [
+    { label: "Pagamentos", value: usesLabel(l) },
+    { label: "Pagamentos pendentes", value: count(l.pending_count), hidden: l.pending_count <= 0 },
+    { label: "Visitas", value: count(l.clicks) },
+    { label: "Última cobrança gerada", value: fmtDateTime(l.last_payment_at), hidden: !l.last_payment_at },
+    { label: "Vence em", value: l.expires_at ? fmtDateTime(l.expires_at) : "Não vence" },
+    { label: "Criado em", value: fmtDateTime(l.created_at) },
+  ];
+  const moderation: InfoItem[] = [
+    { label: "Situação", value: s.label },
+    { label: "Moderação", value: l.admin_status === "blocked" ? "Bloqueado pela equipe" : l.admin_status === "review" ? "Marcado para revisão" : "Sem marca da equipe" },
+    { label: "Motivo do bloqueio", value: l.admin_block_reason, hidden: l.admin_status !== "blocked" || !l.admin_block_reason, tone: "bad" },
+    { label: "Bloqueado em", value: fmtDateTime(l.admin_blocked_at), hidden: l.admin_status !== "blocked" || !l.admin_blocked_at },
+  ];
+
+  const review = actions.find((a) => a === "review" || a === "clear");
+  const main = actions.find((a) => a === "block" || a === "unblock");
 
   return (
-    <Sheet open={!!link} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <SheetContent className="w-full overflow-y-auto p-0 sm:max-w-lg">
-        {link && (
-          <>
-            <SheetHeader className="space-y-1 border-b border-border/60 p-5 pr-12 text-left">
-              <SheetTitle className="text-[17px]">{link.title}</SheetTitle>
-              <SheetDescription asChild><div><SituationBadges l={link} /></div></SheetDescription>
-            </SheetHeader>
-            <div className="space-y-6 p-5">
-              <dl>
-                <Row label="Vendedor">{link.seller_name || link.seller_email || `Conta ${link.user_id.slice(0, 8)}`}{link.seller_name && link.seller_email ? <span className="block text-muted-foreground">{link.seller_email}</span> : null}</Row>
-                <Row label="Endereço">
-                  <span className="flex items-start justify-between gap-2"><span className="break-all font-mono text-[12px]">{url}</span>
-                    <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label="Copiar endereço do link" onClick={() => void copy()}><Copy className="h-3.5 w-3.5" /></Button></span>
-                </Row>
-                <Row label="Valor">{link.pricing_type === "fixed" || !link.pricing_type ? brl(link.amount) : "Escolhido por quem paga"}</Row>
-                <Row label="Receita líquida">{brl(link.net_revenue)}{link.pending_count > 0 ? <span className="block text-muted-foreground">{link.pending_count} {link.pending_count === 1 ? "pagamento pendente" : "pagamentos pendentes"}</span> : null}</Row>
-                <Row label="Visitas e usos">{link.clicks.toLocaleString("pt-BR")} {link.clicks === 1 ? "visita" : "visitas"}, {uses(link)} {link.current_uses === 1 && !link.max_uses ? "pagamento" : "pagamentos"}</Row>
-                <Row label="Vence em">{link.expires_at ? fmtDateTime(link.expires_at) : "Não vence"}</Row>
-                <Row label="Criado em">{fmtDateTime(link.created_at)}</Row>
-                {link.admin_status === "blocked" && <Row label="Motivo do bloqueio">{link.admin_block_reason || "—"}{link.admin_blocked_at ? <span className="block text-muted-foreground">em {fmtDateTime(link.admin_blocked_at)}</span> : null}</Row>}
-              </dl>
+    <DetailSheet open={!!link} onClose={onClose} title={l.title} subtitle={`${sellerName(l)}, /pl/${l.slug}`}
+      badge={l.admin_status === "review" && s.key !== "blocked" ? { tone: "warn", label: "Em revisão" } : { tone: s.tone, label: s.label }}
+      menu={<RowMenu label="Mais ações do link" items={linkMenuItems(l, ctx, { withModeration: false })} />}
+      footer={actions.length > 0 ? <>
+        {review && <AdminButton disabled={ctx.busy} onClick={() => ctx.onAction(l, review)}>{ACTION_LABEL[review]}</AdminButton>}
+        {main && <AdminButton variant={main === "block" ? "danger" : "primary"} busy={ctx.busy} onClick={() => ctx.onAction(l, main)}>{ACTION_LABEL[main]}</AdminButton>}
+      </> : undefined}>
+      <div className="au-sheet-hero">
+        <div><p>Líquido vendido pelo link</p><b>{money(l.net_revenue)}</b></div>
+        <p>{l.pricing_type === "fixed" || !l.pricing_type ? `Preço de ${money(l.amount)}` : pricingLabel(l)}</p>
+      </div>
+      {fromAccount && <div style={{ marginTop: 16 }}><Notice tone="warn">Bloqueado porque a conta do seller foi bloqueada. Desbloquear a conta devolve os links sozinho.</Notice></div>}
+      {!fromAccount && l.admin_status === "blocked" && <div style={{ marginTop: 16 }}><Notice tone="bad">Bloqueado pela equipe: ninguém consegue pagar por este link.{l.admin_block_reason ? ` Motivo: ${l.admin_block_reason}` : ""}</Notice></div>}
+      {!fromAccount && l.admin_status === "review" && <div style={{ marginTop: 16 }}><Notice tone="warn">Em revisão o link continua recebendo, e o vendedor vê a marca "Em revisão" na lista dele.</Notice></div>}
+      {l.archived_at && l.admin_status !== "blocked" && <div style={{ marginTop: 16 }}><Notice tone="info">O vendedor arquivou este link em {fmtDateTime(l.archived_at)}. Ele não aceita pagamento.</Notice></div>}
 
-              <section aria-label="Histórico do link">
-                <h3 className="mb-2 text-[14px] font-semibold text-foreground">Histórico</h3>
-                {events.isPending ? (
-                  <p className="flex items-center gap-2 py-6 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando…</p>
-                ) : events.isError ? (
-                  <div role="alert" className="space-y-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-[13px]">
-                    <p className="flex items-center gap-2 font-semibold text-destructive"><AlertTriangle className="h-4 w-4" /> Não foi possível carregar o histórico.</p>
-                    <p className="text-muted-foreground">{friendlyError(events.error, "Tente de novo em instantes.")}</p>
-                    <Button type="button" size="sm" variant="outline" onClick={() => void events.refetch()}>Tentar de novo</Button>
-                  </div>
-                ) : events.data.length === 0 ? (
-                  <PremiumEmpty icon={Clock} title="Sem histórico" subtitle="Nada foi registrado para este link ainda." />
-                ) : (
-                  <ol className="space-y-2">
-                    {events.data.map((ev) => (
-                      <li key={ev.id} className="rounded-xl border border-border/60 bg-muted/20 p-3">
-                        <div className="flex items-start justify-between gap-3">
-                          <p className="text-[13px] font-semibold text-foreground">{eventLabel(ev.event_type)}</p>
-                          <p className="whitespace-nowrap text-[12px] text-muted-foreground">{fmtDateTime(ev.created_at)}</p>
-                        </div>
-                        <p className="text-[12px] text-muted-foreground">{actorLabel(ev.actor_type)}</p>
-                        {eventReason(ev) && <p className="mt-1.5 text-[12.5px] text-foreground/80">Motivo: {eventReason(ev)}</p>}
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </section>
-            </div>
-          </>
-        )}
-      </SheetContent>
-    </Sheet>
+      <SheetSection title="O que o link vende"><InfoList items={sells} /></SheetSection>
+      {(l.pricing_type === "fixed_options" || activeOptions.length > 0 || options.isError) && (
+        <SheetSection title="Opções do link">
+          {options.isError ? <Notice tone="warn" action={{ label: "Tentar de novo", onClick: () => void options.refetch() }}>As opções do link não carregaram.</Notice>
+            : options.isPending ? <SkeletonRows rows={2} label="Carregando opções" />
+              : activeOptions.length === 0 ? <p className="al-none">Nenhuma opção ligada.</p>
+                : <InfoList items={activeOptions.map((o) => ({ label: o.label + (o.is_required ? ", obrigatória" : ""), value: Number(o.amount_delta) ? `+ ${money(o.amount_delta)}` : "Sem custo" }))} />}
+        </SheetSection>
+      )}
+      <SheetSection title="Números"><InfoList items={numbers} /></SheetSection>
+      <SheetSection title="Moderação"><InfoList items={moderation} /></SheetSection>
+      <SheetSection title="Histórico">
+        {events.isPending ? <SkeletonRows rows={3} label="Carregando o histórico" />
+          : events.isError ? <ErrorState title="Não foi possível carregar o histórico." text={friendlyError(events.error, "Tente de novo em instantes.")} onRetry={() => void events.refetch()} retrying={events.isFetching} />
+            : events.data.length === 0 ? <EmptyState icon={Clock} title="Sem histórico" text="Nada foi registrado para este link ainda." />
+              : (
+                <ol className="al-log" aria-label="Histórico do link">
+                  {events.data.map((ev) => (
+                    <li key={ev.id}>
+                      <b>{eventLabel(ev.event_type)}</b>
+                      <span>{fmtDateTime(ev.created_at)}, {actorLabel(ev.actor_type).toLowerCase()}</span>
+                      {eventReason(ev) && <p>Motivo: {eventReason(ev)}</p>}
+                    </li>
+                  ))}
+                </ol>
+              )}
+      </SheetSection>
+    </DetailSheet>
   );
 }
