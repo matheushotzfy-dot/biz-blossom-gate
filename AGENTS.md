@@ -613,3 +613,58 @@ Bancada: `/home/claude/bin/foto "/integracoes?tab=webhooks" x.png --clicar "Novo
 - Envio real com andamento contra o storage (o preview não tem rede): o caminho do XHR segue o formato do SDK, mas só o SDK foi exercitado.
 - Limite global de envio do projeto Supabase (pode ser menor que 500 MB): a tela traduz o erro 413 como "passa do limite de tamanho do servidor".
 - Política de DELETE de `product-images` para `{uid}/thumbnails/*`: a falha é ignorada (a capa antiga só fica sobrando).
+
+
+## Admin: Saques e Reembolsos a confirmar (kit novo, 2026-12-19)
+
+Arquivos: `src/pages/admin/tabs/AdminWithdrawalsTab.tsx`; `src/features/admin-withdrawals/` (`withdrawalsModel.ts` puro, `withdrawalsApi.ts` leituras, `WithdrawalRows.tsx` colunas, `WithdrawalSheet.tsx` ficha, `PayoutTarget.tsx` destino, `AdjustmentDialog.tsx`, `AutoApprovalDialog.tsx`); `admin-crypto/CryptoSendDialog.tsx`; `admin-finance/{RefundApprovalsTab,ManualApprovalSettings,BalanceAdjustCard}.tsx`. Testes: `admin-withdrawals-tab.test.tsx`, `withdrawals-model.test.ts`, `admin-approvals.test.tsx` (blocos de reembolso e aprovação manual), `admin-critical-actions.test.tsx` (BalanceAdjustCard), `admin-crypto.test.tsx`.
+
+## Saques
+- **Leitura própria** (`withdrawalsApi.ts`, chave `["admin-wd", …]`): pendentes de qualquer data (`status=pending`, mais antigos primeiro, até 2.000, contagem exata com `count: "exact"`) e decididos pela data da DECISÃO (`processed_at` dentro do período da casca). A prop `withdrawals` da casca só serve de sinal: quando muda (realtime, minuto, Atualizar), a tela invalida as próprias consultas. Decidido sem `processed_at` não aparece no período.
+- Situação de cada seller da fila: `seller_withdrawal_blocks` (ativo) + `profiles` (`account_status`, `frozen`, `balance_frozen`), em lotes de 150. Alertas em `withdrawalAlerts` (ordem: bloqueio, conta congelada, saldo congelado, conta bloqueada, cadastro não aprovado, valor alto, seller novo, perfil não carregado). Perfil sem data NÃO conta mais como seller novo.
+- **Informar envio** relê bloqueio e conta NA HORA (`fetchSellerStates([id])`) antes de abrir; se falhar, não abre (falha fechada). Com bloqueio, conta/saldo congelado ou conta bloqueada (`payBlockReason`) o popup avisa e não deixa marcar como enviado. Congelamento o servidor não confere: a trava é só da tela.
+- Chave Pix: `keyOfWithdrawal` devolve só a chave do `pix_key_id` do pedido; sem ela, "foi removida pelo seller", nunca outra chave. Limite de 30 revelações/10 min tem mensagem própria.
+- Abas: Pendentes, Aprovados, Recusados, Todos, Ajustes de saldo. O **Extrato saiu** (misturava períodos; totais de saque pago, taxa e ajustes do período estão em Métricas financeiras). Recusa em lote: botão "Selecionar" (a coluna de ação vira caixa de seleção; o `DataTable` não tem coluna de seleção). Os que falham continuam marcados.
+- Recusa continua UPDATE direto + `logAdminAction` (auditoria do navegador, ver pedidos). Texto agora diz que o seller lê o motivo; no cripto, "só recuse se ainda não enviou o USDT". Uma recusa por vez (`rejecting` ref) e a linha fica travada (`busy`).
+- Comprovante: só JPEG/PNG/WebP/PDF (mesma lista do bucket), confere se a linha mudou. O arquivo anterior fica no bucket de propósito (prova antiga).
+- Ajuste de saldo: `SellerPicker` (busca no servidor, com e-mail); a frase da senha leva nome e e-mail.
+
+## Reembolsos a confirmar
+- react-query `["admin-refunds", …]`; paginado pelo servidor (`_offset`, 50 por página); contagem das três abas com `_limit: 1`. Decisão num popup do kit, erro dentro dele, um envio por vez; "já decidido" fecha e relê.
+- "Aprovação manual" mostra só `acquirer_auto_intake` (os outros três não são lidos por nada). Ao gravar relê `platform_settings` e manda o objeto inteiro com a chave trocada.
+
+## Preview
+Bloco no fim do `mockClient.ts` (só em `/admin…`): saques com cripto travado, bloqueio do Rafael (`?wdblock=0` tira) e perfis com situação.
+
+## Pendente
+- Pôr `withdrawals` e `refund-approvals` em `MIGRATED_TABS` (`AdminDashboard.tsx`). Até lá a tela fica com 16px a mais de respiro no celular (embrulho legado).
+
+
+## admin-sellers: Sellers, Ranking de sellers, Sellers inativos e a ficha do seller
+
+## O que existe
+- **Uma ficha só** (`src/features/admin-finance/SellerSheet.tsx` + `SellerSheetPanels.tsx`): `DetailSheet wide`, aberta por Sellers, Ranking e Inativos (`<SellerSheet userId onClose context? />`). Topo: avisos da conta (cadastro, saldo congelado, saques bloqueados, chargeback acima de 1%) e os 4 números do `get_seller_360`. Quatro abas (`ViewTabs`): Conta, Dinheiro, Risco, Histórico. Rodapé: aprovada = Congelar/Descongelar + **Entrar como o seller**; não aprovada = Recusar cadastro (só `pending`/`pending_review`) + **Aprovar cadastro**. O resto vai no menu "Mais ações da conta".
+- Leituras em `useSellerRecord.ts`, todas sob `["admin-seller", id, parte]`. `useReloadSeller()(id)` relê a ficha, `seller-360`, `seller-wd`, `seller-tx`, a lista e `admin-queues` sem fechar a ficha nem trocar de aba (antes voltava para "Visão 360" e recarregava tudo).
+- `context` (Inativos) injeta um bloco no topo da aba Conta.
+- Lista de Sellers: `SellersDirectory.tsx` (página inteira). Ranking: `AdminTopSellersTab.tsx` (consulta própria com `keepPreviousData`, mesma chave do `useAnalytics`). Inativos: `AdminInactiveSellersTab.tsx` + `admin-inactive/{model,useInactive}.ts` (`InactiveList`/`InactiveDetail` apagados).
+
+## Decisões
+- Camadas: a ficha e os popups têm z 50; o popup aberto depois fica por cima. Nunca ponha `z-[…]` na ficha ou num popup dela.
+- Aprovação: popup `ApproveDialog` com "Gerente padrão: <nome>" / "Nenhum gerente" / um gerente. "Nenhum" manda `_skip_manager: true`; se a função ainda não tiver o parâmetro (PGRST202) e houver gerente padrão, a tela recusa (não vincula ao padrão); sem gerente padrão, repete com nulo. Lógica em `useKycDecision.ts`.
+- Congelar: o campo diz "Motivo (o seller lê este texto)" (a RPC manda o texto na notificação).
+- Formas de pagamento e taxas: motivo + senha (`useSensitiveConfirm`), mesmo sem o servidor conferir. O motivo vai em `logAdminAction` (`payment_method_block/enable`, `update_custom_fees` só com o motivo; o gatilho já audita os valores). Tetos das taxas iguais aos da plataforma (`FEE_LIMITS`).
+- Revelar documento e chaves: só as RPCs auditam (o cliente não grava `reveal_pii` de novo). E-mail verificado: idem (a edge audita).
+- Blacklist pela ficha abre o `AddBlacklistDialog` da Antifraude (`admin_blacklist_add`), não escreve mais em `global_blacklist`.
+- Disputa aberta = `open`/`in_review` (o que `admin_resolve_dispute` aceita). Estornos contam `refunded`/`partially_refunded`; chargebacks, as três grafias. MED/chargeback pela ficha: Pix → `medpix`, cartão → `chargeback`, boleto desligado.
+- Saque: destino pela chave mascarada (`pix_keys.key_value_masked`); cripto e copia e cola com rótulo próprio. Recusa por `useReason` + senha (ainda `withdrawals.update` direto, que o gatilho permite só para recusar).
+- CSV: `csvNumber` (vírgula decimal) e `csvCell` não põe apóstrofo em número negativo. Situação em português.
+- Inativos: dias em atalhos (7 a 365); o servidor aceita 1 a 3.650 se precisar voltar ao campo livre.
+
+## Como testar
+`/home/claude/bin/testes src/test/admin-seller-sheet.test.tsx src/test/admin-sellers-directory.test.tsx src/test/admin-ranking-inactive.test.tsx src/test/admin-critical-actions.test.tsx src/test/top-sellers-export.test.ts src/test/inactive-sellers.test.ts src/test/admin-crypto.test.tsx`.
+Preview: Marina (a1) tem documento mascarado, 9 vendas, 2 disputas, 1 produto, acessos e 1 saque pendente; `?sf=review` deixa a Marina em análise (rodapé de aprovação). Paulo (b1) abre pelos Inativos.
+
+## Pendências
+- `MIGRATED_TABS` sem `sellers`, `top-sellers`, `inactive-sellers`: a página fica dentro de `.admin-shell au-page` e ganha respiro em dobro.
+- A tela Métricas (`AnalyticsSellerTable`, fora desta fatia) ainda abre a "ficha" reduzida (`Seller360Panel`): trocar por `SellerSheet`.
+- `FinancialHistoryPanel`, `SellerRiskAnalysis`, `FinancialPermissionsCard`, `CreatePartnerCard` (moram em Auditoria financeira e Pedidos da equipe) não foram refeitos.

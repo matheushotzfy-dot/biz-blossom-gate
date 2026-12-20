@@ -54,15 +54,42 @@ describe("useKycDecision", () => {
     await act(async () => { ok = await hook.result.current.approve("s-1", "m-9"); });
     expect(ok).toBe(true);
     expect(calls("admin_approve_seller_with_manager")).toEqual([{ _seller: "s-1", _manager: "m-9" }]);
-    expect(toast.success).toHaveBeenCalledWith("KYC aprovado e carteira atribuída.");
+    expect(toast.success).toHaveBeenCalledWith("Cadastro aprovado e vinculado ao gerente escolhido.");
     expect(onDone).toHaveBeenCalledWith("s-1", "approved");
   });
 
-  it("'sem gerente' aprova sem gerente e diz isso", async () => {
+  it("'nenhum gerente' manda o pedido explícito de pular o gerente", async () => {
     const { hook } = setup();
-    await act(async () => { await hook.result.current.approve("s-1", "none"); });
+    await act(async () => { await hook.result.current.approve("s-1", "none", "Gabi"); });
+    expect(calls("admin_approve_seller_with_manager")).toEqual([{ _seller: "s-1", _manager: null, _skip_manager: true }]);
+    expect(toast.success).toHaveBeenCalledWith("Cadastro aprovado, sem gerente.");
+  });
+
+  it("sem o parâmetro no banco e com gerente padrão, 'nenhum gerente' recusa em vez de vincular ao padrão", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202", message: "Could not find the function public.admin_approve_seller_with_manager(_manager, _seller, _skip_manager)" } });
+    const { onDone, hook } = setup();
+    let ok = true;
+    await act(async () => { ok = await hook.result.current.approve("s-1", "none", "Gabi"); });
+    expect(ok).toBe(false);
+    expect(calls("admin_approve_seller_with_manager")).toHaveLength(1);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(/Ainda não dá para aprovar sem gerente/);
+  });
+
+  it("sem o parâmetro no banco e sem gerente padrão, aprova com nulo (dá no mesmo)", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202", message: "Could not find the function" } });
+    const { hook } = setup();
+    let ok = false;
+    await act(async () => { ok = await hook.result.current.approve("s-1", "none", null); });
+    expect(ok).toBe(true);
+    expect(calls("admin_approve_seller_with_manager")).toEqual([{ _seller: "s-1", _manager: null, _skip_manager: true }, { _seller: "s-1", _manager: null }]);
+  });
+
+  it("gerente padrão diz quem ficou com a conta", async () => {
+    const { hook } = setup();
+    await act(async () => { await hook.result.current.approve("s-1", "default", "Gabi"); });
     expect(calls("admin_approve_seller_with_manager")).toEqual([{ _seller: "s-1", _manager: null }]);
-    expect(toast.success).toHaveBeenCalledWith("KYC aprovado sem gerente.");
+    expect(toast.success).toHaveBeenCalledWith("Cadastro aprovado e vinculado ao gerente padrão, Gabi.");
   });
 
   it("dois cliques seguidos em Aprovar mandam uma única vez", async () => {
@@ -155,17 +182,18 @@ describe("BalanceAdjustCard", () => {
     fill("1.500", "Compensação de estorno indevido");
     fireEvent.click(screen.getByRole("button", { name: "Confirmar ajuste" }));
     expect(rpc).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith("Informe o valor em reais, por exemplo 150,00.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Use vírgula nos centavos: 1.500,00.");
   });
 
   it("barra valor zero, acima do teto e motivo curto", async () => {
     await renderCard();
     const send = () => fireEvent.click(screen.getByRole("button", { name: "Confirmar ajuste" }));
-    fill("0", "Motivo suficiente"); send();
-    fill("2.000.000,00", "Motivo suficiente"); send();
-    fill("10", "abc"); send();
+    const seen: string[] = [];
+    fill("0", "Motivo suficiente"); send(); seen.push(screen.getByRole("alert").textContent ?? "");
+    fill("2.000.000,00", "Motivo suficiente"); send(); seen.push(screen.getByRole("alert").textContent ?? "");
+    fill("10", "abc"); send(); seen.push(screen.getByRole("alert").textContent ?? "");
     expect(rpc).not.toHaveBeenCalled();
-    expect(vi.mocked(toast.error).mock.calls.map((c) => c[0])).toEqual([
+    expect(seen).toEqual([
       "O valor precisa ser maior que zero.",
       "O valor máximo por ajuste é R$ 1.000.000,00.",
       "Explique o motivo em pelo menos 5 caracteres.",
@@ -183,6 +211,18 @@ describe("BalanceAdjustCard", () => {
     expect(calls("admin_decide_balance_adjustment")).toEqual([{ _request_id: "r-1", _approve: true }]);
     await act(async () => { release({ data: null, error: null }); });
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Ajuste aprovado"));
+  });
+
+  it("erro do servidor fica no cartão e o formulário não é apagado", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { message: "Saldo insuficiente para este débito" } });
+    const onDone = vi.fn();
+    await renderCard(onDone);
+    fireEvent.click(screen.getByRole("button", { name: "Debitar" }));
+    fill("90", "Correção de lançamento");
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar ajuste" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Saldo insuficiente para este débito");
+    expect(screen.getByLabelText("Valor do ajuste")).toHaveValue("90");
+    expect(onDone).not.toHaveBeenCalled();
   });
 
   it("pedido da equipe: recusar manda _approve falso", async () => {

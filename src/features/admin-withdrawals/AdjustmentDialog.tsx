@@ -1,80 +1,86 @@
-import { useState } from "react";
-import { Minus, Plus } from "lucide-react";
+import { useRef, useState } from "react";
+import { ArrowUpDown, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { Tables } from "@/integrations/supabase/types";
-import { SellerSelect } from "@/features/admin-finance/SellerSelect";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { ChoiceGrid, DialogBody, DialogError, DialogFoot, DialogHead, FormField, dialogBox, focusWithoutKeyboard } from "@/components/seller-ui/form";
+import { SellerPicker } from "@/features/admin-settings/SellerPicker";
+import type { SellerHit } from "@/features/admin-referrals/referralsModel";
 import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
-import { brl, rpcErrorMessage } from "@/features/admin-finance/types";
-import { cn } from "@/lib/utils";
+import { rpcErrorMessage } from "@/features/admin-finance/types";
+import { money } from "@/features/admin-ui";
 import { parseAmount, validateAdjustment } from "./withdrawalsModel";
 
+type Kind = "credit" | "debit";
+
+/** Frase da confirmação de senha: diz quanto, para que lado e de quem (nome e e-mail, para não confundir homônimos). */
+export function adjustmentPhrase(kind: Kind, value: number, seller: Pick<SellerHit, "name" | "email">): string {
+  const who = seller.email ? `${seller.name} (${seller.email})` : seller.name;
+  return `${kind === "credit" ? "Creditar" : "Debitar"} ${money(value)} ${kind === "credit" ? "no saldo de" : "do saldo de"} ${who}. Fica registrado na auditoria e não dá para desfazer.`;
+}
+
 /**
- * Ajuste manual de saldo. O banco exige senha confirmada nos últimos 10 minutos
- * (assert_recent_auth), por isso o envio passa pela confirmação reforçada.
+ * Ajuste manual de saldo. O seller é escolhido por busca no servidor (`admin_search_sellers`, com o e-mail),
+ * nunca numa lista já carregada. O banco exige senha confirmada nos últimos 10 minutos (assert_recent_auth).
  */
-export function AdjustmentDialog({ open, onOpenChange, profiles, onApplied }: { open: boolean; onOpenChange: (open: boolean) => void; profiles: Tables<"profiles">[]; onApplied: () => void }) {
-  const [userId, setUserId] = useState("");
-  const [type, setType] = useState<"credit" | "debit">("credit");
+export function AdjustmentDialog({ open, onOpenChange, onApplied }: { open: boolean; onOpenChange: (open: boolean) => void; onApplied: () => void }) {
+  const [seller, setSeller] = useState<SellerHit | null>(null);
+  const [type, setType] = useState<Kind>("credit");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const { confirm, dialog } = useSensitiveConfirm();
 
-  const reset = () => { setUserId(""); setType("credit"); setAmount(""); setReason(""); setError(""); };
-  const close = (next: boolean) => { if (!next) reset(); onOpenChange(next); };
+  const reset = () => { setSeller(null); setType("credit"); setAmount(""); setReason(""); setError(""); };
+  const close = (next: boolean) => { if (busy) return; if (!next) reset(); onOpenChange(next); };
 
   const submit = () => {
-    const problem = validateAdjustment({ userId, amount, reason });
+    if (running.current) return;
+    const problem = validateAdjustment({ userId: seller?.user_id ?? "", amount, reason });
     if (problem) { setError(problem); return; }
     setError("");
     const value = parseAmount(amount) ?? 0;
-    const who = profiles.find((p) => p.user_id === userId);
-    const name = who?.full_name || who?.email || "o seller";
-    confirm(`${type === "credit" ? "Creditar" : "Debitar"} ${brl(value)} ${type === "credit" ? "no saldo de" : "do saldo de"} ${name}. Fica registrado na auditoria e não dá para desfazer.`, async () => {
-      const { error: rpcError } = await supabase.rpc("admin_request_balance_adjustment", { _user_id: userId, _type: type, _amount: value, _reason: reason.trim() });
-      if (rpcError) { setError(rpcErrorMessage(rpcError)); return; }
-      toast.success(`${type === "credit" ? "Crédito" : "Débito"} de ${brl(value)} aplicado`);
-      reset(); onOpenChange(false); onApplied();
+    const target = seller as SellerHit;
+    confirm(adjustmentPhrase(type, value, target), async () => {
+      if (running.current) return;
+      running.current = true; setBusy(true);
+      try {
+        const { error: rpcError } = await supabase.rpc("admin_request_balance_adjustment", { _user_id: target.user_id, _type: type, _amount: value, _reason: reason.trim() });
+        if (rpcError) { setError(rpcErrorMessage(rpcError)); return; }
+        toast.success(`${type === "credit" ? "Crédito" : "Débito"} de ${money(value)} aplicado no saldo de ${target.name}.`);
+        reset(); onOpenChange(false); onApplied();
+      } finally { running.current = false; setBusy(false); }
     });
   };
 
   return (
     <>
       <Dialog open={open} onOpenChange={close}>
-        <DialogContent className="max-w-md gap-0 overflow-hidden p-0">
-          <DialogHeader className="border-b border-border px-5 py-4 text-left">
-            <DialogTitle>Ajuste manual de saldo</DialogTitle>
-            <DialogDescription>Soma ou tira dinheiro do saldo de um seller. Cada ajuste pede a sua senha e fica na auditoria.</DialogDescription>
-          </DialogHeader>
-          <form className="space-y-4 px-5 py-4" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
-            <div className="space-y-1"><Label className="text-[12px] font-medium text-muted-foreground">Seller</Label><SellerSelect profiles={profiles} value={userId} onChange={(v) => { setUserId(v); setError(""); }} /></div>
-            <div role="group" aria-label="Tipo de ajuste" className="grid grid-cols-2 gap-2 rounded-[10px] border border-border bg-muted/30 p-1.5">
-              {([["credit", "Crédito", Plus, "bg-success/10 text-success border-success/30"], ["debit", "Débito", Minus, "bg-destructive/10 text-destructive border-destructive/30"]] as const).map(([v, label, Icon, on]) => (
-                <button key={v} type="button" aria-pressed={type === v} onClick={() => setType(v)}
-                  className={cn("flex items-center justify-center gap-1.5 rounded-lg border py-2 text-[13px] font-semibold transition-colors", type === v ? on : "border-transparent text-muted-foreground hover:text-foreground")}>
-                  <Icon className="h-3.5 w-3.5" /> {label}
-                </button>
-              ))}
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="adj-amount" className="text-[12px] font-medium text-muted-foreground">Valor (R$)</Label>
-              <Input id="adj-amount" inputMode="decimal" placeholder="0,00" value={amount} onChange={(e) => { setAmount(e.target.value); if (error) setError(""); }} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="adj-reason" className="text-[12px] font-medium text-muted-foreground">Motivo (obrigatório)</Label>
-              <Textarea id="adj-reason" className="min-h-[80px]" maxLength={1000} placeholder="Ex.: compensação de chargeback indevido" value={reason} onChange={(e) => { setReason(e.target.value); if (error) setError(""); }} />
-            </div>
-            {error && <p role="alert" className="text-[12.5px] font-medium text-destructive">{error}</p>}
-            <DialogFooter className="gap-2 sm:gap-2">
-              <Button type="button" variant="outline" onClick={() => close(false)}>Cancelar</Button>
-              <Button type="submit">Continuar</Button>
-            </DialogFooter>
+        <DialogContent className={dialogBox("md")} onOpenAutoFocus={focusWithoutKeyboard}>
+          <DialogHead icon={<ArrowUpDown className="h-5 w-5" />} title="Ajuste de saldo" subtitle="Soma ou tira dinheiro do saldo de um seller. Pede a sua senha e fica na auditoria." />
+          <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
+            <DialogBody>
+              <SellerPicker id="adj-seller" value={seller} onChange={(s) => { setSeller(s); setError(""); }} />
+              <ChoiceGrid<Kind> label="Tipo de ajuste" value={type} onChange={setType} options={[
+                { value: "credit", label: "Crédito", description: "Soma ao saldo", icon: Plus },
+                { value: "debit", label: "Débito", description: "Tira do saldo", icon: Minus },
+              ]} />
+              <FormField id="adj-amount" label="Valor (R$)" hint="Use vírgula nos centavos: 1.500,00.">
+                <input id="adj-amount" className="vp-field" inputMode="decimal" placeholder="0,00" autoComplete="off" value={amount} aria-describedby="adj-amount-msg"
+                  onChange={(e) => { setAmount(e.target.value); if (error) setError(""); }} />
+              </FormField>
+              <FormField id="adj-reason" label="Motivo" hint="Fica na auditoria do ajuste.">
+                <textarea id="adj-reason" className="vp-field resize-none" rows={3} maxLength={1000} placeholder="Ex.: compensação de chargeback indevido" value={reason} aria-describedby="adj-reason-msg"
+                  onChange={(e) => { setReason(e.target.value); if (error) setError(""); }} />
+              </FormField>
+            </DialogBody>
+            {error && <DialogError>{error}</DialogError>}
+            <DialogFoot>
+              <button type="button" className="vp-ghost !h-12 justify-center" disabled={busy} onClick={() => close(false)}>Cancelar</button>
+              <button type="submit" className="vp-cta !h-12 justify-center sm:min-w-[170px]" disabled={busy}>{busy ? "Aplicando…" : "Continuar"}</button>
+            </DialogFoot>
           </form>
         </DialogContent>
       </Dialog>

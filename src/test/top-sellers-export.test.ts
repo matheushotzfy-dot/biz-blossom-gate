@@ -13,4 +13,13 @@ describe("Top Sellers export", () => {
     expect(csv).toContain('"26";"2026-10-01";"2026-10-06"');
     expect(csv).not.toMatch(/NaN|Infinity|Documento/);
   });
+  it("número negativo não vira texto e os decimais usam vírgula", () => {
+    expect(csvCell("-12,50")).toBe('"-12,50"');
+    const seller: AnalyticsSeller = { user_id: "seller", name: "Nome", email: "a@test.com", account_status: "pending_review", active: true, created_at: "2026-01-01", attempts: 4, sales: 2, volume: 1234.5, fees: 10, acquirer: 22.25, clients: 2, failed: 0, refunds: 0, refund_amount: 0, chargebacks: 0, chargeback_amount: 0, med: 0, med_amount: 0, risk_events: 0 };
+    const csv = topSellersCSV([seller], "2026-10-01", "2026-10-06");
+    expect(csv).toContain('"1234,50"');
+    expect(csv).toContain('"-12,25"');
+    expect(csv).toContain('"Em análise"');
+    expect(csv).not.toContain("pending_review");
+  });
 });

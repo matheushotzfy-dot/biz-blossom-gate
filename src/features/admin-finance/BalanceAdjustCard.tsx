@@ -1,12 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { Check, X } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { brl, rpcErrorMessage } from "./types";
+import { AdminButton, Notice, Segmented, money } from "@/features/admin-ui";
+import { FieldLabel } from "@/components/seller-ui/form";
+import { rpcErrorMessage } from "./types";
 import { useSensitiveConfirm } from "./useSensitiveConfirm";
 import { parseAmount, validateAdjustment } from "@/features/admin-withdrawals/withdrawalsModel";
 
@@ -14,98 +11,105 @@ interface PendingRequest { id: string; type: string; amount: number; reason: str
 
 interface BalanceAdjustCardProps { userId: string; onDone: () => void }
 
+const kindLabel = (t: string) => (t === "credit" ? "crédito" : "débito");
+
 /**
- * Credit/debit a seller balance through the audited server routine.
- * Owner (admin) applies directly; staff requests wait for owner approval.
+ * Credita ou debita o saldo do seller pela rotina auditada do servidor (senha de novo, `assert_recent_auth`).
+ * Para o dono o ajuste vale na hora; pedido da equipe espera a aprovação do dono, aqui embaixo.
  */
 export function BalanceAdjustCard({ userId, onDone }: BalanceAdjustCardProps) {
   const [type, setType] = useState<"credit" | "debit">("credit");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingRequest[]>([]);
+  const [pendingFailed, setPendingFailed] = useState(false);
+  const decidingRef = useRef(false);
   const { confirm, dialog } = useSensitiveConfirm();
 
   const loadPending = useCallback(async () => {
-    const { data } = await supabase.from("balance_adjustment_requests")
+    const { data, error: e } = await supabase.from("balance_adjustment_requests")
       .select("id,type,amount,reason,created_at").eq("user_id", userId).eq("status", "pending")
       .order("created_at", { ascending: false }).limit(20);
+    if (e) { setPendingFailed(true); return; }
+    setPendingFailed(false);
     setPending((data ?? []) as PendingRequest[]);
   }, [userId]);
 
   useEffect(() => { void loadPending(); }, [loadPending]);
 
-  const submit = async () => {
+  const submit = () => {
     if (busy) return;
     // mesmo parser do ajuste da aba Saques: "1.500" não vira R$ 1,50 por engano
     const problem = validateAdjustment({ userId, amount, reason });
-    if (problem) { toast.error(problem); return; }
+    if (problem) { setError(problem); return; }
+    setError(null);
     const value = parseAmount(amount) ?? 0;
-    confirm(`${type === "credit" ? "Creditar" : "Debitar"} ${brl(value)} no saldo do seller.`, () => execute(value));
+    confirm(`${type === "credit" ? "Creditar" : "Debitar"} ${money(value)} ${type === "credit" ? "no saldo" : "do saldo"} deste seller. Fica na auditoria e não dá para desfazer.`, () => execute(value));
   };
 
   const execute = async (value: number) => {
     setBusy(true);
-    const { data, error } = await supabase.rpc("admin_request_balance_adjustment", {
-      _user_id: userId, _type: type, _amount: value, _reason: reason.trim(),
-    });
-    setBusy(false);
-    if (error) { toast.error(rpcErrorMessage(error)); return; }
-    const status = (data as { status?: string } | null)?.status;
-    toast.success(status === "pending_approval" ? "Pedido enviado para aprovação do dono" : "Saldo ajustado");
-    setAmount(""); setReason("");
-    void loadPending(); onDone();
+    try {
+      const { data, error: e } = await supabase.rpc("admin_request_balance_adjustment", { _user_id: userId, _type: type, _amount: value, _reason: reason.trim() });
+      if (e) { setError(rpcErrorMessage(e)); return; }
+      const status = (data as { status?: string } | null)?.status;
+      toast.success(status === "pending_approval" ? "Pedido enviado para a aprovação do dono" : `${type === "credit" ? "Crédito" : "Débito"} de ${money(value)} aplicado`);
+      setAmount(""); setReason("");
+      void loadPending(); onDone();
+    } finally { setBusy(false); }
   };
 
-  const decide = (id: string, approve: boolean) => {
-    const req = pending.find((p) => p.id === id);
-    confirm(`${approve ? "Aprovar" : "Recusar"} pedido de ${req?.type === "credit" ? "crédito" : "débito"} de ${brl(req?.amount ?? 0)}.`, () => executeDecision(id, approve));
+  const decide = (req: PendingRequest, approve: boolean) => {
+    if (decidingRef.current) return;
+    confirm(`${approve ? "Aprovar" : "Recusar"} o pedido de ${kindLabel(req.type)} de ${money(req.amount)}.`, () => executeDecision(req.id, approve));
   };
 
   const executeDecision = async (id: string, approve: boolean) => {
-    if (deciding) return;
-    setDeciding(id);
+    if (decidingRef.current) return;
+    decidingRef.current = true; setDeciding(id);
     try {
-      const { error } = await supabase.rpc("admin_decide_balance_adjustment", { _request_id: id, _approve: approve });
-      if (error) { toast.error(rpcErrorMessage(error)); void loadPending(); return; }
+      const { error: e } = await supabase.rpc("admin_decide_balance_adjustment", { _request_id: id, _approve: approve });
+      if (e) { toast.error(rpcErrorMessage(e)); void loadPending(); return; }
       toast.success(approve ? "Ajuste aprovado" : "Ajuste recusado");
       void loadPending(); onDone();
-    } finally {
-      setDeciding(null);
-    }
+    } finally { decidingRef.current = false; setDeciding(null); }
   };
 
   return (
-    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-      <div className="grid grid-cols-2 gap-2">
-        {(["credit", "debit"] as const).map((t) => (
-          <Button variant="outline" key={t} type="button" onClick={() => setType(t)}
-            className={cn("rounded-lg border px-3 py-2 text-xs font-semibold transition-colors",
-              type === t ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground")}>
-            {t === "credit" ? "Creditar" : "Debitar"}
-          </Button>
-        ))}
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
+      <Segmented<"credit" | "debit"> label="Tipo de ajuste" value={type} onChange={(v) => { setType(v); setError(null); }}
+        options={[{ value: "credit", label: "Creditar" }, { value: "debit", label: "Debitar" }]} />
+      <div>
+        <FieldLabel htmlFor={`bal-amount-${userId}`}>Valor do ajuste</FieldLabel>
+        <input id={`bal-amount-${userId}`} className="vp-field" inputMode="decimal" autoComplete="off" placeholder="0,00" value={amount}
+          onChange={(e) => { setAmount(e.target.value); if (error) setError(null); }} />
       </div>
-      <Input inputMode="decimal" placeholder="Valor (R$)" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Valor do ajuste" />
-      <Textarea rows={2} maxLength={1000} placeholder="Motivo (fica registrado na auditoria)" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Motivo" />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] text-muted-foreground">Como dono, seu ajuste é aplicado na hora. Pedidos da equipe aparecem abaixo para você aprovar.</p>
-        <Button size="sm" onClick={submit} disabled={busy}>{busy ? "Enviando..." : "Confirmar ajuste"}</Button>
+      <div>
+        <FieldLabel htmlFor={`bal-reason-${userId}`} hint="Fica na auditoria do ajuste.">Motivo</FieldLabel>
+        <textarea id={`bal-reason-${userId}`} className="vp-field resize-none" rows={2} maxLength={1000} value={reason}
+          onChange={(e) => { setReason(e.target.value); if (error) setError(null); }} />
+      </div>
+      {error && <p role="alert" className="text-[13px] font-medium text-destructive">{error}</p>}
+      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        <AdminButton variant="primary" busy={busy} onClick={submit}>{busy ? "Aplicando" : "Confirmar ajuste"}</AdminButton>
       </div>
 
+      {pendingFailed && <Notice tone="warn" action={{ label: "Tentar de novo", onClick: () => void loadPending() }}>Os pedidos de ajuste da equipe não carregaram.</Notice>}
       {pending.length > 0 && (
-        <div className="space-y-2 border-t border-border pt-3">
-          <p className="text-xs font-semibold">Pedidos da equipe aguardando sua aprovação</p>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8, paddingTop: 12, borderTop: "1px solid var(--au-line, hsl(var(--border)))" }}>
+          <p className="text-[13.5px] font-semibold text-foreground">Pedidos da equipe esperando a sua aprovação</p>
           {pending.map((p) => (
-            <div key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold">{p.type === "credit" ? "Crédito" : "Débito"} de {brl(p.amount)}</p>
-                <p className="truncate text-[11px] text-muted-foreground">{p.reason}</p>
+            <div key={p.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ minWidth: 0 }}>
+                <p className="text-[13.5px] font-semibold text-foreground">{p.type === "credit" ? "Crédito" : "Débito"} de {money(p.amount)}</p>
+                <p className="text-[12.5px] text-muted-foreground" style={{ overflowWrap: "anywhere" }}>{p.reason}</p>
               </div>
-              <div className="flex gap-1">
-                <Button size="icon" variant="outline" className="h-7 w-7" disabled={deciding !== null} onClick={() => decide(p.id, true)} aria-label={`Aprovar ${p.type === "credit" ? "crédito" : "débito"} de ${brl(p.amount)}`}><Check className="h-3.5 w-3.5" /></Button>
-                <Button size="icon" variant="outline" className="h-7 w-7" disabled={deciding !== null} onClick={() => decide(p.id, false)} aria-label={`Recusar ${p.type === "credit" ? "crédito" : "débito"} de ${brl(p.amount)}`}><X className="h-3.5 w-3.5" /></Button>
+              <div style={{ display: "flex", gap: 6 }}>
+                <AdminButton size="sm" variant="danger" disabled={deciding !== null} onClick={() => decide(p, false)} aria-label={`Recusar ${kindLabel(p.type)} de ${money(p.amount)}`}>Recusar</AdminButton>
+                <AdminButton size="sm" busy={deciding === p.id} disabled={deciding !== null} onClick={() => decide(p, true)} aria-label={`Aprovar ${kindLabel(p.type)} de ${money(p.amount)}`}>Aprovar</AdminButton>
               </div>
             </div>
           ))}

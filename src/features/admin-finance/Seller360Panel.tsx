@@ -51,16 +51,21 @@ function Section({ icon: Icon, title, children }: { icon: typeof Wallet; title: 
 }
 
 /** Complete one-screen view of a seller: balances, sales, disputes, withdrawals, risk and balance actions. */
-export function Seller360Panel({ userId, onChanged }: Seller360PanelProps) {
+/** Números consolidados do seller (`get_seller_360`), com a mesma chave para a ficha e para este painel. */
+export function useSeller360(userId: string | null | undefined) {
   const { user } = useAuth();
-  const query = useQuery({
-    queryKey: ["seller-360", user?.id, userId], enabled: Boolean(user), staleTime: 30000,
+  return useQuery({
+    queryKey: ["seller-360", user?.id, userId], enabled: Boolean(user) && !!userId, staleTime: 30000,
     queryFn: async ({ signal }) => {
-      const { data, error } = await supabase.rpc("get_seller_360", { _user_id: userId }).abortSignal(signal);
+      const { data, error } = await supabase.rpc("get_seller_360", { _user_id: userId as string }).abortSignal(signal);
       if (error || !data) throw new Error("Não foi possível carregar a visão do seller");
       return data as unknown as Seller360;
     },
   });
+}
+
+export function Seller360Panel({ userId, onChanged }: Seller360PanelProps) {
+  const query = useSeller360(userId);
   const load = useCallback(() => query.refetch(), [query.refetch]);
   const data = query.data;
   if (query.isError) return <div role="alert" className="space-y-3 border border-destructive/30 p-4 text-sm text-destructive">Não foi possível carregar a visão do seller.<Button variant="outline" onClick={() => void load()}>Tentar novamente</Button></div>;

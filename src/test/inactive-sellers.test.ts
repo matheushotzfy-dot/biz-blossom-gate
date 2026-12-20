@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { inactiveSchema, validDays, activityDate, inactiveCSV, emailLink } from "@/features/admin-inactive/model";
+import { inactiveSchema, validDays, activityDate, inactiveCSV, emailLink, daysLabel } from "@/features/admin-inactive/model";
 const seller = { user_id: "11111111-1111-4111-8111-111111111111", full_name: "=SUM(A1)", email: "a@test.com", created_at: "2026-01-01T00:00:00+00:00", last_login_at: null, last_attempt_at: null, last_paid_created_at: null, last_activity: "2026-01-01T00:00:00+00:00", days_since: 100, attempts: 0, sales: 0, volume: 0, fees: 0, admin_notes: "secret notes", account_status: "approved" };
 const payload = { as_of: "2026-10-06T12:00:00+00:00", page: 0, page_size: 25, totals: { count: 1, over30: 1, volume: 0, fees: 0 }, sellers: [seller] };
 describe("Inativos validação e exportação", () => {
@@ -13,4 +13,6 @@ describe("Inativos validação e exportação", () => {
  it("handles missing dates honestly", () => expect(activityDate(null)).toBe("Não registrado"));
  it("neutralizes formulas and excludes documents and notes", () => { const csv = inactiveCSV(payload, 7); expect(csv).toContain("'\u003dSUM(A1)"); expect(csv).not.toContain("secret notes"); expect(csv).not.toContain("Documento"); expect(csv).toContain("Volume aprovado histórico"); });
  it("validates contact links", () => { expect(emailLink("a@test.com?bcc=evil@test.com")).toBeNull(); expect(emailLink("a@test.com")).toBe("mailto:a%40test.com"); });
+ it("says 1 dia in the singular", () => { expect(daysLabel(1)).toBe("1 dia"); expect(daysLabel(45)).toBe("45 dias"); });
+ it("exports the account status in Portuguese and money with a comma", () => { const csv = inactiveCSV({ ...payload, sellers: [{ ...seller, volume: 2340.5, account_status: "blocked" }] }, 7); expect(csv).toContain('"Bloqueada"'); expect(csv).toContain('"2340,50"'); });
 });

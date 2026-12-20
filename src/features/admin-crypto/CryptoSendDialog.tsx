@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { Bitcoin, Copy } from "lucide-react";
 import { toast } from "sonner";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Tables } from "@/integrations/supabase/types";
 import { ReasonDialog } from "@/features/admin-settings/ReasonDialog";
 import { callRpc } from "@/features/admin-settings/settingsApi";
 import { fmtRate, fmtUsdt, hashProblem, normalizeHash, shortAddress } from "@/features/crypto-withdraw/cryptoModel";
+import { Notice, money as brl } from "@/features/admin-ui";
+import { ADMIN_CRYPTO_KEY } from "./cryptoAdminApi";
 
 type Withdrawal = Tables<"withdrawals">;
-const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 const copy = (value: string, what: string) => {
   navigator.clipboard.writeText(value).then(
@@ -35,7 +37,12 @@ function CopyRow({ label, value, shown, what }: { label: string; value: string; 
  * e, com a senha confirmada, marca o pedido como enviado (`admin_complete_crypto_withdrawal`). O envio em si é
  * feito por fora, da carteira do dono; aqui só fica o registro.
  */
-export function CryptoSendDialog({ withdrawal, sellerName, onClose, onDone }: { withdrawal: Withdrawal | null; sellerName: string; onClose: () => void; onDone: () => void }) {
+export function CryptoSendDialog({ withdrawal, sellerName, onClose, onDone, blockedReason }: {
+  withdrawal: Withdrawal | null; sellerName: string; onClose: () => void; onDone: () => void;
+  /** Bloqueio de saque ou conta congelada, conferido na hora de abrir: o diálogo avisa e não deixa marcar como enviado. */
+  blockedReason?: string | null;
+}) {
+  const queryClient = useQueryClient();
   const [hash, setHash] = useState("");
   const [touched, setTouched] = useState(false);
   const [last, setLast] = useState<Withdrawal | null>(null);
@@ -44,7 +51,7 @@ export function CryptoSendDialog({ withdrawal, sellerName, onClose, onDone }: { 
   const w = withdrawal ?? last;
   const usdt = Number(w?.crypto_amount ?? 0);
   const locked = !!w && w.crypto_amount != null && w.crypto_rate != null && !!w.crypto_address;
-  const problem = !locked ? "Este pedido não tem cotação travada. Recuse e peça ao seller para refazer." : hashProblem(hash);
+  const problem = blockedReason ? blockedReason : !locked ? "Este pedido não tem cotação travada. Recuse e peça ao seller para refazer." : hashProblem(hash);
 
   return (
     <ReasonDialog open={!!withdrawal} onClose={onClose} icon={<Bitcoin className="h-5 w-5" />}
@@ -54,9 +61,11 @@ export function CryptoSendDialog({ withdrawal, sellerName, onClose, onDone }: { 
       onSubmit={async () => {
         await callRpc("admin_complete_crypto_withdrawal", { _id: w!.id, _tx_hash: normalizeHash(hash) });
         toast.success(`Saque marcado como enviado. ${sellerName} foi avisado.`);
+        void queryClient.invalidateQueries({ queryKey: ADMIN_CRYPTO_KEY });
         onDone();
       }}>
-      {w && locked && (
+      {blockedReason && <Notice tone="bad">{blockedReason}</Notice>}
+      {w && locked && !blockedReason && (
         <div className="divide-y divide-border rounded-[16px] border border-border px-4">
           <CopyRow label="Enviar exatamente" value={usdt.toFixed(2)} shown={`${fmtUsdt(usdt)} USDT`} what="Valor" />
           <CopyRow label="Para o endereço (rede TRON, TRC20)" value={w.crypto_address as string} shown={w.crypto_address as string} what="Endereço" />
@@ -68,7 +77,7 @@ export function CryptoSendDialog({ withdrawal, sellerName, onClose, onDone }: { 
       <div>
         <label htmlFor="crypto-send-hash" className="mb-1.5 block text-[14px] font-semibold text-foreground">Hash da transação</label>
         <input id="crypto-send-hash" className="vp-field font-mono text-[13px]" autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="64 caracteres" maxLength={80}
-          value={hash} onChange={(e) => setHash(e.target.value.replace(/\s/g, ""))} disabled={!locked}
+          value={hash} onChange={(e) => setHash(e.target.value.replace(/\s/g, ""))} disabled={!locked || !!blockedReason}
           aria-invalid={touched && !!problem} aria-describedby="crypto-send-hash-hint" />
         <p id="crypto-send-hash-hint" role={touched && problem ? "alert" : undefined} className={touched && problem ? "mt-1.5 text-[12.5px] font-medium text-destructive" : "mt-1.5 text-[12.5px] text-muted-foreground"}>
           {touched && problem ? problem : "É o identificador que a carteira ou a corretora mostra depois do envio. O seller vai ver esse hash."}

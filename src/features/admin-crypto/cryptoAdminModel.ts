@@ -1,3 +1,5 @@
+import { brl } from "@/features/admin-finance/types";
+
 /**
  * Saque em cripto no admin: condições (uma linha em `crypto_withdraw_settings`) e a liberação por seller.
  * As faixas aqui repetem as de `admin_set_crypto_terms`; quem manda é o banco.
@@ -66,7 +68,6 @@ const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 *
 export const sameTerms = (a: CryptoAdminTerms, b: CryptoAdminTerms) =>
   a.fee_pct === b.fee_pct && a.spread === b.spread && a.quote_seconds === b.quote_seconds && a.min_usdt === b.min_usdt && a.first_limit === b.first_limit && a.daily_limit === b.daily_limit;
 
-const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const pct = (n: number) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
 export const cents = (n: number) => `R$ ${n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
 export const validity = (s: number) => (s % 60 === 0 ? `${s / 60} min` : s > 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`);

@@ -1,0 +1,153 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+/**
+ * Ficha do seller (Sellers, Ranking e Inativos abrem a mesma): popups por cima da ficha, ações perigosas com motivo e
+ * senha, a escolha de gerente na aprovação, taxas com os tetos da plataforma e o destino do saque sem a chave inteira.
+ */
+
+type Res = { data?: unknown; error?: unknown };
+const rpc = vi.fn();
+const invoke = vi.fn();
+const writes: { table: string; op: string; payload: unknown }[] = [];
+let profile: Record<string, unknown>;
+const tables: Record<string, unknown> = {};
+
+function builder(table: string) {
+  const st = { op: "", managers: false };
+  const result = (): Res => {
+    if (st.op) return { data: [{}], error: null };
+    if (table === "profiles") return { data: st.managers ? [{ user_id: "m1", full_name: "Gabi Gerente", email: "gabi@x.com" }] : profile };
+    if (table === "user_roles") return { data: [{ user_id: "m1" }] };
+    if (table === "manager_settings") return { data: [{ manager_user_id: "m1", auto_assign_new_sellers: true }] };
+    return { data: tables[table] ?? (["custom_user_fees", "retention_settings", "seller_admin_notes", "seller_withdrawal_blocks", "seller_signup_info"].includes(table) ? null : []) };
+  };
+  const b: Record<string, unknown> = {};
+  for (const m of ["select", "eq", "order", "limit", "range", "abortSignal", "maybeSingle"]) b[m] = () => b;
+  b.in = () => { st.managers = true; return b; };
+  for (const op of ["update", "upsert", "delete"]) b[op] = (payload: unknown) => { st.op = op; writes.push({ table, op, payload: payload ?? null }); return b; };
+  b.then = (res: (v: Res) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(result()).then(res, rej);
+  return b;
+}
+
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: {
+    rpc: (...a: unknown[]) => { const r = rpc(...a); return Object.assign(Promise.resolve(r), { abortSignal: () => Promise.resolve(r) }); },
+    from: (table: string) => builder(table),
+    functions: { invoke: (...a: unknown[]) => invoke(...a) },
+    auth: { getUser: async () => ({ data: { user: { email: "adm@x.com" } } }) },
+  },
+}));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
+vi.mock("@/features/kyc/SellerKycDocs", () => ({ SellerKycDocs: () => <p>documentos</p> }));
+vi.mock("@/features/admin-tools/SellerNotesSection", () => ({ SellerNotesSection: () => <p>notas</p> }));
+vi.mock("@/lib/auditLog", () => ({ logAdminAction: vi.fn(async () => undefined) }));
+const sensitiveSpy = vi.fn();
+vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
+  useSensitiveConfirm: () => ({ confirm: (d: string, run: () => Promise<void> | void) => { sensitiveSpy(d); void run(); }, dialog: null }),
+}));
+
+import { SellerSheet } from "@/features/admin-finance/SellerSheet";
+
+const S360 = { sales: { approved_count: 42, approved_amount: 8120, net_amount: 7551.6, fees_amount: 568.4, refunded_count: 1, refunded_amount: 97, chargeback_count: 1, total_count: 60, last_30d_amount: 3200, last_sale_at: "2026-11-24T18:00:00Z" }, withdrawals: { paid: 4000, pending: 1200, rejected_count: 1, count: 6 }, disputes: { open: 1, won: 0, lost: 1, total: 2 }, balance: { available: 2350.4, negative: 0, ledger: 3550.4, held_disputes: 197, retained: 0, pending_withdrawals: 1200 }, account_age_days: 85, chargeback_rate: 0.5, refund_rate: 2.4, risk_score: 62, risk_level: "medium" };
+
+const open = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}><SellerSheet userId="s1" onClose={() => {}} /></QueryClientProvider>);
+};
+const calls = (name: string) => rpc.mock.calls.filter((c) => c[0] === name).map((c) => c[1]);
+
+beforeEach(() => {
+  rpc.mockReset(); invoke.mockReset(); sensitiveSpy.mockReset(); writes.length = 0;
+  for (const k of Object.keys(tables)) delete tables[k];
+  profile = { user_id: "s1", full_name: "Marina Duarte", email: "marina@x.com", account_status: "approved", balance_frozen: false, created_at: "2026-09-01T10:00:00Z", document_number_masked: "•••.•••.789-01", pix_enabled: true, boleto_enabled: true, credit_card_enabled: true, seller_type: null };
+  rpc.mockImplementation((name: string) => (name === "get_seller_360" ? { data: S360, error: null } : { data: null, error: null }));
+  invoke.mockResolvedValue({ data: { success: true, verified: true }, error: null });
+});
+
+describe("ficha do seller", () => {
+  it("abre com nome, situação, números e os quatro assuntos", async () => {
+    open();
+    expect(await screen.findByRole("heading", { name: "Marina Duarte" })).toBeInTheDocument();
+    expect(screen.getByText("Aprovada")).toBeInTheDocument();
+    expect(await screen.findByText("R$ 2.350,40")).toBeInTheDocument();
+    for (const t of ["Conta", "Dinheiro", "Risco", "Histórico"]) expect(screen.getByRole("tab", { name: new RegExp(`^${t}`) })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Entrar como o seller" })).toBeInTheDocument();
+    // documento mascarado, com o "Ver documento" ao lado (antes mostrava sempre "—")
+    expect(screen.getByText("•••.•••.789-01")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver documento" })).toBeInTheDocument();
+  });
+
+  it("o popup de motivo abre POR CIMA da ficha e diz que o seller lê o texto do congelamento", async () => {
+    open();
+    await screen.findByRole("heading", { name: "Marina Duarte" });
+    fireEvent.click(screen.getByRole("button", { name: "Congelar saldo" }));
+    const reason = (await screen.findAllByRole("dialog")).find((d) => !d.classList.contains("au-sheet"))!;
+    const sheet = document.querySelector(".au-sheet")!;
+    expect(reason).toBeTruthy();
+    // mesma camada, aberto depois: fica por cima. Nenhum z-index acima dos popups na ficha.
+    expect(sheet.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector('[class*="z-[100]"]')).toBeNull();
+    expect(within(reason).getByLabelText(/o seller lê este texto/)).toBeInTheDocument();
+    fireEvent.change(within(reason).getByLabelText(/o seller lê este texto/), { target: { value: "Análise de vendas de outubro" } });
+    fireEvent.click(within(reason).getByRole("button", { name: "Continuar" }));
+    await waitFor(() => expect(calls("admin_freeze_account")).toEqual([{ _user_id: "s1", _freeze: true, _reason: "Análise de vendas de outubro" }]));
+    expect(sensitiveSpy).toHaveBeenCalled();
+  });
+
+  it("bloquear uma forma de pagamento pede motivo e senha, e avisa dos produtos e links", async () => {
+    open();
+    await screen.findByRole("heading", { name: "Marina Duarte" });
+    fireEvent.click(screen.getByRole("button", { name: "Bloquear Pix" }));
+    const dialog = (await screen.findAllByRole("dialog")).find((d) => !d.classList.contains("au-sheet"))!;
+    expect(within(dialog).getByText(/sai na hora de todos os produtos, links de pagamento e checkouts/)).toBeInTheDocument();
+    expect(writes).toEqual([]);
+    fireEvent.change(within(dialog).getByLabelText(/Motivo/), { target: { value: "Pix com MED em excesso" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continuar e bloquear" }));
+    await waitFor(() => expect(writes).toContainEqual({ table: "profiles", op: "update", payload: { pix_enabled: false } }));
+    expect(sensitiveSpy).toHaveBeenCalledWith("Bloquear Pix para este seller.");
+  });
+
+  it("aprovar mostra quem é o gerente padrão e manda a escolha", async () => {
+    profile = { ...profile, account_status: "pending_review" };
+    open();
+    expect(await screen.findByText(/Cadastro esperando decisão/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Recusar cadastro" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Aprovar cadastro" }));
+    const dialog = (await screen.findAllByRole("dialog")).find((d) => !d.classList.contains("au-sheet"))!;
+    expect(await within(dialog).findByText(/A conta entra na carteira de Gabi Gerente/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Aprovar cadastro" }));
+    await waitFor(() => expect(calls("admin_approve_seller_with_manager")).toEqual([{ _seller: "s1", _manager: null }]));
+    expect(sensitiveSpy.mock.calls.at(-1)?.[0]).toBe("Aprovar o cadastro de Marina Duarte, na carteira do gerente padrão, Gabi Gerente.");
+  });
+
+  it("taxas acima do teto da plataforma não são gravadas", async () => {
+    open();
+    await screen.findByRole("heading", { name: "Marina Duarte" });
+    fireEvent.click(screen.getByRole("tab", { name: "Dinheiro" }));
+    const field = await screen.findByLabelText("Pix, percentual (%)");
+    fireEvent.change(field, { target: { value: "80" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar taxas" }));
+    expect(await screen.findByText("No máximo 50%.")).toBeInTheDocument();
+    expect(writes.filter((w) => w.table === "custom_user_fees")).toEqual([]);
+  });
+
+  it("o saque mostra a chave mascarada (a chave inteira é cifrada e vem nula)", async () => {
+    tables.withdrawals = [{ id: "w1", amount: 500, fee_amount: 5, net_amount: 495, status: "pending", created_at: "2026-11-24T10:00:00Z", processed_at: null, rejection_reason: null, withdrawal_type: "pix", pix_keys: { key_type: "cpf", key_value_masked: "***.456.789-**" } }];
+    open();
+    await screen.findByRole("heading", { name: "Marina Duarte" });
+    fireEvent.click(screen.getByRole("tab", { name: "Dinheiro" }));
+    expect(await screen.findByText("***.456.789-**")).toBeInTheDocument();
+    expect(screen.getByText("Pix, CPF")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Recusar" })).toBeInTheDocument();
+  });
+
+  it("e-mail que não pôde ser conferido mostra o erro com nova tentativa (não 'Conferindo' para sempre)", async () => {
+    invoke.mockResolvedValue({ data: null, error: { message: "boom" } });
+    open();
+    expect(await screen.findByText("Não foi possível conferir", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Tentar de novo" }).length).toBeGreaterThan(0);
+  });
+});

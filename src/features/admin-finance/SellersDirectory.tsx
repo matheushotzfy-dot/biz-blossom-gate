@@ -1,60 +1,130 @@
-import { useState } from "react";
-import { Search, RefreshCw, ChevronLeft, ChevronRight, ArrowUpRight } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { StatusBadge } from "@/components/StatusBadge";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { PremiumMetric, PremiumMetricGrid, premiumTable } from "@/pages/admin/tabs/AdminPremium";
-import { cn } from "@/lib/utils";
+import { useEffect, useState, type ReactNode } from "react";
+import { Users } from "lucide-react";
+import {
+  AdminPage, DataTable, EmptyState, FilterSelect, IdentityCell, MoneyCell, Pager, ResultCount, SearchInput, Segmented, Stat, StatRow, StatusBadge, Toolbar,
+  AdminButton, count, money, type Column,
+} from "@/features/admin-ui";
+import { friendlyError } from "@/lib/friendlyError";
 import { useSellersPage } from "./useSellersPage";
-import { initialSellerFilters, type SellerFilters } from "./sellersModel";
+import { accountStatus, initialSellerFilters, occurrencesText, plural, sellerTypeLabel, type SellerFilters, type SellerRow } from "./sellersModel";
 
-export interface SellersDirectoryProps { range: { from: Date; to: Date }; onOpen: (userId: string) => void; money: (value: number) => string; enabled: boolean }
-const STATES = [["all", "Todas as contas"], ["kyc", "KYC pendente"], ["approved", "Aprovadas"], ["frozen", "Saldo congelado"], ["blocked", "Bloqueadas"], ["rejected", "KYC recusado"], ["white", "White"], ["black", "Black"], ["unset", "Sem classificação"]];
-const RISKS = [["all", "Todos os riscos"], ["med", "Com MED PIX"], ["chargeback", "Com chargeback"], ["refund", "Com reembolso"], ["any", "Com ocorrências"]];
-const SORTS = [["volume", "Maior volume"], ["sales", "Mais vendas"], ["med", "Mais MED PIX"], ["chargeback", "Mais chargebacks"], ["refund", "Mais reembolsos"], ["newest", "Cadastros recentes"]];
-function Filter({ label, value, options, onChange }: { label: string; value: string; options: string[][]; onChange: (value: string) => void }) {
-  return <Select value={value} onValueChange={onChange}><SelectTrigger aria-label={label} className="w-full min-w-0 xl:w-[180px]"><SelectValue /></SelectTrigger><SelectContent>{options.map(([id, text]) => <SelectItem key={id} value={id}>{text}</SelectItem>)}</SelectContent></Select>;
+export interface SellersDirectoryProps {
+  range: { from: Date; to: Date };
+  onOpen: (userId: string) => void;
+  enabled: boolean;
+  /** A ficha do seller e os popups dela, dentro da página. */
+  children?: ReactNode;
 }
-export function SellersDirectory({ range, onOpen, money, enabled }: SellersDirectoryProps) {
+
+type State = "all" | "kyc" | "approved" | "frozen" | "blocked" | "rejected" | "white" | "black" | "unset";
+const STATES: { value: State; label: string }[] = [
+  { value: "all", label: "Todas as situações" }, { value: "kyc", label: "Cadastro pendente" }, { value: "approved", label: "Aprovadas" },
+  { value: "frozen", label: "Saldo congelado" }, { value: "blocked", label: "Bloqueadas" }, { value: "rejected", label: "Cadastro recusado" },
+  { value: "white", label: "Classificadas White" }, { value: "black", label: "Classificadas Black" }, { value: "unset", label: "Sem classificação" },
+];
+type Risk = "all" | "any" | "med" | "chargeback" | "refund";
+const RISKS: { value: Risk; label: string }[] = [
+  { value: "all", label: "Todas as ocorrências" }, { value: "any", label: "Com alguma ocorrência" }, { value: "med", label: "Com MED Pix" },
+  { value: "chargeback", label: "Com chargeback" }, { value: "refund", label: "Com reembolso" },
+];
+type Sort = "volume" | "sales" | "med" | "chargeback" | "refund" | "newest";
+const SORTS: { value: Sort; label: string }[] = [
+  { value: "volume", label: "Maior volume" }, { value: "sales", label: "Mais vendas" }, { value: "med", label: "Mais MED Pix" },
+  { value: "chargeback", label: "Mais chargebacks" }, { value: "refund", label: "Mais reembolsos" }, { value: "newest", label: "Cadastros recentes" },
+];
+const MAX_SEARCH = 120;
+
+const columns: Column<SellerRow>[] = [
+  { key: "seller", header: "Seller", cell: (r) => <IdentityCell primary={r.full_name || "Sem nome"} secondary={r.email ?? "Sem e-mail"} /> },
+  {
+    key: "status", header: "Situação", card: "hide", cell: (r) => {
+      const s = accountStatus(r.account_status);
+      return <span className="ss-badges"><StatusBadge tone={s.tone}>{s.label}</StatusBadge>{r.balance_frozen && <StatusBadge tone="info">Saldo congelado</StatusBadge>}</span>;
+    },
+  },
+  { key: "type", header: "Classificação", soft: true, tabular: true, cell: (r) => sellerTypeLabel(r.seller_type) },
+  { key: "sales", header: "Vendas", align: "end", tabular: true, cell: (r) => <MoneyCell value={count(r.sales)} sub={plural(r.attempts, "tentativa", "tentativas")} /> },
+  { key: "volume", header: "Volume aprovado", align: "end", card: "aside", cell: (r) => <MoneyCell value={money(r.volume)} /> },
+  {
+    key: "risk", header: "Ocorrências", align: "end", cell: (r) => {
+      const text = occurrencesText(r);
+      const n = r.med + r.chargebacks + r.refunds;
+      return text ? <MoneyCell value={plural(n, "ocorrência", "ocorrências")} tone="bad" sub={text} /> : <span className="ss-soft">Nenhuma</span>;
+    },
+  },
+];
+
+/** Sellers: todas as contas com vendas, ocorrências e situação no período do cabeçalho. A linha abre a ficha. */
+export function SellersDirectory({ range, onOpen, enabled, children }: SellersDirectoryProps) {
   const [filters, setFilters] = useState<SellerFilters>(initialSellerFilters);
   const [search, setSearch] = useState("");
   const query = useSellersPage(range, filters, enabled);
-  const change = (next: Partial<SellerFilters>) => setFilters(previous => ({ ...previous, ...next, page: 0 }));
-  const summary = query.data?.summary;
-  const pages = Math.max(1, Math.ceil((query.data?.total ?? 0) / (query.data?.page_size ?? 25)));
-  return <section className="space-y-5" aria-label="Gestão de sellers">
-    <AdminPageHeader
-      title="Sellers"
-      subtitle="Todas as contas, com vendas, riscos e situação cadastral no período do topo."
-      actions={<Button variant="outline" size="icon" aria-label="Atualizar sellers" title="Atualizar sellers" disabled={query.isFetching} onClick={() => void query.refetch()}><RefreshCw className={cn("h-4 w-4", query.isFetching && "animate-spin")} /></Button>}
-    />
-    <PremiumMetricGrid cols={6}>
-      {[{ label: "Contas cadastradas", value: summary?.registered, state: "all" }, { label: "Vendendo no período", value: summary?.selling, sellingOnly: true }, { label: "KYC pendente", value: summary?.kyc, state: "kyc" }, { label: "Volume aprovado", value: summary ? money(summary.volume) : undefined }, { label: "MED PIX", value: summary?.med, risk: "med" }, { label: "Chargebacks", value: summary?.chargebacks, risk: "chargeback" }].map(metric => <PremiumMetric key={metric.label} label={metric.label} value={String(metric.value ?? "—")} tone={(metric.risk && Number(metric.value) > 0) ? "destructive" : "neutral"} onClick={metric.value === undefined ? undefined : () => change({ state: metric.state ?? "all", risk: metric.risk ?? "all", sellingOnly: metric.sellingOnly ?? false })} />)}
-    </PremiumMetricGrid>
-    <div className="space-y-3">
-      <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 xl:flex">
-        <form className="col-span-2 flex min-w-0 flex-1 gap-2" onSubmit={event => { event.preventDefault(); change({ search: search.trim() }); }}><Input aria-label="Buscar seller" placeholder="Nome, e-mail ou ID" value={search} maxLength={120} onChange={event => setSearch(event.target.value)} /><Button variant="outline" size="icon" type="submit" aria-label="Aplicar busca"><Search className="h-4 w-4" /></Button></form>
-        <Filter label="Situação do seller" value={filters.state} options={STATES} onChange={state => change({ state })} />
-        <Filter label="Filtrar riscos" value={filters.risk} options={RISKS} onChange={risk => change({ risk })} />
-        <div className="col-span-2 sm:col-span-1 xl:contents"><Filter label="Ordenar sellers" value={filters.sort} options={SORTS} onChange={sort => change({ sort })} /></div>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground"><label className="flex items-center gap-2"><Checkbox checked={filters.sellingOnly} onCheckedChange={value => change({ sellingOnly: value === true })} />Só quem vendeu no período</label><span>{query.data?.total ?? "—"} sellers encontrados</span></div>
-    </div>
-    {query.isError ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border border-destructive/30 bg-card p-4 text-sm text-destructive">Não foi possível carregar os sellers.<Button variant="outline" onClick={() => void query.refetch()}>Tentar novamente</Button></div> : <div className={premiumTable.wrapper} aria-busy={query.isFetching}>
-      <table className={cn(premiumTable.table, "sd-list")}><thead><tr className={premiumTable.headRow}>{["Seller", "Situação", "Vendas", "Volume aprovado", "Ticket médio", "Conversão", "MED PIX", "Chargebacks", "Reembolsos", ""].map(label => <th key={label} className={cn(premiumTable.th, "whitespace-nowrap px-4", (label === "Ticket médio" || label === "Conversão") && "hidden 2xl:table-cell")}>{label}</th>)}</tr></thead><tbody>
-        {query.data?.rows.map(seller => <tr key={seller.user_id} className={cn(premiumTable.row, "cursor-pointer")} onClick={() => onOpen(seller.user_id)}>
-          <td className="px-4 py-4"><div className="flex items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-[13px] font-bold text-accent-foreground">{(seller.full_name || seller.email || "S")[0].toUpperCase()}</span><div className="min-w-[150px]"><Button variant="link" className="h-auto max-w-[220px] truncate p-0 text-foreground" onClick={event => { event.stopPropagation(); onOpen(seller.user_id); }}>{seller.full_name || "Sem nome"}</Button><p className="max-w-[220px] truncate text-xs text-muted-foreground">{seller.email}</p><p className="mt-0.5 text-[12px] text-muted-foreground">{seller.seller_type ? seller.seller_type.charAt(0).toUpperCase() + seller.seller_type.slice(1).toLowerCase() : "Sem classificação"}</p><p className="mt-1 text-[12.5px] font-medium tabular-nums text-foreground md:hidden">{seller.sales} {seller.sales === 1 ? "venda" : "vendas"}, {money(seller.volume)}</p></div></div></td>
-          <td className="whitespace-nowrap px-4 py-3"><StatusBadge status={seller.account_status || "pending_review"} />{seller.balance_frozen && <p className="mt-1 text-xs text-destructive">Saldo congelado</p>}</td>
-          <td className="px-4 py-3">{seller.sales}<p className="whitespace-nowrap text-[10px] text-muted-foreground">{seller.attempts} tentativas</p></td><td className="whitespace-nowrap px-4 py-3 font-semibold">{money(seller.volume)}</td><td className="hidden whitespace-nowrap px-4 py-3 2xl:table-cell">{money(seller.sales ? seller.volume / seller.sales : 0)}</td><td className="hidden px-4 py-3 2xl:table-cell">{(seller.attempts ? seller.sales / seller.attempts * 100 : 0).toFixed(1)}%</td>
-          {[{ count: seller.med, amount: seller.med_amount }, { count: seller.chargebacks, amount: seller.chargeback_amount }, { count: seller.refunds, amount: seller.refund_amount }].map((risk, index) => <td key={["med", "cb", "rf"][index]} className="px-4 py-3"><span className={cn("tabular-nums", risk.count > 0 && "text-destructive")}>{risk.count}</span><p className="whitespace-nowrap text-[10px] text-muted-foreground">{money(risk.amount)}</p></td>)}
-          <td className="px-4 py-3"><Button variant="outline" size="icon" aria-label={`Ver detalhes de ${seller.full_name || seller.email}`} onClick={event => { event.stopPropagation(); onOpen(seller.user_id); }}><ArrowUpRight className="h-4 w-4" /></Button></td>
-        </tr>)}
-        {!query.data?.rows.length && <tr><td colSpan={10} className="py-12 text-center text-muted-foreground">{query.isPending ? "Carregando sellers…" : "Nenhum seller encontrado para estes filtros."}</td></tr>}
-      </tbody></table>
-    </div>}
-    <footer className="flex items-center justify-between text-xs text-muted-foreground"><span>Página {filters.page + 1} de {pages}</span><div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Página anterior" disabled={query.isFetching || !filters.page} onClick={() => setFilters(previous => ({ ...previous, page: previous.page - 1 }))}><ChevronLeft className="h-4 w-4" /></Button><Button variant="outline" size="icon" aria-label="Próxima página" disabled={query.isFetching || filters.page + 1 >= pages} onClick={() => setFilters(previous => ({ ...previous, page: previous.page + 1 }))}><ChevronRight className="h-4 w-4" /></Button></div></footer>
-  </section>;
+  const change = (next: Partial<SellerFilters>) => setFilters((previous) => ({ ...previous, ...next, page: 0 }));
+
+  // a busca aplica sozinha, 300 ms depois da última tecla
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      const term = search.trim().slice(0, MAX_SEARCH);
+      setFilters((previous) => (previous.search === term ? previous : { ...previous, search: term, page: 0 }));
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [search]);
+
+  const data = query.data;
+  const s = data?.summary;
+  const total = data?.total ?? 0;
+  const dash = query.isError ? "Indisponível" : "Carregando";
+  const occurrences = s ? s.med + s.chargebacks : 0;
+  const filtered = filters.state !== "all" || filters.risk !== "all" || filters.sellingOnly || !!filters.search;
+  const clear = () => { setSearch(""); setFilters({ ...initialSellerFilters, sort: filters.sort }); };
+
+  return (
+    <AdminPage title="Sellers" description="Todas as contas, com vendas e ocorrências no período escolhido.">
+      <StatRow cols={4} label="Números do período">
+        <Stat label="Contas cadastradas" value={s ? count(s.registered) : "—"} hint={s ? "Sem as contas da equipe" : dash}
+          onClick={s ? () => change({ state: "all", risk: "all", sellingOnly: false }) : undefined} actionLabel="Mostrar todas as contas" />
+        <Stat label="Vendendo no período" value={s ? count(s.selling) : "—"} hint={s ? `Volume aprovado de ${money(s.volume)}` : dash}
+          onClick={s ? () => change({ sellingOnly: true }) : undefined} actionLabel="Mostrar só quem vendeu" />
+        <Stat label="Cadastros pendentes" value={s ? count(s.kyc) : "—"} hint={s ? "Sem documentos ou em análise" : dash} tone={s && s.kyc > 0 ? "warn" : "neutral"}
+          onClick={s ? () => change({ state: "kyc" }) : undefined} actionLabel="Mostrar cadastros pendentes" />
+        <Stat label="MED Pix e chargebacks" value={s ? count(occurrences) : "—"} tone={occurrences > 0 ? "bad" : "neutral"}
+          hint={s ? (occurrences ? `${plural(s.med, "MED Pix", "MED Pix")}, ${plural(s.chargebacks, "chargeback", "chargebacks")}` : "Nenhum no período") : dash}
+          onClick={s ? () => change({ risk: "any" }) : undefined} actionLabel="Mostrar contas com ocorrência" />
+      </StatRow>
+
+      <Toolbar end={<>
+        {filtered && <AdminButton variant="quiet" size="sm" onClick={clear}>Limpar filtros</AdminButton>}
+        {data && <ResultCount>{plural(total, "seller", "sellers")}</ResultCount>}
+      </>}>
+        <SearchInput label="Buscar seller" placeholder="Nome, e-mail ou ID" value={search} onChange={(v) => setSearch(v.slice(0, MAX_SEARCH))} />
+        <FilterSelect<State> label="Filtrar por situação" value={filters.state as State} onChange={(state) => change({ state })} options={STATES} />
+        <FilterSelect<Risk> label="Filtrar por ocorrência" value={filters.risk as Risk} onChange={(risk) => change({ risk })} options={RISKS} />
+        <FilterSelect<Sort> label="Ordenar sellers" value={filters.sort as Sort} onChange={(sort) => change({ sort })} options={SORTS} />
+        <Segmented<"all" | "selling"> label="Vendas no período" value={filters.sellingOnly ? "selling" : "all"} onChange={(v) => change({ sellingOnly: v === "selling" })}
+          options={[{ value: "all", label: "Todas" }, { value: "selling", label: "Só quem vendeu" }]} />
+      </Toolbar>
+
+      <DataTable<SellerRow>
+        caption="Sellers"
+        columns={columns}
+        rows={data?.rows ?? []}
+        rowKey={(r) => r.user_id}
+        onRowClick={(r) => onOpen(r.user_id)}
+        rowLabel={(r) => `Abrir ficha de ${r.full_name || r.email || "seller sem nome"}`}
+        rowTone={(r) => (r.chargebacks + r.med > 0 ? "bad" : undefined)}
+        cardMeta={(r) => {
+          const st = accountStatus(r.account_status);
+          return <span className="ss-badges"><StatusBadge tone={st.tone}>{st.label}</StatusBadge>{r.balance_frozen && <StatusBadge tone="info">Saldo congelado</StatusBadge>}</span>;
+        }}
+        loading={query.isPending}
+        stale={query.isPlaceholderData}
+        error={query.isError && !query.isFetching ? { title: "Não foi possível carregar os sellers.", text: friendlyError(query.error, "Tente de novo em instantes."), onRetry: () => void query.refetch() } : null}
+        empty={<EmptyState icon={Users} title="Nenhum seller aqui"
+          text={filtered ? "Nenhuma conta bate com esses filtros neste período." : "Ainda não há contas de seller."}
+          action={filtered ? { label: "Limpar filtros", onClick: clear } : undefined} />}
+        footer={<Pager page={filters.page + 1} pageSize={data?.page_size ?? 25} total={total} onPage={(p) => setFilters((previous) => ({ ...previous, page: p - 1 }))} busy={query.isFetching} noun="sellers" />}
+      />
+      {children}
+    </AdminPage>
+  );
 }

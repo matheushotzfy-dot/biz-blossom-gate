@@ -169,7 +169,7 @@ describe("contratos da auditoria de 2026-11-28", () => {
     expect(sql).toMatch(/banned_until = now\(\) \+ interval '100 years'/);
     expect(sql).toMatch(/PERFORM app_private\.revoke_user_sessions\(_target\)/);
     expect(sql).toMatch(/GRANT EXECUTE ON FUNCTION public\.revoke_user_sessions\(uuid\) TO service_role/);
-    const ban = source.find((f) => f.path.endsWith("AdminSellersTab.tsx"))?.text ?? "";
+    const ban = source.find((f) => f.path.endsWith("SellerSheet.tsx"))?.text ?? "";
     expect(ban).toMatch(/rpc\("admin_ban_seller"/);
   });
 
