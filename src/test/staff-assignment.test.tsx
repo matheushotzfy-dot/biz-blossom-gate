@@ -1,23 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const rpc = vi.fn();
+vi.mock("@/integrations/supabase/client", async () => (await import("./staff-db-mock")).clientModule);
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 const confirmSpy = vi.fn();
 const askReason = vi.fn();
-let assignments: Record<string, unknown>[] = [];
-let settings: Record<string, unknown>[] = [];
-
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
-    rpc: (...a: unknown[]) => rpc(...a),
-    from: (table: string) => {
-      const out = { data: table === "manager_seller_assignments" ? assignments : settings, error: null };
-      const c: Record<string, unknown> = { select: () => c, order: () => c, limit: async () => out, then: (ok: (v: unknown) => unknown) => Promise.resolve(out).then(ok) };
-      return c;
-    },
-  },
-}));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
   useSensitiveConfirm: () => ({ confirm: (d: string, a: () => Promise<void>) => { confirmSpy(d); void a(); }, dialog: null }),
 }));
@@ -41,99 +29,79 @@ vi.mock("@/features/admin-settings/SellerPicker", () => ({
   ),
 }));
 
-import { toast } from "sonner";
-import { StaffAssignment } from "@/features/staff/StaffAssignment";
+import { db } from "./staff-db-mock";
+import { AssignSellerDialog, PortfolioView } from "@/features/staff/StaffAssignment";
+import type { StaffMember } from "@/features/staff/staffModel";
 
-const staff = [{ user_id: "m1", full_name: "Victor Gerente", email: "victor@exemplo.com" }, { user_id: "m2", full_name: "Matheus Gerente", email: "matheus@exemplo.com" }];
-const sellers = [{ user_id: "s1", full_name: "Ana Ribeiro", email: "ana@exemplo.com" }];
-const calls = (name: string) => rpc.mock.calls.filter((c) => c[0] === name).map((c) => c[1]);
+const member = (user_id: string, name: string): StaffMember => ({
+  user_id, name, role: "manager", email: null, missingProfile: false, frozen: false, created_at: null, pct: 0, permissions: [], legacyPermissions: 0,
+  limits: { min_transaction_percentage: 2, min_transaction_fixed: 1, min_withdrawal_fee: 3 }, sellers: 0,
+});
+const managers = [member("m1", "Victor Gerente"), member("m2", "Matheus Gerente")];
+const profiles = [{ user_id: "s1", full_name: "Ana Ribeiro", email: "ana@exemplo.com" }] as never;
+const calls = (name: string) => db.rpc.mock.calls.filter((c) => c[0] === name).map((c) => c[1]);
+const wrap = (ui: React.ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 
 beforeEach(() => {
-  rpc.mockReset(); confirmSpy.mockReset(); askReason.mockReset(); vi.mocked(toast.success).mockClear(); vi.mocked(toast.error).mockClear();
-  rpc.mockResolvedValue({ data: null, error: null });
-  assignments = [{ id: "a1", manager_user_id: "m1", seller_user_id: "s1", started_at: "2026-12-01T12:00:00Z", ended_at: null, end_reason: null }];
-  settings = [];
+  db.reset(); confirmSpy.mockReset(); askReason.mockReset();
+  db.tables = {
+    manager_seller_assignments: [
+      { id: "a1", manager_user_id: "m1", seller_user_id: "s1", started_at: "2026-12-01T12:00:00Z", ended_at: null },
+      { id: "a0", manager_user_id: "m2", seller_user_id: "s1", started_at: "2026-10-01T12:00:00Z", ended_at: "2026-12-01T12:00:00Z" },
+    ],
+    manager_settings: [{ manager_user_id: "m2", auto_assign_new_sellers: true }],
+  };
 });
 
-describe("carteiras dos gerentes no admin", () => {
-  it("mostra a carteira de cada gerente pelo nome, nunca pelo id", async () => {
-    render(<StaffAssignment staff={staff} sellers={sellers} />);
-    const victor = await screen.findByRole("article", { name: "Carteira de Victor Gerente" });
-    expect(await within(victor).findByText("Ana Ribeiro")).toBeInTheDocument();
-    expect(within(victor).getByText("1 seller na carteira")).toBeInTheDocument();
-    expect(within(screen.getByRole("article", { name: "Carteira de Matheus Gerente" })).getByText("Nenhum seller na carteira")).toBeInTheDocument();
-    assignments = [{ ...assignments[0], seller_user_id: "sumido" }];
+describe("Carteiras dos gerentes no admin", () => {
+  it("lista só os vínculos ativos, pelo nome, e diz quem recebe os sellers novos", async () => {
+    wrap(<PortfolioView managers={managers} profiles={profiles} />);
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("Ana Ribeiro")).toBeInTheDocument();
+    expect(within(table).getByText("Victor Gerente")).toBeInTheDocument();
+    expect(within(table).queryByText("Matheus Gerente")).toBeNull(); // vínculo encerrado não aparece
+    expect(screen.getByText(/entram na carteira de Matheus Gerente/)).toBeInTheDocument();
   });
 
-  it("explica o que falta antes de pedir a senha", async () => {
-    render(<StaffAssignment staff={staff} sellers={sellers} />);
-    const form = await screen.findByRole("form", { name: "Pôr seller numa carteira" });
-    fireEvent.submit(form);
-    expect(await screen.findByText("Escolha o gerente.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Gerente que recebe o seller"), { target: { value: "m2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Escolher Caio" }));
-    fireEvent.submit(form);
-    expect(await screen.findByText("Escreva o motivo (pelo menos 5 letras).")).toBeInTheDocument();
-    expect(confirmSpy).not.toHaveBeenCalled();
-    expect(rpc).not.toHaveBeenCalled();
+  it("falha ao ler as carteiras vira erro com 'Tentar de novo', nunca 'carteira vazia'", async () => {
+    db.fail.set("manager_settings", "boom");
+    wrap(<PortfolioView managers={managers} profiles={profiles} />);
+    expect(await screen.findByText("Não foi possível carregar as carteiras.")).toBeInTheDocument();
+    expect(screen.queryByText("Nenhum seller em carteira")).toBeNull();
   });
 
-  it("seller sem gerente entra na carteira com a senha confirmada", async () => {
-    render(<StaffAssignment staff={staff} sellers={sellers} />);
-    const form = await screen.findByRole("form", { name: "Pôr seller numa carteira" });
-    fireEvent.change(screen.getByLabelText("Gerente que recebe o seller"), { target: { value: "m2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Escolher Caio" }));
-    fireEvent.change(screen.getByLabelText("Motivo (fica no histórico)"), { target: { value: "Indicado pelo Matheus" } });
-    expect(screen.getByRole("button", { name: "Pôr na carteira" })).toBeInTheDocument();
-    fireEvent.submit(form);
-    await waitFor(() => expect(calls("transfer_seller_manager")).toEqual([{ _seller: "s9", _new_manager: "m2", _reason: "Indicado pelo Matheus" }]));
-    expect(confirmSpy).toHaveBeenCalledWith("Pôr Caio Lima na carteira de Matheus Gerente.");
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Caio Lima entrou na carteira de Matheus Gerente."));
-  });
-
-  it("seller que já tem gerente: avisa com quem está e passa para o outro; o mesmo gerente é recusado", async () => {
-    render(<StaffAssignment staff={staff} sellers={sellers} />);
-    const form = await screen.findByRole("form", { name: "Pôr seller numa carteira" });
-    await screen.findByText("1 seller na carteira");
-    fireEvent.click(screen.getByRole("button", { name: "Escolher Ana" }));
-    expect(await screen.findByText(/Hoje Ana Ribeiro está na carteira de/)).toHaveTextContent("Victor Gerente");
-    fireEvent.change(screen.getByLabelText("Motivo (fica no histórico)"), { target: { value: "Troca de carteira" } });
-
-    fireEvent.change(screen.getByLabelText("Gerente que recebe o seller"), { target: { value: "m1" } });
-    fireEvent.submit(form);
-    expect(await screen.findByText("Esse seller já está na carteira desse gerente.")).toBeInTheDocument();
-    expect(rpc).not.toHaveBeenCalled();
-
-    fireEvent.change(screen.getByLabelText("Gerente que recebe o seller"), { target: { value: "m2" } });
-    expect(screen.getByRole("button", { name: "Passar para este gerente" })).toBeInTheDocument();
-    fireEvent.submit(form);
-    await waitFor(() => expect(calls("transfer_seller_manager")).toEqual([{ _seller: "s1", _new_manager: "m2", _reason: "Troca de carteira" }]));
-    expect(confirmSpy).toHaveBeenCalledWith("Passar Ana Ribeiro da carteira de Victor Gerente para a de Matheus Gerente.");
-  });
-
-  it("tirar da carteira pede motivo e senha; sem motivo nada acontece", async () => {
-    render(<StaffAssignment staff={staff} sellers={sellers} />);
-    const remove = await screen.findByRole("button", { name: /Tirar da carteira/ });
-    askReason.mockResolvedValueOnce(null);
-    fireEvent.click(remove);
-    await waitFor(() => expect(askReason).toHaveBeenCalledTimes(1));
-    expect(askReason.mock.calls[0][0].title).toBe("Tirar Ana Ribeiro da carteira?");
-    expect(rpc).not.toHaveBeenCalled();
-
-    askReason.mockResolvedValueOnce("Seller pediu para trocar");
-    fireEvent.click(remove);
-    await waitFor(() => expect(calls("remove_seller_manager")).toEqual([{ _seller: "s1", _reason: "Seller pediu para trocar" }]));
+  it("tirar da carteira pede motivo e senha e chama o servidor", async () => {
+    askReason.mockResolvedValue("Seller pediu outro gerente");
+    wrap(<PortfolioView managers={managers} profiles={profiles} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Tirar da carteira" }));
+    await waitFor(() => expect(calls("remove_seller_manager")).toEqual([{ _seller: "s1", _reason: "Seller pediu outro gerente" }]));
     expect(confirmSpy).toHaveBeenCalledWith("Tirar Ana Ribeiro da carteira de Victor Gerente.");
   });
 
-  it("escolher quem recebe os sellers novos também pede a senha; erro do servidor aparece", async () => {
-    render(<StaffAssignment staff={staff} sellers={sellers} />);
-    const toggle = await screen.findByRole("switch", { name: "Matheus Gerente recebe os sellers novos" });
-    rpc.mockResolvedValueOnce({ data: null, error: { message: "reautenticação necessária: confirme sua senha" } });
-    fireEvent.click(toggle);
-    await waitFor(() => expect(calls("set_default_manager")).toEqual([{ _manager: "m2", _enabled: true }]));
-    expect(confirmSpy).toHaveBeenCalledWith("Matheus Gerente passa a receber os sellers novos que forem aprovados sem gerente escolhido.");
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(toast.success).not.toHaveBeenCalled();
+  it("pôr na carteira: valida, avisa com quem o seller está e passa para o outro gerente", async () => {
+    const onClose = vi.fn();
+    wrap(<AssignSellerDialog open onClose={onClose} managers={managers} assignments={[{ id: "a1", manager_user_id: "m1", seller_user_id: "s1", started_at: "2026-12-01T12:00:00Z" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Pôr na carteira" }));
+    expect(await screen.findByText("Escolha o gerente.")).toBeInTheDocument();
+    expect(calls("transfer_seller_manager")).toHaveLength(0);
+
+    fireEvent.change(screen.getByLabelText("Gerente que recebe o seller"), { target: { value: "m2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Escolher Ana" }));
+    expect(screen.getByText(/Hoje Ana Ribeiro está na carteira de/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Motivo/), { target: { value: "Matheus conhece o nicho" } });
+    fireEvent.click(screen.getByRole("button", { name: "Passar para este gerente" }));
+    await waitFor(() => expect(calls("transfer_seller_manager")).toEqual([{ _seller: "s1", _new_manager: "m2", _reason: "Matheus conhece o nicho" }]));
+    expect(confirmSpy).toHaveBeenCalledWith("Passar Ana Ribeiro da carteira de Victor Gerente para a de Matheus Gerente.");
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("recusa pôr o seller na carteira do mesmo gerente", async () => {
+    wrap(<AssignSellerDialog open onClose={() => {}} managers={managers} assignments={[{ id: "a1", manager_user_id: "m1", seller_user_id: "s1", started_at: "2026-12-01T12:00:00Z" }]} />);
+    fireEvent.change(screen.getByLabelText("Gerente que recebe o seller"), { target: { value: "m1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Escolher Ana" }));
+    fireEvent.change(screen.getByLabelText(/Motivo/), { target: { value: "Teste de motivo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Pôr na carteira" }));
+    expect(await screen.findByText("Esse seller já está na carteira desse gerente.")).toBeInTheDocument();
+    expect(calls("transfer_seller_manager")).toHaveLength(0);
   });
 });

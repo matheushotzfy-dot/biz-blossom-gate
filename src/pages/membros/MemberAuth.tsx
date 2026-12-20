@@ -1,59 +1,56 @@
 /**
- * Entrada do aluno: entrar, criar conta (com o e-mail da compra) e recuperar a senha por código.
- * O login passa pela função `gated-login` (limite de tentativas por e-mail); a recuperação reaproveita
- * `password-reset-request` + código de 6 dígitos, o mesmo fluxo do painel.
+ * Entrada do aluno: entrar, primeiro acesso (criar conta com o e-mail da compra), confirmar o e-mail e recuperar a
+ * senha por código. O login passa sempre pela função `gated-login` (limite de tentativas, conta bloqueada); depois de
+ * trocar a senha todas as sessões são encerradas e a pessoa entra de novo por ela. `?voltar=` leva de volta à aula
+ * em que a pessoa estava; `?motivo=sessao` explica por que ela caiu aqui.
  */
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { Check, Eye, EyeOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Seo } from "@/components/Seo";
 import { VenxpayLogo } from "@/components/VenxpayLogo";
 import { useMemberSkin } from "@/hooks/useMemberSkin";
-import { friendlyError } from "@/lib/friendlyError";
+import { safeReturnPath } from "@/components/member/courseModel";
+import { PASSWORD_HINT, PASSWORD_RE, codeProblem, isEmail, loginProblem, newPasswordProblem, resetRequestProblem, withTimeout } from "@/components/member/authModel";
+import { Note, Spinner } from "@/components/member/ui";
 
-type Mode = "login" | "register" | "recover-email" | "recover-code";
+type Mode = "login" | "register" | "confirm" | "recover-email" | "recover-code";
 
 const HOME = "/membros-area";
-const input =
-  "h-12 w-full rounded-[14px] border border-white/10 bg-white/[0.04] px-4 text-[16px] text-foreground placeholder:text-muted-foreground/60 transition-colors focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60";
-const label = "mb-1.5 block text-[14px] font-semibold text-foreground";
-const primaryBtn =
-  "inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary text-[15.5px] font-bold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-60";
-const linkBtn = "font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded";
+const TIMEOUT_MS = 20_000;
+const RESEND_WAIT = 60;
 
-/** Mesma regra de senha do painel: 8+ caracteres com maiúscula, minúscula e número. */
-const PASSWORD_RE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
-const PASSWORD_HINT = "Use 8 ou mais caracteres, com letra maiúscula, minúscula e número.";
-const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
-
-function PasswordField({ id, value, onChange, autoComplete, disabled, describedBy, labelText = "Senha" }: {
-  id: string; value: string; onChange: (v: string) => void; autoComplete: string; disabled?: boolean; describedBy?: string; labelText?: string;
+function PasswordField({ id, value, onChange, autoComplete, disabled, describedBy, label }: {
+  id: string; value: string; onChange: (v: string) => void; autoComplete: string; disabled?: boolean; describedBy?: string; label: string;
 }) {
   const [show, setShow] = useState(false);
   return (
     <div>
-      <label htmlFor={id} className={label}>{labelText}</label>
-      <div className="relative">
-        <input
-          id={id} type={show ? "text" : "password"} value={value} onChange={(e) => onChange(e.target.value)}
-          autoComplete={autoComplete} disabled={disabled} aria-describedby={describedBy} className={`${input} pr-12`}
-        />
-        <button
-          type="button" onClick={() => setShow((s) => !s)} aria-label={show ? "Ocultar senha" : "Mostrar senha"} aria-pressed={show}
-          className="absolute right-1.5 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          {show ? <EyeOff className="h-[18px] w-[18px]" aria-hidden /> : <Eye className="h-[18px] w-[18px]" aria-hidden />}
+      <label htmlFor={id} className="alu-label">{label}</label>
+      <div className="alu-pass">
+        <input id={id} className="alu-field" type={show ? "text" : "password"} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete} disabled={disabled} aria-describedby={describedBy} />
+        <button type="button" className="alu-icon" onClick={() => setShow((s) => !s)} aria-label={show ? "Esconder a senha" : "Mostrar a senha"} aria-pressed={show}>
+          {show ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
         </button>
       </div>
     </div>
   );
 }
 
+const COPY: Record<Mode, { title: string; sub: string; cta: string }> = {
+  login: { title: "Entrar", sub: "Acesse seus cursos com o e-mail que você usou na compra.", cta: "Entrar" },
+  register: { title: "Primeiro acesso", sub: "Crie sua senha usando o mesmo e-mail da compra. Os cursos comprados com ele aparecem sozinhos.", cta: "Criar conta" },
+  confirm: { title: "Confirme seu e-mail", sub: "", cta: "" },
+  "recover-email": { title: "Recuperar a senha", sub: "Mandamos um código de 6 números para o e-mail da sua conta.", cta: "Enviar código" },
+  "recover-code": { title: "Criar nova senha", sub: "Digite o código que chegou no e-mail e escolha a nova senha.", cta: "Salvar nova senha" },
+};
+
 export default function MemberAuth() {
   useMemberSkin();
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const back = safeReturnPath(params.get("voltar")) ?? HOME;
   const [mode, setMode] = useState<Mode>(params.get("modo") === "criar" ? "register" : "login");
   const [email, setEmail] = useState(params.get("email") ?? "");
   const [name, setName] = useState("");
@@ -62,178 +59,248 @@ export default function MemberAuth() {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(params.get("motivo") === "sessao" ? "Sua sessão terminou. Entre de novo para continuar de onde parou." : "");
   const [checking, setChecking] = useState(true);
+  const [resendIn, setResendIn] = useState(0);
+  const verified = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     let alive = true;
     supabase.auth.getSession().then(({ data }) => {
       if (!alive) return;
-      if (data.session) navigate(HOME, { replace: true });
+      if (data.session) navigate(back, { replace: true });
       else setChecking(false);
-    });
+    }, () => { if (alive) setChecking(false); });
     return () => { alive = false; };
-  }, [navigate]);
+  }, [navigate, back]);
 
-  const go = (next: Mode) => {
-    setMode(next); setError(""); setNotice(""); setPassword(""); setConfirm(""); setCode("");
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setTimeout(() => setResendIn((n) => n - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
+
+  const go = (next: Mode, keepNotice = false) => {
+    // Saiu da troca de senha com o código já conferido: a sessão aberta por ele não pode ficar valendo.
+    if (verified.current && next !== "recover-code") { verified.current = false; void supabase.auth.signOut({ scope: "local" }).catch(() => undefined); }
+    setMode(next); setError(""); if (!keepNotice) setNotice(""); setPassword(""); setConfirm(""); if (next !== "recover-code") setCode("");
     requestAnimationFrame(() => headingRef.current?.focus());
   };
 
   const fail = (msg: string) => { setError(msg); setBusy(false); };
+  const cleanEmail = () => email.trim().toLowerCase();
 
   const login = async () => {
-    const { data, error: err } = await supabase.functions.invoke("gated-login", {
-      body: { email: email.toLowerCase().trim(), password, scope: "member" },
-    });
-    if (err || !data?.success) return fail(data?.error || "E-mail ou senha incorretos.");
-    const { error: sessionErr } = await supabase.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
-    if (sessionErr) return fail(friendlyError(sessionErr));
-    navigate(HOME, { replace: true });
+    const out = await withTimeout(supabase.functions.invoke("gated-login", { body: { email: cleanEmail(), password, scope: "member" } }) as never, TIMEOUT_MS);
+    const problem = loginProblem(out as never);
+    if (problem) return fail(problem);
+    const body = out.data as { access_token: string; refresh_token: string };
+    const { error: sessionErr } = await supabase.auth.setSession({ access_token: body.access_token, refresh_token: body.refresh_token });
+    if (sessionErr) return fail("Não deu para abrir a sessão. Tente de novo.");
+    navigate(back, { replace: true });
   };
 
   const register = async () => {
     if (!PASSWORD_RE.test(password)) return fail(PASSWORD_HINT);
     const { data, error: err } = await supabase.auth.signUp({
-      email: email.trim().toLowerCase(),
+      email: cleanEmail(),
       password,
       options: { emailRedirectTo: `${window.location.origin}${HOME}`, data: { full_name: name.trim() } },
     });
     if (err) {
-      if (/already|registered/i.test(err.message)) { setMode("login"); setPassword(""); return fail("Este e-mail já tem conta. Entre com sua senha."); }
-      if (/password|weak|pwned/i.test(err.message)) return fail("Escolha uma senha mais forte. " + PASSWORD_HINT);
-      return fail(friendlyError(err, "Não foi possível criar a conta. Tente de novo."));
+      if (/already|registered/i.test(err.message)) { go("login"); return fail("Este e-mail já tem conta. Entre com a sua senha ou recupere a senha."); }
+      if (/password|weak|pwned/i.test(err.message)) return fail(`Escolha uma senha mais forte. ${PASSWORD_HINT}`);
+      if (/rate|too many|429/i.test(err.message)) return fail("Muitas tentativas de criar conta. Espere alguns minutos.");
+      return fail("A conta não foi criada. Confira a internet e tente de novo.");
     }
     // E-mail já cadastrado: o Supabase devolve um usuário sem identidades em vez de erro.
-    if (data.user && (data.user.identities?.length ?? 1) === 0) { setMode("login"); setPassword(""); return fail("Este e-mail já tem conta. Entre com sua senha."); }
-    if (data.session) { navigate(HOME, { replace: true }); return; }
-    setMode("login"); setPassword(""); setBusy(false);
-    setNotice("Conta criada. Enviamos um link de confirmação para o seu e-mail. Depois de confirmar, é só entrar.");
+    if (data.user && (data.user.identities?.length ?? 1) === 0) { go("login"); return fail("Este e-mail já tem conta. Entre com a sua senha ou recupere a senha."); }
+    if (data.session) { navigate(back, { replace: true }); return; }
+    setBusy(false);
+    setResendIn(RESEND_WAIT);
+    go("confirm");
+  };
+
+  const resend = async () => {
+    if (resendIn > 0 || busy) return;
+    setBusy(true); setError(""); setNotice("");
+    const { error: err } = await supabase.auth.resend({ type: "signup", email: cleanEmail(), options: { emailRedirectTo: `${window.location.origin}${HOME}` } });
+    setBusy(false);
+    if (err) {
+      if (/after|seconds|rate|429/i.test(err.message)) { setResendIn(RESEND_WAIT); return fail("Espere um minuto para pedir outro e-mail."); }
+      return fail("O e-mail não foi reenviado. Tente de novo em instantes.");
+    }
+    setResendIn(RESEND_WAIT);
+    setNotice("Enviamos de novo. Confira também a caixa de spam.");
   };
 
   const requestCode = async () => {
-    // Resposta sempre genérica: não revela se o e-mail tem conta.
-    await supabase.functions.invoke("password-reset-request", { body: { email: email.trim(), redirectTo: `${window.location.origin}${HOME}/login` } }).catch(() => undefined);
-    setMode("recover-code"); setBusy(false);
-    setNotice("Se este e-mail tiver conta, enviamos um código de 6 dígitos. Ele vale por pouco tempo.");
+    const out = await withTimeout(supabase.functions.invoke("password-reset-request", { body: { email: email.trim(), redirectTo: `${window.location.origin}${HOME}/login` } }) as never, TIMEOUT_MS);
+    const problem = resetRequestProblem(out);
+    if (problem) return fail(problem);
+    verified.current = false;
+    setBusy(false);
+    go("recover-code");
+    setNotice("Se este e-mail tiver conta, o código chega em instantes. Ele vale por pouco tempo.");
   };
 
   const resetPassword = async () => {
     if (!PASSWORD_RE.test(password)) return fail(PASSWORD_HINT);
-    if (password !== confirm) return fail("As senhas não são iguais.");
-    const { error: vErr } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: "recovery" });
-    if (vErr) return fail(/expired/i.test(vErr.message) ? "O código expirou. Peça um novo." : "Código incorreto. Confira o e-mail e tente de novo.");
+    if (password !== confirm) return fail("As duas senhas não são iguais.");
+    // O código só pode ser usado uma vez: se a senha for recusada, a segunda tentativa não confere o código de novo.
+    if (!verified.current) {
+      const { error: vErr } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: "recovery" });
+      if (vErr) return fail(codeProblem(vErr.message));
+      verified.current = true;
+    }
     const { error: uErr } = await supabase.auth.updateUser({ password });
-    if (uErr) return fail(/different|same/i.test(uErr.message) ? "Escolha uma senha diferente da anterior." : friendlyError(uErr));
-    await supabase.auth.signOut({ scope: "others" }).catch(() => undefined);
-    navigate(HOME, { replace: true });
+    if (uErr) return fail(newPasswordProblem(uErr.message));
+    // Encerra a sessão aberta pelo código em todos os aparelhos: a entrada passa de novo pelo gated-login.
+    await supabase.auth.signOut({ scope: "global" }).catch(() => undefined);
+    verified.current = false;
+    setBusy(false);
+    go("login");
+    setNotice("Senha trocada. Entre com a nova senha. Por segurança, encerramos a sessão em todos os aparelhos.");
   };
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    setError(""); setNotice("");
-    if (!isEmail(email.trim())) return fail("Informe um e-mail válido.");
-    if (mode === "register" && name.trim().length < 2) return fail("Informe seu nome.");
-    if (mode === "login" && !password) return fail("Informe sua senha.");
-    if (mode === "recover-code" && !/^\d{6,8}$/.test(code.trim())) return fail("Digite o código que chegou no seu e-mail.");
+    setError("");
+    if (mode !== "recover-code") setNotice("");
+    if (!isEmail(email)) return fail("Escreva um e-mail válido, como nome@exemplo.com.");
+    if (mode === "register" && name.trim().length < 2) return fail("Escreva o seu nome.");
+    if (mode === "login" && !password) return fail("Escreva a sua senha.");
+    if (mode === "recover-code" && !verified.current && !/^\d{6,8}$/.test(code.trim())) return fail("Digite o código de 6 números que chegou no seu e-mail.");
     setBusy(true);
     try {
       if (mode === "login") await login();
       else if (mode === "register") await register();
       else if (mode === "recover-email") await requestCode();
-      else await resetPassword();
+      else if (mode === "recover-code") await resetPassword();
     } catch {
       fail("Sem conexão. Confira a internet e tente de novo.");
     }
   };
 
-  if (checking) {
-    return <div className="grid min-h-dvh place-items-center bg-background" role="status" aria-label="Carregando"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden /></div>;
-  }
+  if (checking) return <div className="alu" style={{ display: "grid", placeItems: "center" }}><Spinner label="Carregando" /></div>;
 
-  const copy: Record<Mode, { title: string; sub: string; cta: string }> = {
-    login: { title: "Entrar", sub: "Acesse seus cursos com o e-mail da compra.", cta: "Entrar" },
-    register: { title: "Criar conta", sub: "Use o mesmo e-mail da compra para liberar seus cursos.", cta: "Criar conta" },
-    "recover-email": { title: "Recuperar senha", sub: "Informe o e-mail da sua conta para receber um código.", cta: "Enviar código" },
-    "recover-code": { title: "Nova senha", sub: "Digite o código do e-mail e escolha uma nova senha.", cta: "Salvar nova senha" },
-  };
-  const c = copy[mode];
+  const c = COPY[mode];
+  const doors = mode === "login" || mode === "register";
 
   return (
-    <div className="min-h-dvh bg-background text-foreground antialiased">
-      <Seo title="Área de membros — Entrar" description="Entre para assistir às aulas, baixar materiais e acompanhar seu progresso." path="/membros-area/login" noindex />
-      <div className="mx-auto flex min-h-dvh w-full max-w-[440px] flex-col justify-center px-5 py-10">
-        <div className="mb-8 flex items-center gap-2.5">
-          <VenxpayLogo size={32} />
-          <span className="text-[17px] font-extrabold tracking-[-0.02em]">Área de membros</span>
-        </div>
-
-        <h1 ref={headingRef} tabIndex={-1} className="text-[32px] font-extrabold leading-tight tracking-[-0.03em] outline-none">{c.title}</h1>
-        <p className="mt-2 text-[16px] leading-relaxed text-muted-foreground">{c.sub}</p>
-
-        <form onSubmit={onSubmit} noValidate className="mt-8 space-y-4" aria-busy={busy}>
-          {mode === "register" && (
-            <div>
-              <label htmlFor="ma-name" className={label}>Nome</label>
-              <input id="ma-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" disabled={busy} className={input} />
-            </div>
-          )}
-
-          <div>
-            <label htmlFor="ma-email" className={label}>E-mail</label>
-            <input
-              id="ma-email" type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email" autoCapitalize="none" spellCheck={false} disabled={busy || mode === "recover-code"} className={input}
-            />
+    <div className="alu">
+      <Seo title="Entrar | Área de membros" description="Entre para assistir às aulas, baixar materiais e acompanhar seu progresso." path="/membros-area/login" noindex />
+      <div className="alu-auth">
+        <aside className="alu-auth-side" aria-hidden="true">
+          <div className="alu-demo">
+            <div className="alu-demo-head"><b>Como fica um curso</b><span>Exemplo</span></div>
+            <ul className="alu-lessons">
+              {[["done", "Boas-vindas"], ["done", "Primeiros passos"], ["current", "Colocando em prática"], ["todo", "Revisão e próximos passos"]].map(([state, t], i) => (
+                <li key={t} data-done={state === "done" ? "" : undefined}>
+                  <span className="alu-lesson" data-state={state}>
+                    <span className="alu-node">{state === "done" ? <Check strokeWidth={3.2} /> : i + 1}</span>
+                    <span className="alu-lesson-text"><b>{t}</b><small>{state === "done" ? "Concluída" : state === "current" ? "Parou em 4:30" : ""}</small></span>
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
+          <h2>Suas aulas, na ordem, de onde você parou.</h2>
+          <p>Vídeo, materiais, dúvidas e anotações em cada aula, e o certificado quando você concluir o curso.</p>
+        </aside>
 
-          {mode === "recover-code" && (
-            <div>
-              <label htmlFor="ma-code" className={label}>Código</label>
-              <input id="ma-code" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} disabled={busy} className={`${input} tracking-[0.3em]`} />
+        <div className="alu-auth-main">
+          <div className="alu-auth-brand"><VenxpayLogo size={32} /><span>Área de membros</span></div>
+
+          {doors && (
+            <div className="alu-doors" role="group" aria-label="Escolha como entrar">
+              <button type="button" aria-pressed={mode === "login"} onClick={() => mode !== "login" && go("login", true)}>Já tenho conta</button>
+              <button type="button" aria-pressed={mode === "register"} onClick={() => mode !== "register" && go("register", true)}>Primeiro acesso</button>
             </div>
           )}
 
-          {(mode === "login" || mode === "register" || mode === "recover-code") && (
-            <PasswordField
-              id="ma-pass" value={password} onChange={setPassword} disabled={busy}
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
-              describedBy={mode === "login" ? undefined : "ma-pass-hint"}
-              labelText={mode === "recover-code" ? "Nova senha" : "Senha"}
-            />
+          <h1 ref={headingRef} tabIndex={-1} className="alu-auth-title">{c.title}</h1>
+
+          {mode === "confirm" ? (
+            <>
+              <p className="alu-auth-sub">Mandamos um link para <b style={{ color: "hsl(var(--foreground))", overflowWrap: "anywhere" }}>{cleanEmail()}</b>. Abra o e-mail e toque no link para ativar a conta.</p>
+              <ol className="alu-steps">
+                <li><span>1</span>Abra o e-mail que chegou (confira o spam).</li>
+                <li><span>2</span>Toque em confirmar. Você volta para cá já com a conta ativa.</li>
+                <li><span>3</span>Entre com o e-mail e a senha que acabou de criar.</li>
+              </ol>
+              <div className="alu-form" aria-live="polite">
+                {error && <Note tone="danger">{error}</Note>}
+                {!error && notice && <Note tone="ok">{notice}</Note>}
+                <button type="button" className="alu-btn" data-wide="" onClick={() => void resend()} disabled={busy || resendIn > 0}>
+                  {busy && <Spinner />}{resendIn > 0 ? `Reenviar o e-mail em ${resendIn} s` : "Reenviar o e-mail"}
+                </button>
+                <button type="button" className="alu-btn" data-tone="green" data-wide="" onClick={() => go("login")}>Já confirmei, quero entrar</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="alu-auth-sub">{c.sub}</p>
+              <form onSubmit={onSubmit} noValidate className="alu-form" aria-busy={busy}>
+                {mode === "register" && (
+                  <div>
+                    <label htmlFor="alu-name" className="alu-label">Seu nome</label>
+                    <input id="alu-name" className="alu-field" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" disabled={busy} />
+                    <p className="alu-hint">Vai no seu certificado.</p>
+                  </div>
+                )}
+                <div>
+                  <label htmlFor="alu-email" className="alu-label">E-mail</label>
+                  <input
+                    id="alu-email" className="alu-field" type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email" autoCapitalize="none" spellCheck={false} disabled={busy || mode === "recover-code"}
+                  />
+                </div>
+                {mode === "recover-code" && (
+                  <div>
+                    <label htmlFor="alu-code" className="alu-label">Código</label>
+                    <input id="alu-code" className="alu-field" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); verified.current = false; }} disabled={busy} style={{ letterSpacing: ".3em" }} />
+                  </div>
+                )}
+                {(mode === "login" || mode === "register" || mode === "recover-code") && (
+                  <PasswordField
+                    id="alu-pass" value={password} onChange={setPassword} disabled={busy}
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
+                    describedBy={mode === "login" ? undefined : "alu-pass-hint"}
+                    label={mode === "recover-code" ? "Nova senha" : mode === "register" ? "Crie uma senha" : "Senha"}
+                  />
+                )}
+                {(mode === "register" || mode === "recover-code") && <p id="alu-pass-hint" className="alu-hint" style={{ marginTop: -8 }}>{PASSWORD_HINT}</p>}
+                {mode === "recover-code" && <PasswordField id="alu-confirm" value={confirm} onChange={setConfirm} disabled={busy} autoComplete="new-password" label="Repita a nova senha" />}
+
+                {mode === "login" && (
+                  <div style={{ textAlign: "right", marginTop: -6 }}>
+                    <button type="button" className="alu-link" style={{ fontSize: 14 }} onClick={() => go("recover-email")}>Esqueci a senha</button>
+                  </div>
+                )}
+
+                <div aria-live="polite" style={{ display: "grid", gap: 10 }}>
+                  {error && <Note tone="danger">{error}</Note>}
+                  {!error && notice && <Note tone="ok">{notice}</Note>}
+                </div>
+
+                <button type="submit" className="alu-btn" data-tone="green" data-wide="" disabled={busy}>
+                  {busy && <Spinner />}{c.cta}
+                </button>
+              </form>
+
+              <div className="alu-form-foot">
+                {(mode === "recover-email" || mode === "recover-code") && <button type="button" className="alu-link" onClick={() => go("login")}>Voltar para entrar</button>}
+                {mode === "recover-code" && <button type="button" className="alu-link" onClick={() => go("recover-email")}>Pedir um novo código</button>}
+                {mode === "recover-email" && <button type="button" className="alu-link" onClick={() => { setNotice(""); go("recover-code"); }}>Já tenho um código</button>}
+              </div>
+            </>
           )}
-          {mode !== "login" && mode !== "recover-email" && <p id="ma-pass-hint" className="-mt-2 text-[13.5px] text-muted-foreground">{PASSWORD_HINT}</p>}
-          {mode === "recover-code" && <PasswordField id="ma-confirm" value={confirm} onChange={setConfirm} disabled={busy} autoComplete="new-password" labelText="Repita a nova senha" />}
 
-          {mode === "login" && (
-            <div className="text-right text-[14px]">
-              <button type="button" onClick={() => go("recover-email")} className={linkBtn}>Esqueci minha senha</button>
-            </div>
-          )}
-
-          <div aria-live="polite" className="empty:hidden">
-            {error && <p role="alert" className="rounded-[14px] bg-destructive/15 px-4 py-3 text-[14.5px] font-medium text-destructive-foreground">{error}</p>}
-            {!error && notice && <p className="rounded-[14px] bg-primary/15 px-4 py-3 text-[14.5px] font-medium text-foreground">{notice}</p>}
-          </div>
-
-          <button type="submit" disabled={busy} className={primaryBtn}>
-            {busy && <Loader2 className="h-[18px] w-[18px] animate-spin motion-reduce:animate-none" aria-hidden />}
-            {c.cta}
-          </button>
-        </form>
-
-        <div className="mt-6 space-y-2 text-center text-[14.5px] text-muted-foreground">
-          {mode === "login" && <p>Primeiro acesso? <button type="button" onClick={() => go("register")} className={linkBtn}>Crie sua conta</button></p>}
-          {mode === "register" && <p>Já tem conta? <button type="button" onClick={() => go("login")} className={linkBtn}>Entrar</button></p>}
-          {(mode === "recover-email" || mode === "recover-code") && <p><button type="button" onClick={() => go("login")} className={linkBtn}>Voltar para entrar</button></p>}
-          {mode === "recover-code" && <p><button type="button" onClick={() => go("recover-email")} className={linkBtn}>Pedir um novo código</button></p>}
+          <p className="alu-auth-legal"><Link to="/">Voltar ao site</Link></p>
         </div>
-
-        <p className="mt-10 text-center text-[13px] text-muted-foreground/80">
-          <Link to="/" className="hover:text-foreground">Voltar ao site</Link>
-        </p>
       </div>
     </div>
   );

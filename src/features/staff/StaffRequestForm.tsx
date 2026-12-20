@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
-import { STAFF_KIND_LABEL } from "@/features/admin-finance/StaffRequestsTab";
+import { STAFF_KIND_LABEL, payloadOf } from "./staffModel";
 import { staffError } from "@/features/staff-panel/staffPanelModel";
 
 type Kind = "acquirer_change" | "acquirer_toggle" | "fee_change" | "seller_freeze" | "platform_setting" | "other";
@@ -13,12 +13,13 @@ type Kind = "acquirer_change" | "acquirer_toggle" | "fee_change" | "seller_freez
 const KINDS: { value: Kind; hint: string }[] = [
   { value: "acquirer_change", hint: "Passar um seller para outra adquirente. O dono aprovando, a troca acontece na hora." },
   { value: "acquirer_toggle", hint: "Ligar ou desligar uma adquirente para todos. O dono aprovando, vale na hora." },
-  { value: "fee_change", hint: "Uma taxa diferente para um seller. O dono decide e ajusta." },
+  { value: "fee_change", hint: "Uma taxa diferente para um seller. Diga no motivo qual taxa. O dono decide e ajusta." },
   { value: "seller_freeze", hint: "Congelar um seller. O dono decide e congela." },
   { value: "platform_setting", hint: "Alguma configuração da plataforma." },
   { value: "other", hint: "Qualquer outro pedido." },
 ];
-const NEEDS_SELLER = new Set<Kind>(["acquirer_change", "seller_freeze"]);
+// "Mudança de taxa" sem seller chegava ao dono sem dizer de quem era.
+const NEEDS_SELLER = new Set<Kind>(["acquirer_change", "seller_freeze", "fee_change"]);
 const NEEDS_ACQ = new Set<Kind>(["acquirer_change", "acquirer_toggle"]);
 const STATUS: Record<string, { label: string; cls: string }> = {
   pending: { label: "Esperando o dono", cls: "bg-warning/15 text-warning" },
@@ -47,12 +48,16 @@ export function StaffRequestForm({ sellerHint }: { sellerHint?: string }) {
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const acqs = useQuery({ queryKey: ["acq-basic"], staleTime: 300_000, queryFn: async () => (await supabase.rpc("list_acquirers_basic")).data ?? [] });
+  const acqs = useQuery({ queryKey: ["acq-basic"], staleTime: 300_000, queryFn: async () => {
+    const { data, error: e } = await supabase.rpc("list_acquirers_basic");
+    if (e) throw e;
+    return data ?? [];
+  } });
   const mine = useQuery({
     queryKey: ["my-staff-req", user?.id],
     enabled: !!user?.id,
     queryFn: async () => {
-      const { data, error: e } = await supabase.from("staff_action_requests").select("id,kind,status,reason,decision_note,created_at,decided_at")
+      const { data, error: e } = await supabase.from("staff_action_requests").select("id,kind,status,reason,payload,decision_note,created_at,decided_at")
         .eq("requested_by", user?.id ?? "").order("created_at", { ascending: false }).limit(50);
       if (e) throw e;
       return data ?? [];
@@ -125,9 +130,10 @@ export function StaffRequestForm({ sellerHint }: { sellerHint?: string }) {
           <div>
             <label htmlFor="req-acq" className="text-[13.5px] font-semibold text-foreground">Adquirente</label>
             <select id="req-acq" value={acq} onChange={(e) => setAcq(e.target.value)} aria-invalid={!!show("acq") || undefined} className={cn(input, "mt-2")} style={borderFor(show("acq"))}>
-              <option value="">{acqs.isPending ? "Carregando…" : (acqs.data ?? []).length ? "Escolha" : "Nenhuma adquirente cadastrada"}</option>
+              <option value="">{acqs.isPending ? "Carregando…" : acqs.isError ? "Não foi possível carregar as adquirentes" : (acqs.data ?? []).length ? "Escolha" : "Nenhuma adquirente cadastrada"}</option>
               {(acqs.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
+            {acqs.isError && <p role="alert" className="mt-1.5 text-[12.5px] font-medium text-destructive">Não foi possível carregar as adquirentes. <button type="button" className="font-semibold underline" onClick={() => void acqs.refetch()}>Tentar de novo</button></p>}
             {show("acq") && <p className="mt-1.5 text-[12.5px] font-medium text-destructive">{show("acq")}</p>}
           </div>
         )}
@@ -179,7 +185,7 @@ export function StaffRequestForm({ sellerHint }: { sellerHint?: string }) {
                     <span className="text-[14px] font-semibold text-foreground">{STAFF_KIND_LABEL[r.kind] ?? "Pedido"}</span>
                     <span className={cn("inline-flex h-6 items-center rounded-full px-2.5 text-[12.5px] font-semibold", st.cls)}>{st.label}</span>
                   </div>
-                  <p className="mt-1 text-[12.5px] text-muted-foreground">Enviado em {when(r.created_at)}{r.decided_at ? `, respondido em ${when(r.decided_at)}` : ""}</p>
+                  <p className="mt-1 text-[12.5px] text-muted-foreground">{payloadOf(r.payload).seller_email ? `Seller ${payloadOf(r.payload).seller_email}. ` : ""}Enviado em {when(r.created_at)}{r.decided_at ? `, respondido em ${when(r.decided_at)}` : ""}</p>
                   <p className="mt-2 whitespace-pre-wrap break-words text-[13.5px] text-foreground">{r.reason}</p>
                   {r.decision_note && <p className="mt-2 rounded-[10px] bg-muted/60 px-3 py-2 text-[13px] text-foreground">Resposta do dono: {r.decision_note}</p>}
                 </li>

@@ -6,6 +6,7 @@ interface Props {
   onReload: () => void;
 }
 
+/** Funcionários (e a visão Sócios). */
 export default function AdminEmployeesTab({ profiles, onReload }: Props) {
   return <StaffManagementTab profiles={profiles} onReload={onReload} role="employee" />;
 }

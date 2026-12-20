@@ -1,147 +1,210 @@
-import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Inbox, Loader2 } from "lucide-react";
+import "@/features/staff/staffAdmin.css";
+import { useMemo, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Inbox } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { PremiumEmpty, PremiumPanel, PremiumSegmented } from "@/pages/admin/tabs/AdminPremium";
 import type { Tables } from "@/integrations/supabase/types";
-import { cn } from "@/lib/utils";
+import {
+  AdminButton, AdminPage, DataTable, DetailSheet, EmptyState, FilterSelect, IdentityCell, InfoList, Notice, Pager, ResultCount, RowActions, SheetSection, StatusBadge, Toolbar, ViewTabs,
+  count, useAdminShell, useLastValue, type Column, type Tone,
+} from "@/features/admin-ui";
+import { usePeople } from "./usePeople";
 import { rpcErrorMessage } from "./types";
 import { useSensitiveConfirm } from "./useSensitiveConfirm";
-import { CreatePartnerCard } from "./CreatePartnerCard";
+import {
+  EXECUTED_ON_APPROVAL, REQUEST_ROLE, STAFF_KIND_LABEL, canApproveRequest, payloadOf, requestDirection, requestTitle, staffServerError, when,
+} from "@/features/staff/staffModel";
 
-export const STAFF_KIND_LABEL: Record<string, string> = {
-  acquirer_change: "Trocar adquirente de seller", acquirer_toggle: "Ligar/desligar adquirente", fee_change: "Mudança de taxa",
-  seller_freeze: "Congelar seller", platform_setting: "Configuração da plataforma", other: "Outro",
-};
-const ROLE: Record<string, string> = { partner: "Sócio", manager: "Gerente" };
-/** Só estes tipos são executados pelo banco quando o dono aprova (admin_decide_staff_action). Os outros só registram a decisão. */
-export const EXECUTED_ON_APPROVAL = new Set(["acquirer_change", "acquirer_toggle"]);
+// Continuam exportados daqui para quem já importava (painel da equipe).
+export { EXECUTED_ON_APPROVAL, STAFF_KIND_LABEL };
+
 type Status = "pending" | "approved" | "rejected";
-const when = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+type Request = Tables<"staff_action_requests">;
+const PAGE_SIZE = 25;
+const KINDS = [{ value: "all", label: "Todos os tipos" }, ...Object.entries(STAFF_KIND_LABEL).map(([value, label]) => ({ value, label }))];
+const STATUS_BADGE: Record<string, { tone: Tone; label: string }> = { pending: { tone: "warn", label: "Esperando você" }, approved: { tone: "good", label: "Aprovado" }, rejected: { tone: "neutral", label: "Recusado" } };
 
-/** Owner-only queue for requests sent by partners and managers. Approving acquirer changes executes them. */
+/** Fila do dono: pedidos que sócios e gerentes mandam. Aprovar troca/liga/desliga adquirente executa na hora. */
 export default function StaffRequestsTab({ profiles }: { profiles: Tables<"profiles">[] }) {
-  const qc = useQueryClient();
   const [status, setStatus] = useState<Status>("pending");
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const { confirm, dialog } = useSensitiveConfirm();
-  const name = (id: string | null) => {
-    if (!id) return "—";
-    const p = profiles.find((x) => x.user_id === id);
-    return p?.full_name || p?.email || `${id.slice(0, 8)}…`;
-  };
-  /* Nome do seller; se o perfil não veio na lista, o e-mail que o gerente digitou vale mais que um pedaço de id. */
-  const sellerLabel = (id: string | null, email?: string | null) => {
-    const p = id ? profiles.find((x) => x.user_id === id) : null;
-    if (p?.full_name) return p.email ? `${p.full_name} (${p.email})` : p.full_name;
-    return p?.email || email || (id ? "Conta sem perfil carregado" : "Não informado");
-  };
+  const [kind, setKind] = useState("all");
+  const [page, setPage] = useState(1);
+  const [openId, setOpenId] = useState<string | null>(null);
 
-  const q = useQuery({ queryKey: ["staff-req", status], queryFn: async () => {
-    const { data, error } = await supabase.from("staff_action_requests").select("*").eq("status", status).order("created_at", { ascending: false }).limit(100);
-    if (error) throw new Error(rpcErrorMessage(error));
-    return data;
-  } });
-  // a lista de adquirentes só enfeita o nome; se falhar, mostramos o começo do código
+  const counts = useQuery({
+    queryKey: ["staff-req-counts"],
+    queryFn: async () => {
+      const one = async (s: Status) => {
+        const { count: n, error } = await supabase.from("staff_action_requests").select("id", { count: "exact", head: true }).eq("status", s);
+        if (error) throw error;
+        return n ?? 0;
+      };
+      const [pending, approved, rejected] = await Promise.all([one("pending"), one("approved"), one("rejected")]);
+      return { pending, approved, rejected };
+    },
+  });
+  const q = useQuery({
+    queryKey: ["staff-req", status, kind, page],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      let req = supabase.from("staff_action_requests").select("*", { count: "exact" }).eq("status", status);
+      if (kind !== "all") req = req.eq("kind", kind);
+      const { data, error, count: total } = await req.order("created_at", { ascending: false }).range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
+      if (error) throw new Error(rpcErrorMessage(error));
+      return { items: (data ?? []) as Request[], total: total ?? (data ?? []).length };
+    },
+  });
+  // A lista de adquirentes só dá o nome; se falhar, mostramos o começo do código.
   const acqs = useQuery({ queryKey: ["acq-basic"], staleTime: 300_000, queryFn: async () => {
     const { data, error } = await supabase.rpc("list_acquirers_basic");
     if (error) throw error;
     return data ?? [];
   } });
 
-  const decide = (r: Tables<"staff_action_requests">, approve: boolean) => {
-    const note = notes[r.id]?.trim() ?? "";
-    if (!approve && note.length < 5) { setErrors((e) => ({ ...e, [r.id]: "Explique o motivo da recusa em pelo menos 5 caracteres." })); return; }
-    setErrors((e) => ({ ...e, [r.id]: "" }));
-    const kind = STAFF_KIND_LABEL[r.kind] ?? r.kind;
+  const items = useMemo(() => q.data?.items ?? [], [q.data]);
+  const { nameOf, emailOf } = usePeople(profiles, useMemo(() => items.flatMap((r) => [r.requested_by, r.target_seller_id]), [items]));
+  const acqName = (id: string | null) => (id ? acqs.data?.find((a) => a.id === id)?.name ?? `Adquirente ${id.slice(0, 8)}` : "");
+  const sellerOf = (r: Request) => {
+    if (r.target_seller_id) { const e = emailOf(r.target_seller_id); const n = nameOf(r.target_seller_id); return e && !n.includes(e) ? `${n} (${e})` : n; }
+    return payloadOf(r.payload).seller_email ?? "";
+  };
+  const open = items.find((r) => r.id === openId) ?? null;
+  const pendingCount = counts.data?.pending;
+
+  const columns: Column<Request>[] = [
+    { key: "what", header: "Pedido", cell: (r) => <IdentityCell primary={requestTitle(r.kind, r.payload)} secondary={[sellerOf(r), acqName(r.target_acquirer_id)].filter(Boolean).join(", ") || undefined} /> },
+    { key: "who", header: "Quem pediu", cell: (r) => <IdentityCell primary={nameOf(r.requested_by)} secondary={REQUEST_ROLE[r.requested_role] ?? r.requested_role} /> },
+    { key: "when", header: status === "pending" ? "Enviado em" : "Decidido em", tabular: true, soft: true, cell: (r) => when(status === "pending" ? r.created_at : r.decided_at ?? r.created_at) },
+    { key: "effect", header: status === "pending" ? "Ao aprovar" : "Situação", card: "hide", cell: (r) => (status !== "pending"
+      ? <StatusBadge tone={STATUS_BADGE[r.status]?.tone ?? "neutral"}>{STATUS_BADGE[r.status]?.label ?? r.status}</StatusBadge>
+      : !canApproveRequest(r.kind, r.payload) ? <StatusBadge tone="bad">Sem direção</StatusBadge>
+        : EXECUTED_ON_APPROVAL.has(r.kind) ? <StatusBadge tone="info">É feito na hora</StatusBadge> : <StatusBadge tone="neutral">Só registra</StatusBadge>) },
+    { key: "act", header: "", align: "end", cell: (r) => (r.status === "pending" ? <RowActions><AdminButton size="sm" onClick={() => setOpenId(r.id)}>Analisar</AdminButton></RowActions> : null) },
+  ];
+
+  return (
+    <AdminPage
+      title="Pedidos da equipe"
+      description="Sócios e gerentes não executam nada sensível: mandam pedidos e só você decide."
+      badge={pendingCount === undefined ? null : pendingCount > 0 ? { tone: "warn", label: `${count(pendingCount)} esperando você`, pulse: true } : { tone: "good", label: "Nada esperando você" }}
+    >
+      <ViewTabs<Status> label="Situação dos pedidos" value={status} onChange={(v) => { setStatus(v); setPage(1); }} panelId="sr-lista" tabs={[
+        { value: "pending", label: "Pendentes", count: counts.data?.pending },
+        { value: "approved", label: "Aprovados", count: counts.data?.approved },
+        { value: "rejected", label: "Recusados", count: counts.data?.rejected },
+      ]} />
+      <Toolbar end={q.data && <ResultCount>{count(q.data.total)} {q.data.total === 1 ? "pedido" : "pedidos"}</ResultCount>}>
+        <FilterSelect label="Filtrar por tipo" value={kind} onChange={(v) => { setKind(v); setPage(1); }} options={KINDS} width={260} />
+      </Toolbar>
+      <div id="sr-lista" role="tabpanel" aria-label="Lista de pedidos">
+        <DataTable<Request>
+          caption="Pedidos da equipe"
+          columns={columns}
+          rows={items}
+          rowKey={(r) => r.id}
+          onRowClick={(r) => setOpenId(r.id)}
+          rowLabel={(r) => `Abrir pedido de ${nameOf(r.requested_by)}: ${requestTitle(r.kind, r.payload)}`}
+          rowTone={(r) => (r.status === "pending" && !canApproveRequest(r.kind, r.payload) ? "bad" : undefined)}
+          cardMeta={(r) => <>{columns[3].cell(r, 0)}<span>{when(r.created_at)}</span></>}
+          loading={q.isPending}
+          stale={q.isPlaceholderData}
+          error={q.isError ? { title: "Não foi possível carregar os pedidos.", text: (q.error as Error).message, onRetry: () => void q.refetch(), retrying: q.isFetching } : null}
+          empty={<EmptyState icon={Inbox}
+            title={status === "pending" ? "Nenhum pedido esperando você" : status === "approved" ? "Nenhum pedido aprovado" : "Nenhum pedido recusado"}
+            text={kind !== "all" ? "Troque o filtro de tipo para ver os outros." : status === "pending" ? "Quando um sócio ou gerente pedir algo, aparece aqui." : undefined} />}
+          footer={<Pager page={page} pageSize={PAGE_SIZE} total={q.data?.total ?? 0} onPage={setPage} busy={q.isFetching} noun="pedidos" />}
+        />
+      </div>
+      <RequestSheet request={open} onClose={() => setOpenId(null)} requester={(r) => nameOf(r.requested_by)} seller={sellerOf} acquirer={acqName} />
+    </AdminPage>
+  );
+}
+
+function RequestSheet({ request, onClose, requester, seller, acquirer }: {
+  request: Request | null; onClose: () => void; requester: (r: Request) => string; seller: (r: Request) => string; acquirer: (id: string | null) => string;
+}) {
+  const r = useLastValue(request);
+  const qc = useQueryClient();
+  const shell = useAdminShell();
+  const { confirm, dialog } = useSensitiveConfirm();
+  const [note, setNote] = useState("");
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [forId, setForId] = useState<string | null>(null);
+  if (r && r.id !== forId) { setForId(r.id); setNote(""); setNoteError(null); setBusy(false); }
+  if (!r) return null;
+
+  const title = requestTitle(r.kind, r.payload);
+  const dir = requestDirection(r.kind, r.payload);
+  const executes = EXECUTED_ON_APPROVAL.has(r.kind);
+  const approvable = canApproveRequest(r.kind, r.payload);
+  const sellerText = seller(r);
+  const acq = acquirer(r.target_acquirer_id);
+  const effect = r.kind === "acquirer_change" ? `${sellerText || "O seller"} passa para ${acq || "a adquirente pedida"}.`
+    : r.kind === "acquirer_toggle" ? (dir ? `${dir === "on" ? "Liga" : "Desliga"} ${acq || "a adquirente"} para todos os sellers.` : "") : "";
+
+  const decide = (approve: boolean) => {
+    if (busy) return;
+    const clean = note.trim();
+    if (!approve && clean.length < 5) { setNoteError("Explique o motivo da recusa em pelo menos 5 caracteres."); return; }
+    if (approve && !approvable) return;
+    setNoteError(null);
     const desc = approve
-      ? EXECUTED_ON_APPROVAL.has(r.kind) ? `Aprovar "${kind}". A mudança é feita agora.` : `Aprovar "${kind}". Só registramos a sua decisão: a mudança em si fica por sua conta.`
-      : `Recusar "${kind}". O pedido sai da fila com a sua explicação.`;
+      ? executes ? `Aprovar "${title}". ${effect} A mudança é feita agora.` : `Aprovar "${title}". Só registramos a sua decisão: a mudança em si fica por sua conta.`
+      : `Recusar "${title}". O pedido sai da fila com a sua explicação.`;
     confirm(desc, async () => {
-      const { error } = await supabase.rpc("admin_decide_staff_action", { _id: r.id, _approve: approve, _note: note || undefined });
-      if (error) {
-        const message = rpcErrorMessage(error);
-        toast.error(message);
-        if (message.includes("já decidido")) void qc.invalidateQueries({ queryKey: ["staff-req"] });
-        return;
-      }
-      toast.success(approve ? "Pedido aprovado" : "Pedido recusado");
-      setNotes((n) => { const { [r.id]: _gone, ...rest } = n; return rest; });
+      setBusy(true);
+      const { error } = await supabase.rpc("admin_decide_staff_action", { _id: r.id, _approve: approve, _note: clean || undefined });
+      setBusy(false);
       void qc.invalidateQueries({ queryKey: ["staff-req"] });
+      void qc.invalidateQueries({ queryKey: ["staff-req-counts"] });
+      void qc.invalidateQueries({ queryKey: ["admin-queues"] });
+      if (error) { toast.error(staffServerError(error, rpcErrorMessage(error))); return; }
+      toast.success(approve ? "Pedido aprovado." : "Pedido recusado.");
+      onClose();
     });
   };
 
-  const list = q.data ?? [];
-  const pendingCount = status === "pending" && q.data ? list.length : null;
-
+  const st = STATUS_BADGE[r.status] ?? { tone: "neutral" as Tone, label: r.status };
+  const pending = r.status === "pending";
   return (
-    <div className="space-y-6 animate-fade-in">
-      <AdminPageHeader
-        eyebrow="Financeiro · Equipe"
-        title="Pedidos da equipe"
-        subtitle="Sócios e gerentes não executam nada sensível: enviam pedidos e só você decide."
-        status={pendingCount === null ? undefined : { tone: pendingCount > 0 ? "warning" : "success", label: pendingCount > 0 ? `${pendingCount} aguardando você` : "Nada aguardando você", pulse: pendingCount > 0 }}
-      />
-
-      <PremiumSegmented<Status>
-        value={status}
-        onChange={setStatus}
-        options={[{ value: "pending", label: "Pendentes" }, { value: "approved", label: "Aprovados" }, { value: "rejected", label: "Recusados" }]}
-      />
-
-      {q.isLoading ? <div className="flex h-24 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Carregando" /></div>
-      : q.isError ? (
-        <div role="alert" className="flex flex-col items-center gap-3 rounded-[12px] border border-destructive/30 bg-destructive/5 px-4 py-10 text-center">
-          <p className="text-[13px] font-semibold text-destructive">Não foi possível carregar os pedidos.</p>
-          <p className="max-w-md text-[12px] text-muted-foreground">{(q.error as Error).message}</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void q.refetch()}>Tentar de novo</Button>
-        </div>
-      )
-      : list.length === 0 ? (
-        <PremiumPanel><PremiumEmpty icon={Inbox} title={status === "pending" ? "Nenhum pedido esperando você" : status === "approved" ? "Nenhum pedido aprovado" : "Nenhum pedido recusado"} subtitle={status === "pending" ? "Quando um sócio ou gerente pedir algo, aparece aqui." : undefined} /></PremiumPanel>
-      ) : (
-        <div className="space-y-3">
-          {list.map((r) => {
-            const payloadEmail = (r.payload as { seller_email?: string | null } | null)?.seller_email;
-            const executes = EXECUTED_ON_APPROVAL.has(r.kind);
-            return (
-              <article key={r.id} className="space-y-3 rounded-[12px] border border-border/60 bg-card p-4 sm:p-5">
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <h3 className="font-display text-[15px] font-semibold tracking-tight text-foreground">{STAFF_KIND_LABEL[r.kind] ?? r.kind}</h3>
-                  <span className="text-[12.5px] text-muted-foreground">por {ROLE[r.requested_role] ?? r.requested_role} {name(r.requested_by)}, {when(r.created_at)}</span>
-                </div>
-                <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2 text-[13px] sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-                  {(r.target_seller_id || payloadEmail) && <div><dt className="text-[11.5px] font-medium text-muted-foreground/80">Seller</dt><dd>{sellerLabel(r.target_seller_id, payloadEmail)}</dd></div>}
-                  {r.target_acquirer_id && <div><dt className="text-[11.5px] font-medium text-muted-foreground/80">Adquirente</dt><dd>{acqs.data?.find((a) => a.id === r.target_acquirer_id)?.name ?? `${r.target_acquirer_id.slice(0, 8)}…`}</dd></div>}
-                  <div className="sm:col-span-2"><dt className="text-[11.5px] font-medium text-muted-foreground/80">Motivo</dt><dd className="break-words">{r.reason}</dd></div>
-                  {r.decision_note && <div className="sm:col-span-2"><dt className="text-[11.5px] font-medium text-muted-foreground/80">Sua decisão</dt><dd className="break-words">{r.decision_note}</dd></div>}
-                  {r.decided_at && <div><dt className="text-[11.5px] font-medium text-muted-foreground/80">Decidido em</dt><dd>{when(r.decided_at)}</dd></div>}
-                </dl>
-                {r.status === "pending" && (
-                  <div className="space-y-2 border-t border-border/50 pt-3">
-                    <p className={cn("text-[12px]", executes ? "text-foreground" : "text-muted-foreground")}>
-                      {executes ? "Ao aprovar, a mudança é feita na hora." : "Ao aprovar, só registramos a sua decisão. A mudança em si não é aplicada sozinha."}
-                    </p>
-                    <Label htmlFor={`sr-note-${r.id}`} className="text-[12px] font-medium text-muted-foreground">Observação (obrigatória para recusar)</Label>
-                    <Textarea id={`sr-note-${r.id}`} maxLength={1000} value={notes[r.id] ?? ""} aria-invalid={!!errors[r.id]}
-                      onChange={(e) => { const v = e.target.value; setNotes((n) => ({ ...n, [r.id]: v })); if (errors[r.id]) setErrors((x) => ({ ...x, [r.id]: "" })); }} />
-                    {errors[r.id] && <p role="alert" className="text-[12.5px] font-medium text-destructive">{errors[r.id]}</p>}
-                    <div className="flex gap-2"><Button size="sm" onClick={() => decide(r, true)}>Aprovar</Button><Button size="sm" variant="outline" onClick={() => decide(r, false)}>Recusar</Button></div>
-                  </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
-      )}
-      <CreatePartnerCard />
+    <>
+      <DetailSheet open={!!request} onClose={onClose} title={title} subtitle={`${REQUEST_ROLE[r.requested_role] ?? r.requested_role} ${requester(r)}, ${when(r.created_at)}`} badge={{ tone: st.tone, label: st.label }}
+        footer={pending ? <>
+          <AdminButton variant="danger" disabled={busy} onClick={() => decide(false)}>Recusar</AdminButton>
+          <AdminButton variant="primary" busy={busy} disabled={!approvable} onClick={() => decide(true)}>Aprovar</AdminButton>
+        </> : undefined}>
+        <SheetSection title="Pedido">
+          <InfoList items={[
+            { label: "Tipo", value: STAFF_KIND_LABEL[r.kind] ?? r.kind },
+            { label: "O que pede", value: dir === "on" ? "Ligar" : dir === "off" ? "Desligar" : "Não diz", hidden: r.kind !== "acquirer_toggle", tone: dir ? undefined : "bad" },
+            { label: "Seller", value: sellerText, hidden: !sellerText },
+            { label: "Adquirente", value: acq, hidden: !acq },
+            { label: "Pedido por", value: `${requester(r)} (${(REQUEST_ROLE[r.requested_role] ?? r.requested_role).toLowerCase()})` },
+            { label: "Enviado em", value: when(r.created_at) },
+            { label: "Decidido em", value: when(r.decided_at), hidden: !r.decided_at },
+          ]} />
+        </SheetSection>
+        <SheetSection title="Motivo"><p className="ae-quote">{r.reason}</p></SheetSection>
+        {r.decision_note && <SheetSection title="Sua decisão"><p className="ae-quote">{r.decision_note}</p></SheetSection>}
+        {pending && (
+          <SheetSection title="Decidir">
+            <div className="ae-stack">
+              {!approvable ? <Notice tone="bad">O pedido não diz se é para ligar ou desligar. Recuse e peça para mandar de novo.</Notice>
+                : executes ? <Notice tone="warn">Ao aprovar, a mudança é feita na hora. {effect}</Notice>
+                  : <Notice tone="info" action={sellerText && shell.navigate ? { label: "Abrir Sellers", onClick: () => shell.navigate?.("sellers") } : undefined}>Ao aprovar, só registramos a sua decisão. A mudança em si não é aplicada sozinha.</Notice>}
+              <div className="ae-field">
+                <label htmlFor={`sr-note-${r.id}`}>Observação (obrigatória para recusar)</label>
+                <textarea id={`sr-note-${r.id}`} className="au-input" rows={3} maxLength={1000} value={note} aria-invalid={!!noteError || undefined}
+                  onChange={(e) => { setNote(e.target.value); if (noteError) setNoteError(null); }} />
+                {noteError ? <p className="ae-error" role="alert">{noteError}</p> : <p className="ae-hint">Quem pediu lê a observação no painel.</p>}
+              </div>
+            </div>
+          </SheetSection>
+        )}
+      </DetailSheet>
       {dialog}
-    </div>
+    </>
   );
 }

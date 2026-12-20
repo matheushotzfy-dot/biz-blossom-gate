@@ -12,6 +12,10 @@ export type LessonLite = {
   duration_minutes?: number | null;
   is_free?: boolean | null;
   sort_order?: number | null;
+  /** Liberação programada: a aula existe, mas ainda não abriu para este aluno. */
+  locked?: boolean;
+  /** Quando a aula trancada abre (ISO). */
+  release_at?: string | null;
 };
 
 export type ModuleLite<L extends LessonLite = LessonLite> = {
@@ -26,7 +30,8 @@ export type DoneMap = ReadonlyMap<string, boolean> | Readonly<Record<string, boo
 
 const isDone = (done: DoneMap, id: string) => (done instanceof Map ? !!done.get(id) : !!(done as Record<string, boolean>)[id]);
 
-const byOrder = <T extends { sort_order?: number | null }>(a: T, b: T) => (a.sort_order ?? 0) - (b.sort_order ?? 0);
+/** Ordem do construtor; empate (por um instante dois itens podem ter o mesmo número) desfeito pelo id, sempre igual. */
+const byOrder = <T extends { sort_order?: number | null; id?: string }>(a: T, b: T) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || String(a.id ?? "").localeCompare(String(b.id ?? ""));
 
 /** Módulos e aulas na ordem em que o aluno os vê. */
 export function sortCourse<L extends LessonLite>(modules: ModuleLite<L>[]): ModuleLite<L>[] {
@@ -49,13 +54,47 @@ export function progressOf(lessons: { id: string }[], done: DoneMap): Progress {
 }
 
 /**
- * Aula que abre ao entrar no curso: a pedida (se existir), senão a primeira ainda não
- * concluída, senão (curso todo concluído) a primeira.
+ * Aula que abre ao entrar no curso: a pedida (se existir), senão a que o aluno deixou pela metade
+ * (`resumeId`), senão a primeira aberta ainda não concluída, senão (tudo concluído) a primeira aberta.
+ * Aula trancada só abre quando é pedida pelo endereço (mostra quando libera).
  */
-export function pickStartLessonId(lessons: { id: string }[], done: DoneMap, requestedId?: string | null): string | null {
+export function pickStartLessonId(
+  lessons: { id: string; locked?: boolean }[],
+  done: DoneMap,
+  requestedId?: string | null,
+  resumeId?: string | null,
+): string | null {
   if (lessons.length === 0) return null;
   if (requestedId && lessons.some((l) => l.id === requestedId)) return requestedId;
-  return (lessons.find((l) => !isDone(done, l.id)) ?? lessons[0]).id;
+  const open = lessons.filter((l) => !l.locked);
+  if (resumeId && open.some((l) => l.id === resumeId && !isDone(done, l.id))) return resumeId;
+  return (open.find((l) => !isDone(done, l.id)) ?? open[0] ?? lessons[0]).id;
+}
+
+export type PositionRow = { lesson_id: string; completed?: boolean | null; progress_seconds?: number | null; updated_at?: string | null };
+
+/** Aula que o aluno começou a assistir e largou: a mais recente com posição gravada e ainda não concluída. */
+export function pickResumeLessonId(lessons: { id: string; locked?: boolean }[], rows: PositionRow[]): string | null {
+  const open = new Set(lessons.filter((l) => !l.locked).map((l) => l.id));
+  let best: { id: string; t: number } | null = null;
+  for (const r of rows) {
+    if (!open.has(r.lesson_id) || r.completed || !(Number(r.progress_seconds) > 0)) continue;
+    const t = new Date(r.updated_at ?? 0).getTime() || 0;
+    if (!best || t > best.t) best = { id: r.lesson_id, t };
+  }
+  return best?.id ?? null;
+}
+
+/**
+ * Onde o vídeo recomeça. Menos de 5 s não vale a pena; perto do fim (últimos 15 s ou 97%) volta para o começo,
+ * porque o aluno já viu tudo e quer rever.
+ */
+export function resumeAt(savedSeconds: number | null | undefined, durationSeconds?: number | null): number {
+  const s = Math.floor(Number(savedSeconds) || 0);
+  if (s < 5) return 0;
+  const d = Number(durationSeconds) || 0;
+  if (d > 0 && (s >= d - 15 || s >= d * 0.97)) return 0;
+  return s;
 }
 
 export function neighbors<L extends { id: string }>(lessons: L[], id: string | null): { prev: L | null; next: L | null } {
@@ -82,29 +121,6 @@ export function totalMinutes(lessons: { duration_minutes?: number | null }[]): n
 export function lessonPosition(lessons: { id: string }[], id: string | null): { index: number; total: number } {
   const i = id ? lessons.findIndex((l) => l.id === id) : -1;
   return { index: i + 1, total: lessons.length };
-}
-
-export type VideoKind = "youtube" | "vimeo" | "file" | "embed" | "link" | "none";
-
-const EMBED_HOSTS = ["fast.wistia.net", "player.hotmart.com", "cdn.embedly.com", "iframe.mediadelivery.net"];
-const FILE_RE = /\.(mp4|webm|ogg|mov|m4v)(\?|#|$)/i;
-
-/** Como a aula toca: arquivo próprio (bucket) ou direto, embed conhecido, ou só um link para abrir. */
-export function videoKind(url: string | null | undefined, isBucketFile: boolean): VideoKind {
-  const u = (url ?? "").trim();
-  if (!u) return "none";
-  if (isBucketFile) return "file";
-  if (/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))/.test(u)) return "youtube";
-  if (/vimeo\.com\/\d+/.test(u)) return "vimeo";
-  try {
-    const parsed = new URL(u);
-    if (parsed.protocol !== "https:") return "link";
-    if (FILE_RE.test(parsed.pathname)) return "file";
-    if (EMBED_HOSTS.some((h) => parsed.hostname === h || parsed.hostname.endsWith(`.${h}`))) return "embed";
-  } catch {
-    return "none";
-  }
-  return "link";
 }
 
 /** 270 → "4:30", 3723 → "1:02:03". */
@@ -158,13 +174,17 @@ export type CourseSummary = {
   done: number;
   pct: number;
   status: CourseStatus;
-  /** Próxima aula a assistir (primeira não concluída); null se o curso está vazio. */
-  next: { id: string; title: string; moduleTitle: string } | null;
+  /** Próxima aula a assistir (a largada pela metade, senão a primeira aberta não concluída); null se o curso está vazio. */
+  next: { id: string; title: string; moduleTitle: string; resumeSeconds?: number } | null;
+  /** Trilha: um trecho por módulo, do tamanho do módulo, cheio conforme as aulas concluídas. */
+  segments: Segment[];
+  /** Aulas que ainda não abriram (liberação programada). */
+  locked: number;
   /** Último movimento do aluno neste curso (ms); 0 se nunca mexeu. */
   lastActivityAt: number;
 };
 
-export type ProgressRow = { lesson_id: string; completed: boolean | null; updated_at: string };
+export type ProgressRow = { lesson_id: string; completed: boolean | null; updated_at: string; progress_seconds?: number | null };
 
 /** Resumo de um curso para a tela inicial do aluno. */
 export function summarizeCourse(modules: ModuleLite[], progress: ProgressRow[]): CourseSummary {
@@ -172,17 +192,112 @@ export function summarizeCourse(modules: ModuleLite[], progress: ProgressRow[]):
   const lessons = sorted.flatMap((m) => m.lessons.map((l) => ({ ...l, moduleTitle: m.title })));
   const ids = new Set(lessons.map((l) => l.id));
   const done: Record<string, boolean> = {};
+  const seconds: Record<string, number> = {};
   let last = 0;
   for (const p of progress) {
     if (!ids.has(p.lesson_id)) continue;
     if (p.completed) done[p.lesson_id] = true;
+    if (Number(p.progress_seconds) > 0) seconds[p.lesson_id] = Number(p.progress_seconds);
     const t = new Date(p.updated_at).getTime();
     if (Number.isFinite(t) && t > last) last = t;
   }
   const prog = progressOf(lessons, done);
-  const nextLesson = lessons.find((l) => !done[l.id]) ?? lessons[0] ?? null;
-  const status: CourseStatus = prog.total === 0 ? "empty" : prog.done === prog.total ? "completed" : prog.done > 0 ? "in_progress" : "not_started";
-  return { ...prog, status, next: nextLesson ? { id: nextLesson.id, title: nextLesson.title, moduleTitle: nextLesson.moduleTitle } : null, lastActivityAt: last };
+  const resumeId = pickResumeLessonId(lessons, progress);
+  const open = lessons.filter((l) => !l.locked);
+  const nextLesson = (resumeId ? lessons.find((l) => l.id === resumeId) : null) ?? open.find((l) => !done[l.id]) ?? open[0] ?? null;
+  const status: CourseStatus = prog.total === 0 ? "empty" : prog.done === prog.total ? "completed" : prog.done > 0 || resumeId ? "in_progress" : "not_started";
+  const resume = nextLesson && !done[nextLesson.id] ? resumeAt(seconds[nextLesson.id]) : 0;
+  return {
+    ...prog,
+    status,
+    next: nextLesson ? { id: nextLesson.id, title: nextLesson.title, moduleTitle: nextLesson.moduleTitle, ...(resume > 0 ? { resumeSeconds: resume } : {}) } : null,
+    lastActivityAt: last,
+    segments: moduleSegments(sorted, done),
+    locked: lessons.filter((l) => l.locked).length,
+  };
+}
+
+export type Segment = { id: string; title: string; total: number; done: number };
+
+/** Um trecho da trilha por módulo (módulo sem aula não entra: não tem o que encher). */
+export function moduleSegments(modules: ModuleLite[], done: DoneMap): Segment[] {
+  return modules
+    .filter((m) => m.lessons.length > 0)
+    .map((m) => ({ id: m.id, title: m.title, total: m.lessons.length, done: m.lessons.filter((l) => isDone(done, l.id)).length }));
+}
+
+/** Junta as aulas que o aluno lê com as trancadas da liberação programada (sem conteúdo), na ordem do curso. */
+export function mergeLocked<L extends LessonLite>(
+  modules: ModuleLite<L>[],
+  locked: { lesson_id: string; module_id: string; title: string; sort_order: number | null; duration_minutes: number | null; release_at: string }[],
+): ModuleLite<L>[] {
+  if (locked.length === 0) return modules;
+  const byId = new Map(locked.map((x) => [x.lesson_id, x]));
+  const out = modules.map((m) => {
+    const kept = m.lessons.map((l) => {
+      const lock = byId.get(l.id);
+      return lock ? ({ ...l, description: null, video_url: null, locked: true, release_at: lock.release_at } as L) : l;
+    });
+    const seen = new Set(kept.map((l) => l.id));
+    const extra = locked
+      .filter((x) => x.module_id === m.id && !seen.has(x.lesson_id))
+      .map((x) => ({ id: x.lesson_id, module_id: m.id, title: x.title, sort_order: x.sort_order, duration_minutes: x.duration_minutes, description: null, video_url: null, is_free: false, locked: true, release_at: x.release_at }) as unknown as L);
+    return { ...m, lessons: [...kept, ...extra] };
+  });
+  return sortCourse(out);
+}
+
+const SP = "America/Sao_Paulo";
+
+/** "hoje às 14h", "amanhã às 9h", "em 12 de janeiro" (cabe depois de "Libera" e "abre"). Sempre no horário de Brasília. */
+export function formatRelease(iso: string | null | undefined, now = Date.now()): string {
+  const t = new Date(iso ?? "").getTime();
+  if (!Number.isFinite(t)) return "";
+  const day = (ms: number) => new Date(ms).toLocaleDateString("pt-BR", { timeZone: SP });
+  const [hh, mm] = new Date(t).toLocaleTimeString("pt-BR", { timeZone: SP, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).split(":");
+  const hour = `${Number(hh)}h${mm === "00" ? "" : mm}`;
+  if (day(t) === day(now)) return `hoje às ${hour}`;
+  if (day(t) === day(now + 86400000)) return `amanhã às ${hour}`;
+  return `em ${new Date(t).toLocaleDateString("pt-BR", { timeZone: SP, day: "numeric", month: "long" })}`;
+}
+
+/** Data longa no horário de Brasília ("19 de dezembro de 2026"). */
+export function formatLongDate(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "";
+  return d.toLocaleDateString("pt-BR", { timeZone: SP, day: "numeric", month: "long", year: "numeric" });
+}
+
+export type Playback =
+  | { kind: "none" }
+  | { kind: "file"; url: string }
+  | { kind: "embed"; src: string; source: string }
+  | { kind: "link"; href: string | null; source: string };
+
+/**
+ * Como a aula toca aqui dentro. Arquivo do nosso storage (ou de um endereço *.supabase.co, que o CSP libera) vai
+ * para o <video>; YouTube, Vimeo e players conhecidos viram iframe; qualquer outra coisa (inclusive link direto para
+ * .mp4 de outro site, que o CSP não deixa tocar) abre em outra página.
+ */
+export function playbackOf(url: string | null | undefined, describe: (u: string) => { kind: string; embedUrl?: string; source: string }): Playback {
+  const u = (url ?? "").trim();
+  if (!u) return { kind: "none" };
+  const info = describe(u);
+  if (info.kind === "none") return { kind: "none" };
+  if (info.kind === "youtube" && info.embedUrl) return { kind: "embed", src: `${info.embedUrl}?rel=0&modestbranding=1&playsinline=1`, source: info.source };
+  if (info.kind === "vimeo" && info.embedUrl) return { kind: "embed", src: `${info.embedUrl}?byline=0&portrait=0`, source: info.source };
+  if (info.kind === "embed" && info.embedUrl) return { kind: "embed", src: info.embedUrl, source: info.source };
+  let host = "";
+  try { host = new URL(u).hostname; } catch { return { kind: "none" }; }
+  if (info.kind === "file" && (info.source === "Arquivo enviado" || host.endsWith(".supabase.co"))) return { kind: "file", url: u };
+  return { kind: "link", href: /^https:\/\//i.test(u) ? u : null, source: info.source || host };
+}
+
+/** Para onde voltar depois de entrar: só caminhos da área do aluno (nada de outro site). */
+export function safeReturnPath(raw: string | null | undefined): string | null {
+  const v = (raw ?? "").trim();
+  if (!v.startsWith("/membros-area") || v.startsWith("/membros-area/login") || v.includes("//") || /[\\\s]/.test(v)) return null;
+  return v;
 }
 
 /** Curso em destaque: o que o aluno mexeu por último e ainda não terminou; senão o primeiro que ele ainda não começou. */

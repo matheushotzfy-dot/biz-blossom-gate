@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatClock, formatMinutes, lessonPosition, neighbors, orderedLessons, parseClock, pickContinueIndex, pickStartLessonId, progressOf, shortName, sortCourse, summarizeCourse, timeAgo, totalMinutes, videoKind,
+  formatClock, formatMinutes, formatRelease, lessonPosition, mergeLocked, moduleSegments, neighbors, orderedLessons, parseClock, pickContinueIndex, pickResumeLessonId, pickStartLessonId, playbackOf, progressOf, resumeAt, safeReturnPath, shortName, sortCourse, summarizeCourse, timeAgo, totalMinutes,
 } from "@/components/member/courseModel";
 import { courseContentPathFromUrl, courseFilePath } from "@/lib/courseFiles";
+import { describeVideo } from "@/lib/videoUrl";
+import { gradeLocally, quizErrorMessage, toOptions } from "@/components/member/quizModel";
+
+const kind = (u: string | null) => playbackOf(u, describeVideo).kind;
 
 const L = (id: string, module_id: string, sort_order: number, extra = {}) => ({ id, module_id, title: id, sort_order, ...extra });
 
@@ -87,26 +91,118 @@ describe("duração", () => {
   });
 });
 
-describe("tipo de vídeo", () => {
-  it("reconhece YouTube e Vimeo", () => {
-    expect(videoKind("https://www.youtube.com/watch?v=abc", false)).toBe("youtube");
-    expect(videoKind("https://youtu.be/abc", false)).toBe("youtube");
-    expect(videoKind("https://vimeo.com/76979871", false)).toBe("vimeo");
+describe("como a aula toca", () => {
+  it("YouTube (inclusive shorts) e Vimeo viram player incorporado", () => {
+    expect(kind("https://www.youtube.com/watch?v=abcdef1")).toBe("embed");
+    expect(kind("https://youtu.be/abcdef1")).toBe("embed");
+    expect(kind("https://www.youtube.com/shorts/abcdef1")).toBe("embed");
+    expect(kind("https://vimeo.com/76979871")).toBe("embed");
+    expect(playbackOf("https://youtu.be/abcdef1", describeVideo)).toMatchObject({ src: expect.stringContaining("youtube.com/embed/abcdef1") });
   });
-  it("arquivo do bucket ou link direto para arquivo toca no player", () => {
-    expect(videoKind("https://x.supabase.co/storage/v1/object/public/course-content/u/c/videos/a.bin", true)).toBe("file");
-    expect(videoKind("https://cdn.exemplo.com/aula.MP4?token=1", false)).toBe("file");
+  it("arquivo do nosso storage toca no player", () => {
+    expect(kind("https://x.supabase.co/storage/v1/object/public/course-content/u/c/videos/a.mp4")).toBe("file");
   });
-  it("embeds conhecidos viram iframe e o resto vira link", () => {
-    expect(videoKind("https://fast.wistia.net/embed/iframe/abc", false)).toBe("embed");
-    expect(videoKind("https://player.hotmart.com/embed/x", false)).toBe("embed");
-    expect(videoKind("https://site-qualquer.com/aula", false)).toBe("link");
-    expect(videoKind("http://youtube-falso.com/x", false)).toBe("link");
+  it("arquivo de vídeo de outro site abre em outra página (o CSP não deixa tocar aqui)", () => {
+    expect(kind("https://cdn.exemplo.com/aula.MP4?token=1")).toBe("link");
   });
-  it("vazio e inválido", () => {
-    expect(videoKind("", false)).toBe("none");
-    expect(videoKind(null, false)).toBe("none");
-    expect(videoKind("isso não é url", false)).toBe("none");
+  it("players conhecidos viram iframe e o resto vira link", () => {
+    expect(kind("https://fast.wistia.net/embed/iframe/abc")).toBe("embed");
+    expect(kind("https://player.hotmart.com/embed/x")).toBe("embed");
+    expect(kind("https://site-qualquer.com/aula")).toBe("link");
+  });
+  it("vazio, http e texto solto não tocam", () => {
+    expect(kind("")).toBe("none");
+    expect(kind(null)).toBe("none");
+    expect(kind("isso não é url")).toBe("none");
+    expect(kind("http://youtube-falso.com/x")).toBe("none");
+  });
+});
+
+describe("voltar de onde parou", () => {
+  it("menos de 5 s ou perto do fim recomeça do zero", () => {
+    expect(resumeAt(3, 600)).toBe(0);
+    expect(resumeAt(590, 600)).toBe(0);
+    expect(resumeAt(270, 600)).toBe(270);
+    expect(resumeAt(270, null)).toBe(270);
+    expect(resumeAt(null)).toBe(0);
+  });
+  it("aula largada pela metade: a mais recente, aberta e não concluída", () => {
+    const ls = [{ id: "a" }, { id: "b" }, { id: "c", locked: true }];
+    expect(pickResumeLessonId(ls, [
+      { lesson_id: "a", progress_seconds: 40, completed: false, updated_at: "2026-12-01T10:00:00Z" },
+      { lesson_id: "b", progress_seconds: 90, completed: false, updated_at: "2026-12-02T10:00:00Z" },
+      { lesson_id: "c", progress_seconds: 10, completed: false, updated_at: "2026-12-03T10:00:00Z" },
+    ])).toBe("b");
+    expect(pickResumeLessonId(ls, [{ lesson_id: "a", progress_seconds: 40, completed: true, updated_at: "2026-12-01T10:00:00Z" }])).toBeNull();
+  });
+  it("abre a aula largada antes da primeira não concluída, e nunca uma trancada sem pedido", () => {
+    const ls = [{ id: "a" }, { id: "b" }, { id: "c", locked: true }];
+    expect(pickStartLessonId(ls, {}, null, "b")).toBe("b");
+    expect(pickStartLessonId(ls, { a: true, b: true }, null, null)).toBe("a");
+    expect(pickStartLessonId(ls, {}, "c", null)).toBe("c");
+  });
+});
+
+describe("liberação programada", () => {
+  const mods = [{ id: "m1", title: "Um", sort_order: 0, lessons: [L("a1", "m1", 0), L("a2", "m1", 1)] }];
+  it("junta as trancadas na ordem, sem conteúdo", () => {
+    const out = mergeLocked(mods, [{ lesson_id: "a3", module_id: "m1", title: "Bônus", sort_order: 2, duration_minutes: 5, release_at: "2027-01-12T12:00:00Z" }]);
+    expect(out[0].lessons.map((l) => l.id)).toEqual(["a1", "a2", "a3"]);
+    expect(out[0].lessons[2]).toMatchObject({ locked: true, video_url: null, release_at: "2027-01-12T12:00:00Z" });
+  });
+  it("aula que o banco ainda entregou mas o calendário diz trancada fica trancada", () => {
+    const out = mergeLocked([{ ...mods[0], lessons: [{ ...L("a1", "m1", 0), video_url: "https://youtu.be/abcdef1" }] }], [{ lesson_id: "a1", module_id: "m1", title: "a1", sort_order: 0, duration_minutes: null, release_at: "2027-01-12T12:00:00Z" }]);
+    expect(out[0].lessons[0]).toMatchObject({ locked: true, video_url: null });
+  });
+  it("trancada conta no total e não vira a próxima aula", () => {
+    const merged = mergeLocked(mods, [{ lesson_id: "a0", module_id: "m1", title: "Trancada", sort_order: -1, duration_minutes: null, release_at: "2027-01-12T12:00:00Z" }]);
+    const s = summarizeCourse(merged, []);
+    expect(s.total).toBe(3);
+    expect(s.locked).toBe(1);
+    expect(s.next?.id).toBe("a1");
+  });
+  it("data de abertura no horário de Brasília", () => {
+    const now = new Date("2026-12-19T12:00:00Z").getTime();
+    expect(formatRelease("2026-12-19T17:00:00Z", now)).toBe("hoje às 14h");
+    expect(formatRelease("2026-12-20T12:30:00Z", now)).toBe("amanhã às 9h30");
+    expect(formatRelease("2027-01-12T12:00:00Z", now)).toBe("em 12 de janeiro");
+    expect(formatRelease(null, now)).toBe("");
+  });
+});
+
+describe("trilha por módulo", () => {
+  it("um trecho por módulo com aulas", () => {
+    const segs = moduleSegments([{ id: "m1", title: "Um", lessons: [L("a", "m1", 0), L("b", "m1", 1)] }, { id: "m2", title: "Vazio", lessons: [] }], { a: true });
+    expect(segs).toEqual([{ id: "m1", title: "Um", total: 2, done: 1 }]);
+  });
+});
+
+describe("voltar depois de entrar", () => {
+  it("só aceita caminhos da área do aluno", () => {
+    expect(safeReturnPath("/membros-area/curso/k1?aula=a1")).toBe("/membros-area/curso/k1?aula=a1");
+    expect(safeReturnPath("https://outro.site")).toBeNull();
+    expect(safeReturnPath("//outro.site/membros-area")).toBeNull();
+    expect(safeReturnPath("/membros-area/login")).toBeNull();
+    expect(safeReturnPath("/vendas")).toBeNull();
+    expect(safeReturnPath(null)).toBeNull();
+  });
+});
+
+describe("questionário", () => {
+  it("correção da prévia faz a mesma conta do servidor", () => {
+    const qs = [{ id: "q1", correct_index: 0 }, { id: "q2", correct_index: 1 }, { id: "q3", correct_index: 2 }];
+    expect(gradeLocally(qs, { q1: 0, q2: 1, q3: 0 }, 70)).toMatchObject({ score: 67, passed: false });
+    expect(gradeLocally(qs, { q1: 0, q2: 1, q3: 2 }, 70)).toMatchObject({ score: 100, passed: true, correct: { q1: 0, q2: 1, q3: 2 } });
+  });
+  it("opções em array ou texto JSON", () => {
+    expect(toOptions(["a", "b"])).toEqual(["a", "b"]);
+    expect(toOptions('["a","b"]')).toEqual(["a", "b"]);
+    expect(toOptions("lixo")).toEqual([]);
+  });
+  it("erros do servidor em português", () => {
+    expect(quizErrorMessage("Max attempts reached")).toMatch(/todas as tentativas/);
+    expect(quizErrorMessage("Access denied")).toMatch(/acesso/);
+    expect(quizErrorMessage("boom")).toMatch(/não foram enviadas/);
   });
 });
 

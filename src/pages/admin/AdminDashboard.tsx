@@ -25,7 +25,7 @@ import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
  * Telas já refeitas no kit novo (`src/features/admin-ui`). As outras são embrulhadas em `.admin-shell`, que aproxima
  * do desenho novo o que elas escreveram à mão. Ao migrar uma aba, ponha o id aqui.
  */
-export const MIGRATED_TABS: ReadonlySet<string> = new Set(["god-mode", "transactions", "withdrawals", "refund-approvals", "sellers", "top-sellers", "inactive-sellers"]);
+export const MIGRATED_TABS: ReadonlySet<string> = new Set(["god-mode", "transactions", "withdrawals", "refund-approvals", "sellers", "top-sellers", "inactive-sellers", "employees", "managers", "staff-commissions", "staff-requests"]);
 
 const AdminOverviewTab = lazy(() => import("./tabs/AdminOverviewTab"));
 const AdminSellersTab = lazy(() => import("./tabs/AdminSellersTab"));

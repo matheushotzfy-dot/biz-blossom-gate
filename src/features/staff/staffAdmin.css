@@ -1,0 +1,61 @@
+/* Equipe no admin (Funcionários, Gerentes, Comissões, Pedidos): só o que o kit `au-*` não tem.
+   Prefixo `ae-`. Nenhum nome contém "border" (a regra global `[class*="border"]` repinta a cor). */
+
+/* Campo com rótulo em cima, dentro de ficha ou popup. O campo é `input.au-input`. */
+.ae-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ae-label { display: block; margin: 0; font-size: 13px; font-weight: 600; color: var(--au-ink); }
+.ae-field > label, .ae-field > .ae-label { font-size: 13px; font-weight: 600; color: var(--au-ink); }
+.ae-hint { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--au-soft); }
+.ae-error { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--au-bad); }
+.ae-field input.au-input[aria-invalid="true"], .ae-field textarea.au-input[aria-invalid="true"] { border-color: var(--au-bad) !important; }
+.ae-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ae-grid[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 639px) { .ae-grid, .ae-grid[data-cols="2"] { grid-template-columns: minmax(0, 1fr); } }
+.ae-stack { display: flex; flex-direction: column; gap: 14px; }
+.ae-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ae-row[data-end="true"] { justify-content: flex-end; }
+
+/* Campo com unidade ("%", "R$") e botões de senha. */
+.ae-affix { position: relative; }
+.ae-affix > span { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; font-size: 13px; color: var(--au-soft); pointer-events: none; }
+.ae-affix[data-side="end"] > span { right: 12px; }
+.ae-affix[data-side="end"] input.au-input.au-input.au-input { padding-right: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.ae-affix[data-side="start"] > span { left: 12px; }
+.ae-affix[data-side="start"] input.au-input.au-input.au-input { padding-left: 36px; font-variant-numeric: tabular-nums; }
+.ae-pass { display: flex; gap: 6px; }
+.ae-pass input.au-input.au-input.au-input { flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+
+/* Permissões: grupos com fio, uma linha por permissão (texto à esquerda, interruptor à direita). */
+.ae-perms { display: flex; flex-direction: column; gap: 14px; }
+.ae-perm-group > p { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; color: var(--au-soft); }
+.ae-perm { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 6px 0; font-size: 13.5px; color: var(--au-ink); cursor: pointer; }
+.ae-perm + .ae-perm { border-top: 1px solid hsl(var(--border) / .6); }
+.ae-perm[data-on="false"] { color: var(--au-soft); }
+
+/* Lista simples com fio (carteira, histórico, pagamentos). */
+.ae-list { margin: 0; padding: 0; list-style: none; }
+.ae-list > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 8px 0; }
+.ae-list > li + li { border-top: 1px solid hsl(var(--border) / .6); }
+.ae-list-main { min-width: 0; flex: 1 1 auto; }
+.ae-list-main > b { display: block; font-size: 13.5px; font-weight: 600; color: var(--au-ink); overflow-wrap: anywhere; }
+.ae-list-main > span { display: block; font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.ae-list-side { display: flex; align-items: center; gap: 8px; flex: none; }
+.ae-list-amount { font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ae-list-amount[data-tone="good"] { color: var(--au-good); }
+.ae-list-amount[data-tone="bad"] { color: var(--au-bad); }
+@media (max-width: 639px) {
+  .ae-list > li[data-wrap="true"] { flex-wrap: wrap; }
+  .ae-list > li[data-wrap="true"] .ae-list-side { width: 100%; justify-content: flex-end; }
+}
+
+/* Texto livre (motivo de pedido, observação). */
+.ae-quote { margin: 0; padding: 10px 12px; border-radius: var(--au-r-field); background: hsl(var(--muted) / .55); font-size: 13.5px; line-height: 1.5; color: var(--au-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Interruptor com o texto ao lado, numa linha. */
+.ae-toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; font-size: 13.5px; color: var(--au-ink); }
+.ae-toggle > span { min-width: 0; }
+.ae-toggle small { display: block; font-size: 12.5px; color: var(--au-soft); }
+
+/* Credenciais da conta recém-criada. */
+.ae-creds { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--au-r-field); background: hsl(var(--muted) / .55); font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ae-creds b { font-weight: 700; }

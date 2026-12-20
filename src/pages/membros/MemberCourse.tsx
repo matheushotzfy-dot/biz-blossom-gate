@@ -1,319 +1,433 @@
 /**
- * Curso do aluno: player, grade de aulas, materiais, quiz, comentários e anotações.
- * Dados e progresso vêm de useMemberCourse; as regras de ordem e progresso, de courseModel.
+ * Curso do aluno: vídeo, lista de aulas, progresso, materiais, questionário, comentários, anotações e certificado.
+ * No celular o vídeo fica preso no topo e a barra de baixo tem "Aulas" e a ação principal (concluir, próxima).
+ * Dados em useMemberCourse; regras de ordem, progresso e "de onde parou" em courseModel.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useOutletContext, useParams, useSearchParams } from "react-router-dom";
-import type { User } from "@supabase/supabase-js";
-import { ArrowLeft, ArrowRight, Award, Check, ChevronLeft, ChevronRight, ListVideo, Loader2, LockKeyhole, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Link, useLocation, useOutletContext, useParams, useSearchParams } from "react-router-dom";
+import { Award, Check, ChevronLeft, ChevronRight, ListVideo, LockKeyhole, RefreshCw, WifiOff } from "lucide-react";
 import { Seo } from "@/components/Seo";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { cn } from "@/lib/utils";
 import { Curriculum } from "@/components/member/Curriculum";
-import { LessonPlayer } from "@/components/member/LessonPlayer";
+import { LessonPlayer, type PlayerHandle } from "@/components/member/LessonPlayer";
 import { LessonMaterials, useLessonAttachments } from "@/components/member/LessonMaterials";
 import { LessonComments } from "@/components/member/LessonComments";
 import { LessonNotes } from "@/components/member/LessonNotes";
-import { LessonQuiz } from "@/components/member/LessonQuiz";
-import { formatMinutes, lessonPosition, neighbors, pickStartLessonId, totalMinutes } from "@/components/member/courseModel";
-import { useCourseCertificate, useMemberCourse } from "@/components/member/useMemberCourse";
+import { LessonQuiz, useLessonQuiz } from "@/components/member/LessonQuiz";
+import { formatMinutes, formatRelease, lessonPosition, moduleSegments, neighbors, pickStartLessonId, totalMinutes } from "@/components/member/courseModel";
+import { useCourseCertificate, useMemberCourse, type MemberCourseOk } from "@/components/member/useMemberCourse";
+import { claimPendingDeliveries, isAuthError } from "@/components/member/memberApi";
+import { AluSheet, Note, Spinner, Track } from "@/components/member/ui";
+import type { MemberOutletContext } from "@/pages/membros/MemberLayout";
+import { useQueryClient } from "@tanstack/react-query";
 
-type Tab = "sobre" | "materiais" | "comentarios" | "anotacoes";
+type Tab = "sobre" | "materiais" | "questionario" | "comentarios" | "anotacoes";
 
-function ProgressBar({ pct }: { pct: number }) {
+function StateScreen({ icon, title, children, actions }: { icon: React.ReactNode; title: string; children?: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Progresso no curso">
-      <div className="h-full rounded-full bg-primary transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${pct}%` }} />
+    <div className="alu alu-state">
+      <div>
+        <span className="alu-empty-mark" aria-hidden>{icon}</span>
+        <h1 className="alu-h2" style={{ fontSize: 23 }}>{title}</h1>
+        {children}
+        {actions && <div className="alu-state-acts">{actions}</div>}
+      </div>
     </div>
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="grid min-h-dvh place-items-center bg-background px-6 text-foreground">{children}</div>;
-}
-
 function CourseSkeleton() {
   return (
-    <div className="min-h-dvh bg-background lg:flex" aria-busy="true" aria-label="Carregando o curso">
-      <div className="hidden w-[360px] shrink-0 space-y-4 border-r border-white/[0.06] p-6 lg:block">
-        <div className="h-4 w-24 animate-pulse rounded bg-white/[0.07] motion-reduce:animate-none" />
-        <div className="h-7 w-4/5 animate-pulse rounded bg-white/[0.07] motion-reduce:animate-none" />
-        <div className="h-1.5 animate-pulse rounded bg-white/[0.07] motion-reduce:animate-none" />
-        {[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-white/[0.05] motion-reduce:animate-none" />)}
-      </div>
-      <div className="flex-1 space-y-5 p-4 sm:p-6 lg:p-10">
-        <div className="aspect-video w-full max-w-[1040px] animate-pulse rounded-[16px] bg-white/[0.06] motion-reduce:animate-none" />
-        <div className="h-9 w-2/3 animate-pulse rounded bg-white/[0.07] motion-reduce:animate-none" />
+    <div className="alu" aria-busy="true" aria-label="Carregando o curso">
+      <div className="alu-course">
+        <div>
+          <div className="alu-stage"><div className="alu-player" /></div>
+          <div className="alu-body" style={{ display: "grid", gap: 14 }}>
+            <span data-skeleton className="alu-skel" style={{ height: 16, width: 180 }} />
+            <span data-skeleton className="alu-skel" style={{ height: 34, width: "70%" }} />
+            <span data-skeleton className="alu-skel" style={{ height: 120 }} />
+          </div>
+        </div>
+        <aside className="alu-rail"><div className="alu-rail-head" style={{ display: "grid", gap: 12 }}>{[0, 1, 2].map((i) => <span key={i} data-skeleton className="alu-skel" style={{ height: 22 }} />)}</div></aside>
       </div>
     </div>
+  );
+}
+
+/** Sem curso na tela: sem acesso (com "Atualizar acesso"), curso fora do ar ou acesso encerrado. */
+function ClosedCourse({ state, email, onClaimed }: { state: "no-access" | "offline" | "ended"; email?: string; onClaimed: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone?: "danger" | "ok"; text: string } | null>(null);
+  const claim = async () => {
+    setBusy(true);
+    setMsg(null);
+    const r = await claimPendingDeliveries();
+    setBusy(false);
+    if (!r.ok) { setMsg({ tone: "danger", text: r.network ? "Sem conexão. Confira a internet e tente de novo." : "Não deu para conferir agora. Tente de novo em instantes." }); return; }
+    if (r.granted > 0) { setMsg({ tone: "ok", text: "Acesso liberado. Abrindo o curso." }); onClaimed(); return; }
+    setMsg({ text: "Ainda não encontramos uma compra paga deste curso com o e-mail desta conta." });
+  };
+  const home = <Link to="/membros-area" className="alu-btn" data-size="sm">Meus cursos</Link>;
+  if (state === "offline") {
+    return (
+      <StateScreen icon={<WifiOff />} title="Este curso está fora do ar" actions={home}>
+        <p>O produtor tirou o curso do ar por enquanto. Seu acesso continua valendo e volta assim que ele publicar de novo.</p>
+      </StateScreen>
+    );
+  }
+  if (state === "ended") {
+    return (
+      <StateScreen icon={<LockKeyhole />} title="Seu acesso a este curso terminou" actions={home}>
+        <p>O acesso foi encerrado (por reembolso, cancelamento ou fim do prazo). Se achar que é um engano, fale com quem vendeu o curso.</p>
+      </StateScreen>
+    );
+  }
+  return (
+    <StateScreen
+      icon={<LockKeyhole />}
+      title="Você ainda não tem acesso a este curso"
+      actions={<>
+        <button type="button" className="alu-btn" data-tone="green" data-size="sm" onClick={() => void claim()} disabled={busy}>{busy ? <Spinner /> : <RefreshCw aria-hidden />}Atualizar acesso</button>
+        {home}
+      </>}
+    >
+      <p>O curso aparece aqui quando a compra é confirmada. Entre com o mesmo e-mail que você usou na compra{email ? `; esta conta é ${email}` : ""}.</p>
+      {msg && <Note tone={msg.tone}>{msg.text}</Note>}
+    </StateScreen>
   );
 }
 
 export default function MemberCourse() {
   const { courseId } = useParams();
-  const { user } = useOutletContext<{ user: User }>();
-  return <CoursePlayer key={courseId} courseId={courseId} user={user} />;
+  const { user, name } = useOutletContext<MemberOutletContext>();
+  return <CoursePlayer key={courseId} courseId={courseId} userId={user.id} email={user.email ?? undefined} name={name} fullName={(user.user_metadata?.full_name as string | undefined) ?? name} />;
 }
 
-function CoursePlayer({ courseId, user }: { courseId: string | undefined; user: User }) {
+function CoursePlayer({ courseId, userId, email, fullName }: { courseId: string | undefined; userId: string; email?: string; name: string; fullName: string }) {
+  const course = useMemberCourse(courseId, userId);
+  const qc = useQueryClient();
+  const location = useLocation();
+
+  if (course.isPending) return <CourseSkeleton />;
+  if (course.isError) {
+    const expired = isAuthError(course.error as { message?: string; code?: string });
+    return (
+      <StateScreen
+        icon={<WifiOff />}
+        title={expired ? "Sua sessão terminou" : "O curso não abriu"}
+        actions={expired
+          ? <Link to={`/membros-area/login?voltar=${encodeURIComponent(location.pathname + location.search)}&motivo=sessao`} className="alu-btn" data-tone="green" data-size="sm">Entrar de novo</Link>
+          : <><button type="button" className="alu-btn" data-tone="green" data-size="sm" onClick={() => void course.refetch()}>Tentar de novo</button><Link to="/membros-area" className="alu-btn" data-size="sm">Meus cursos</Link></>}
+      >
+        <p>{expired ? "Por segurança, entre de novo. Você volta direto para esta aula." : "Confira a internet e tente de novo."}</p>
+      </StateScreen>
+    );
+  }
+  if (course.closed) return <ClosedCourse state={course.closed} email={email} onClaimed={() => void qc.invalidateQueries({ queryKey: ["member-course", courseId, userId] })} />;
+  if (!course.data) return <CourseSkeleton />;
+  return <CourseView data={course.data} course={course} userId={userId} fullName={fullName} />;
+}
+
+type CourseHook = ReturnType<typeof useMemberCourse>;
+
+function CourseView({ data, course, userId, fullName }: { data: MemberCourseOk; course: CourseHook; userId: string; fullName: string }) {
   const [params, setParams] = useSearchParams();
-  const course = useMemberCourse(courseId, user.id);
-  const data = course.data;
-  const done = data?.done;
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const { mode, lessons } = { mode: data.mode, lessons: course.lessons };
+  const [activeId, setActiveId] = useState<string | null>(() => pickStartLessonId(lessons, data.done, params.get("aula") ?? params.get("lesson"), data.resumeId));
   const [tab, setTab] = useState<Tab>("sobre");
   const [listOpen, setListOpen] = useState(false);
+  const [playerKind, setPlayerKind] = useState<"file" | "embed" | "link" | "none">("none");
+  const player = useRef<PlayerHandle>(null);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  // A aula inicial é escolhida uma vez: depois disso, concluir uma aula não pode trocar a que o aluno está vendo.
+  // Curso que ganhou a primeira aula depois de aberto, ou aula pedida que sumiu: escolhe de novo.
   useEffect(() => {
-    if (activeId || !data || course.lessons.length === 0) return;
-    setActiveId(pickStartLessonId(course.lessons, data.done, params.get("aula") ?? params.get("lesson")));
-  }, [activeId, data, course.lessons, params]);
+    if (activeId && lessons.some((l) => l.id === activeId)) return;
+    setActiveId(pickStartLessonId(lessons, data.done, null, data.resumeId));
+  }, [activeId, lessons, data.done, data.resumeId]);
 
-  const lesson = useMemo(() => course.lessons.find((l) => l.id === activeId) ?? null, [course.lessons, activeId]);
-  const { prev, next } = useMemo(() => neighbors(course.lessons, activeId), [course.lessons, activeId]);
-  const position = lessonPosition(course.lessons, activeId);
-  const moduleIndex = data ? data.modules.findIndex((m) => m.id === lesson?.module_id) : -1;
-  const lessonDone = !!(lesson && done?.[lesson.id]);
-  const attachments = useLessonAttachments(activeId);
-  const finished = !!data && course.progress.total > 0 && course.progress.done === course.progress.total;
-  const certificate = useCourseCertificate(courseId, user.id, finished && !course.preview);
+  const lesson = useMemo(() => lessons.find((l) => l.id === activeId) ?? null, [lessons, activeId]);
+  const { prev, next } = useMemo(() => neighbors(lessons, activeId), [lessons, activeId]);
+  const position = lessonPosition(lessons, activeId);
+  const numbering = useMemo(() => Object.fromEntries(lessons.map((l, i) => [l.id, i + 1])), [lessons]);
+  const moduleIdx = data.modules.findIndex((m) => m.id === lesson?.module_id);
+  const locked = !!lesson?.locked;
+  const writes = mode === "student";
+  const canMark = mode !== "showcase" && !locked;
+  const lessonDone = !!(lesson && data.done[lesson.id]);
+  const finished = course.progress.total > 0 && course.progress.done === course.progress.total;
+  const attachments = useLessonAttachments(activeId, mode !== "showcase" && !locked);
+  const quiz = useLessonQuiz(activeId, userId, mode === "preview", mode !== "showcase" && !locked);
+  const hasQuiz = !!quiz.data && quiz.data.questions.length > 0;
+  const cert = useCourseCertificate(data.course.id, userId, finished && writes);
+  const segments = useMemo(() => moduleSegments(data.modules, data.done), [data.modules, data.done]);
+
+  const tabs = useMemo(() => {
+    const list: { id: Tab; label: string; count?: number; green?: boolean }[] = [{ id: "sobre", label: "Sobre a aula" }];
+    if (mode !== "showcase" && !locked) {
+      list.push({ id: "materiais", label: "Materiais", count: attachments.data?.length || undefined });
+      if (hasQuiz) list.push({ id: "questionario", label: "Questionário" });
+      list.push({ id: "comentarios", label: "Dúvidas" });
+      list.push({ id: "anotacoes", label: "Anotações" });
+    }
+    return list;
+  }, [mode, locked, attachments.data?.length, hasQuiz]);
+  const activeTab: Tab = tabs.some((t) => t.id === tab) ? tab : "sobre";
 
   const select = useCallback((id: string) => {
     setActiveId(id);
     setTab("sobre");
     setListOpen(false);
-    setParams({ aula: id }, { replace: true });
+    course.clearProblem();
+    setParams((p) => { const n = new URLSearchParams(p); n.delete("lesson"); n.set("aula", id); return n; }, { replace: true });
     window.scrollTo({ top: 0, behavior: "smooth" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setParams]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|VIDEO)$/.test(t.tagName))) return;
-      if (e.key === "ArrowRight" && next) { e.preventDefault(); select(next.id); }
-      if (e.key === "ArrowLeft" && prev) { e.preventDefault(); select(prev.id); }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [next, prev, select]);
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = tabs.findIndex((t) => t.id === activeTab);
+    let to = -1;
+    if (e.key === "ArrowRight") to = (i + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") to = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") to = 0;
+    else if (e.key === "End") to = tabs.length - 1;
+    if (to < 0) return;
+    e.preventDefault();
+    setTab(tabs[to].id);
+    tabRefs.current[tabs[to].id]?.focus();
+  };
 
-  if (course.isPending) return <CourseSkeleton />;
+  const onEnded = useCallback(() => {
+    if (lesson && canMark && !data.done[lesson.id]) course.toggle(lesson.id, true);
+  }, [lesson, canMark, data.done, course]);
 
-  if (course.isError) {
-    return (
-      <Shell>
-        <div role="alert" className="max-w-md text-center">
-          <h1 className="text-[22px] font-extrabold tracking-[-0.02em]">Não foi possível abrir o curso</h1>
-          <p className="mt-2 text-[15px] text-muted-foreground">Confira sua conexão e tente de novo.</p>
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <button type="button" onClick={() => void course.refetch()} className="inline-flex h-11 items-center rounded-full bg-primary px-6 text-[14.5px] font-bold text-primary-foreground hover:opacity-90">Tentar de novo</button>
-            <Link to="/membros-area" className="inline-flex h-11 items-center rounded-full bg-white/10 px-6 text-[14.5px] font-semibold hover:bg-white/15">Meus cursos</Link>
-          </div>
-        </div>
-      </Shell>
-    );
-  }
-
-  if (!data) {
-    return (
-      <Shell>
-        <div className="max-w-md text-center">
-          <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-white/[0.07] text-muted-foreground"><LockKeyhole className="h-6 w-6" /></span>
-          <h1 className="mt-5 text-[22px] font-extrabold tracking-[-0.02em]">Você ainda não tem acesso a este curso</h1>
-          <p className="mt-2 text-[15px] text-muted-foreground">Se você acabou de comprar, o acesso pode levar alguns minutos. Entre com o mesmo e-mail que usou na compra.</p>
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <Link to="/membros-area" className="inline-flex h-11 items-center rounded-full bg-primary px-6 text-[14.5px] font-bold text-primary-foreground hover:opacity-90">Ver meus cursos</Link>
-          </div>
-        </div>
-      </Shell>
-    );
-  }
+  const onPosition = useCallback((s: number) => { if (lesson && mode !== "showcase") course.savePosition(lesson.id, s); }, [lesson, mode, course]);
 
   const title = data.course.title;
-  const curriculum = <Curriculum modules={data.modules} done={data.done} activeId={activeId} onSelect={select} />;
-  const duration = formatMinutes(lesson?.duration_minutes);
-  const tabs: { id: Tab; label: string; count?: number }[] = [
-    { id: "sobre", label: "Sobre a aula" },
-    { id: "materiais", label: "Materiais", count: attachments.data?.length },
-    { id: "comentarios", label: "Comentários" },
-    { id: "anotacoes", label: "Anotações" },
-  ];
+  const totalMin = formatMinutes(totalMinutes(lessons));
+  const summary = course.progress.total === 0 ? "Sem aulas ainda" : `${course.progress.done} de ${course.progress.total} ${course.progress.total === 1 ? "aula concluída" : "aulas concluídas"}${totalMin ? `, ${totalMin} de conteúdo` : ""}`;
+  const pending = !!lesson && course.pendingId === lesson.id;
+  const nextOpen = next && !next.locked ? next : null;
 
-  const progressLabel = `${course.progress.done} de ${course.progress.total} ${course.progress.total === 1 ? "aula" : "aulas"}`;
-  const totalMin = formatMinutes(totalMinutes(course.lessons));
+  // A ação principal: concluir; concluída, ir para a próxima; última, o certificado.
+  const primary = (() => {
+    if (!lesson) return null;
+    if (locked) return { label: lesson.release_at ? `Libera ${formatRelease(lesson.release_at)}` : "Só para quem comprou", disabled: true, onClick: () => undefined };
+    if (canMark && !lessonDone) return { label: "Concluir aula", icon: pending ? <Spinner /> : <Check aria-hidden strokeWidth={3} />, disabled: pending, onClick: () => course.toggle(lesson.id, true) };
+    if (nextOpen) return { label: "Próxima aula", icon: <ChevronRight aria-hidden />, disabled: false, onClick: () => select(nextOpen.id), after: true };
+    if (next?.locked) return { label: next.release_at ? `Próxima libera ${formatRelease(next.release_at)}` : "Só para quem comprou", disabled: true, onClick: () => undefined };
+    return null;
+  })();
+
+  const previewNote = mode === "preview"
+    ? (data.course.user_id === userId
+      ? "Prévia do produtor. Você vê o curso como o aluno vê. Progresso, anotações e questionário não são gravados; comentários sim, porque é por eles que você responde."
+      : "Prévia da equipe. Você vê o curso como o aluno vê. Nada do que fizer aqui é gravado, menos comentários.")
+    : mode === "showcase"
+      ? "Você está vendo as aulas grátis deste curso. As outras abrem para quem comprou."
+      : null;
+
+  const curriculum = (
+    <Curriculum modules={data.modules} done={data.done} seconds={data.seconds} activeId={activeId} onSelect={select} numbering={numbering} />
+  );
 
   return (
-    <div className="min-h-dvh bg-background text-foreground lg:flex">
-      <Seo title={`${title} — Área de membros`} description="Aulas do seu curso." path={`/membros-area/curso/${data.course.id}`} noindex />
+    <div className="alu">
+      <Seo title={`${title} | Área de membros`} description="Aulas do seu curso." path={`/membros-area/curso/${data.course.id}`} noindex />
+      <div className="alu-course">
+        <main style={{ minWidth: 0 }}>
+          <div className="alu-cbar">
+            <Link to="/membros-area" className="alu-icon" aria-label="Voltar para meus cursos"><ChevronLeft aria-hidden /></Link>
+            <p className="alu-cbar-title">{title}</p>
+          </div>
 
-      {/* Grade de aulas (desktop) */}
-      <aside className="sticky top-0 hidden h-dvh w-[360px] shrink-0 flex-col border-r border-white/[0.06] bg-card lg:flex">
-        <div className="border-b border-white/[0.06] px-5 pb-5 pt-6">
-          <Link to="/membros-area" className="inline-flex items-center gap-1.5 text-[14px] font-medium text-muted-foreground transition-colors hover:text-foreground">
-            <ChevronLeft className="h-4 w-4" aria-hidden /> Meus cursos
-          </Link>
-          <h2 className="mt-4 text-[20px] font-extrabold leading-tight tracking-[-0.02em]">{title}</h2>
-          <div className="mt-4"><ProgressBar pct={course.progress.pct} /></div>
-          <p className="mt-2 text-[13.5px] text-muted-foreground">{progressLabel} concluídas ({course.progress.pct}%){totalMin ? `, ${totalMin} de conteúdo` : ""}</p>
-        </div>
-        <nav aria-label="Aulas do curso" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{curriculum}</nav>
-      </aside>
-
-      <main className="min-w-0 flex-1">
-        {/* Barra do celular */}
-        <div className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-white/[0.06] bg-background/95 px-2 backdrop-blur lg:hidden">
-          <Link to="/membros-area" aria-label="Voltar para meus cursos" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"><ChevronLeft className="h-5 w-5" /></Link>
-          <p className="min-w-0 flex-1 truncate text-[15px] font-bold">{title}</p>
-          <button type="button" onClick={() => setListOpen(true)} className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-white/10 px-4 text-[14px] font-semibold hover:bg-white/15">
-            <ListVideo className="h-4 w-4" aria-hidden /> Aulas
-          </button>
-        </div>
-
-        <div className="mx-auto w-full max-w-[1040px] px-4 pb-24 pt-4 sm:px-6 lg:px-10 lg:pt-8">
-          {course.preview && (
-            <p role="note" className="mb-4 rounded-[14px] bg-primary/10 px-4 py-3 text-[14px] text-foreground">
-              <strong className="font-bold">Prévia do produtor.</strong> Você está vendo o curso como o aluno vê. O progresso não é salvo.
-            </p>
+          {lesson && (
+            <div className="alu-stage">
+              {locked ? (
+                <div className="alu-player">
+                  <div className="alu-player-msg" data-tone="lock">
+                    <div>
+                      <span className="alu-pm-mark" aria-hidden><LockKeyhole /></span>
+                      <b>{lesson.release_at ? `Esta aula abre ${formatRelease(lesson.release_at)}` : "Aula para quem comprou o curso"}</b>
+                      <p>{lesson.release_at ? "O produtor programou as aulas para abrirem aos poucos, contando da sua compra." : "As aulas grátis estão abertas. As outras abrem depois da compra."}</p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <LessonPlayer
+                  key={lesson.id}
+                  ref={player}
+                  url={lesson.video_url}
+                  title={lesson.title}
+                  startAt={lessonDone ? 0 : data.seconds[lesson.id] ?? 0}
+                  onPosition={onPosition}
+                  onEnded={onEnded}
+                  onKind={setPlayerKind}
+                  next={next ? { title: next.title, locked: !!next.locked, onGo: () => select(next.id) } : null}
+                />
+              )}
+            </div>
           )}
 
-          {!lesson ? (
-            <div className="rounded-[16px] bg-white/[0.04] px-6 py-16 text-center">
-              <h1 className="text-[20px] font-extrabold tracking-[-0.02em]">Este curso ainda não tem aulas</h1>
-              <p className="mt-2 text-[15px] text-muted-foreground">Assim que o produtor publicar as aulas, elas aparecem aqui.</p>
-            </div>
-          ) : (
-            <>
-              <div className="aspect-video w-full overflow-hidden rounded-[16px] bg-black ring-1 ring-white/[0.06]">
-                <LessonPlayer key={lesson.id} url={lesson.video_url} title={lesson.title} />
+          <div className="alu-body">
+            {previewNote && <div className="alu-preview-note"><Note>{previewNote}</Note></div>}
+
+            {!lesson ? (
+              <div className="alu-empty" style={{ marginTop: 24 }}>
+                <h1 className="alu-h2">Este curso ainda não tem aulas</h1>
+                <p>Assim que o produtor publicar as aulas, elas aparecem aqui.</p>
               </div>
-
-              <div className="mt-6">
-                <p className="text-[13.5px] font-medium text-muted-foreground">
-                  Aula {position.index} de {position.total}{moduleIndex >= 0 && data.modules[moduleIndex] ? `, ${data.modules[moduleIndex].title}` : ""}{duration ? `, ${duration}` : ""}
+            ) : (
+              <>
+                <p className="alu-kicker">
+                  Aula {position.index} de {position.total}
+                  {moduleIdx >= 0 ? `, ${data.modules[moduleIdx].title}` : ""}
+                  {formatMinutes(lesson.duration_minutes) ? `, ${formatMinutes(lesson.duration_minutes)}` : ""}
                 </p>
-                <h1 className="mt-1.5 text-[26px] font-extrabold leading-[1.15] tracking-[-0.03em] sm:text-[32px]">{lesson.title}</h1>
+                <h1 className="alu-title">{lesson.title}</h1>
 
-                <div className="mt-5 flex flex-wrap items-center gap-3">
-                  {lessonDone ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => course.toggle(lesson.id, false)}
-                        disabled={course.pendingId === lesson.id}
-                        aria-label="Aula concluída. Toque para desmarcar."
-                        className="group inline-flex h-12 items-center gap-2 rounded-full bg-primary/15 px-5 text-[15px] font-bold text-primary transition-colors hover:bg-white/10 hover:text-foreground disabled:opacity-60"
-                      >
-                        <Check className="h-[18px] w-[18px] group-hover:hidden" strokeWidth={3} aria-hidden />
-                        <RotateCcw className="hidden h-[16px] w-[16px] group-hover:block" aria-hidden />
-                        <span className="group-hover:hidden">Aula concluída</span>
-                        <span className="hidden group-hover:inline">Desmarcar</span>
-                      </button>
-                      {next && (
-                        <button type="button" onClick={() => select(next.id)} className="inline-flex h-12 items-center gap-2 rounded-full bg-primary px-6 text-[15px] font-bold text-primary-foreground transition-opacity hover:opacity-90">
-                          Próxima aula <ArrowRight className="h-[18px] w-[18px]" aria-hidden />
-                        </button>
-                      )}
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => course.toggle(lesson.id, true)}
-                      disabled={course.pendingId === lesson.id}
-                      className="inline-flex h-12 items-center gap-2 rounded-full bg-primary px-6 text-[15px] font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
-                    >
-                      {course.pendingId === lesson.id ? <Loader2 className="h-[18px] w-[18px] animate-spin motion-reduce:animate-none" aria-hidden /> : <Check className="h-[18px] w-[18px]" strokeWidth={3} aria-hidden />}
-                      Concluir aula
+                <div className="alu-acts">
+                  {primary && (
+                    <button type="button" className="alu-btn" data-tone={primary.disabled ? undefined : "green"} onClick={primary.onClick} disabled={primary.disabled}>
+                      {!primary.after && primary.icon}{primary.label}{primary.after && primary.icon}
                     </button>
                   )}
-                  <div className="ml-auto flex items-center gap-2">
-                    <button type="button" onClick={() => prev && select(prev.id)} disabled={!prev} aria-label="Aula anterior" title="Aula anterior (seta esquerda)" className="grid h-12 w-12 place-items-center rounded-full bg-white/[0.07] text-foreground transition-colors hover:bg-white/[0.12] disabled:opacity-35 disabled:hover:bg-white/[0.07]"><ArrowLeft className="h-[18px] w-[18px]" /></button>
-                    <button type="button" onClick={() => next && select(next.id)} disabled={!next} aria-label="Próxima aula" title="Próxima aula (seta direita)" className="grid h-12 w-12 place-items-center rounded-full bg-white/[0.07] text-foreground transition-colors hover:bg-white/[0.12] disabled:opacity-35 disabled:hover:bg-white/[0.07]"><ArrowRight className="h-[18px] w-[18px]" /></button>
+                  {canMark && lessonDone && (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, color: "hsl(var(--muted-foreground))" }}>
+                      <Check aria-hidden style={{ width: 17, height: 17, color: "hsl(var(--primary))" }} strokeWidth={3} /> Aula concluída
+                      <button type="button" className="alu-btn" data-tone="text" data-size="sm" onClick={() => course.toggle(lesson.id, false)} disabled={pending}>Desmarcar</button>
+                    </span>
+                  )}
+                  <div className="alu-acts-nav">
+                    <button type="button" className="alu-icon" aria-label={prev ? `Aula anterior: ${prev.title}` : "Não há aula anterior"} disabled={!prev} onClick={() => prev && select(prev.id)}><ChevronLeft aria-hidden /></button>
+                    <button type="button" className="alu-icon" aria-label={next ? `Próxima aula: ${next.title}` : "Não há próxima aula"} disabled={!next} onClick={() => next && select(next.id)}><ChevronRight aria-hidden /></button>
                   </div>
                 </div>
 
-                {finished && !course.preview && (
-                  <section aria-label="Curso concluído" className="mt-6 flex flex-wrap items-center gap-4 rounded-[16px] bg-primary/10 p-5">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"><Award className="h-6 w-6" /></span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[17px] font-extrabold tracking-[-0.02em]">Você concluiu o curso</p>
-                      <p className="mt-0.5 text-[14.5px] text-muted-foreground">
-                        {certificate.data ? "Seu certificado está pronto." : certificate.isError ? "O certificado fica disponível em Meus cursos." : "Estamos emitindo o seu certificado…"}
-                      </p>
-                    </div>
-                    {certificate.data && (
-                      <Link to={`/certificado/${certificate.data}`} className="inline-flex h-11 items-center rounded-full bg-primary px-5 text-[14.5px] font-bold text-primary-foreground hover:opacity-90">Ver certificado</Link>
-                    )}
-                  </section>
+                {/* No celular a ação principal fica na barra de baixo; aqui só o estado da aula e o desmarcar. */}
+                {canMark && lessonDone && (
+                  <p className="alu-mobile-done">
+                    <Check aria-hidden strokeWidth={3} /> Aula concluída
+                    <button type="button" className="alu-btn" data-tone="text" data-size="sm" onClick={() => course.toggle(lesson.id, false)} disabled={pending}>Desmarcar</button>
+                  </p>
                 )}
-              </div>
 
-              <div role="tablist" aria-label="Conteúdo da aula" className="!border-0 mt-8 flex overflow-x-auto [scrollbar-width:none]">
-                {tabs.map((t) => (
-                  <button
-                    key={t.id}
-                    id={`tab-${t.id}`}
-                    role="tab"
-                    type="button"
-                    aria-selected={tab === t.id}
-                    aria-controls={`panel-${t.id}`}
-                    onClick={() => setTab(t.id)}
-                    className={cn(
-                      "relative mr-7 shrink-0 whitespace-nowrap rounded-t-lg py-3.5 text-[15px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      tab === t.id ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {t.label}{t.count ? <span className="ml-1.5 rounded-full bg-white/10 px-2 py-0.5 text-[12px] font-bold tabular-nums">{t.count}</span> : null}
-                    {tab === t.id && <span aria-hidden className="absolute inset-x-0 bottom-0 z-10 h-[3px] rounded-full bg-primary" />}
-                  </button>
-                ))}
-              </div>
-              <div className="-mt-px h-px bg-white/[0.08]" aria-hidden />
-
-              <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="pt-6">
-                {tab === "sobre" && (
-                  <div className="max-w-[760px]">
-                    {lesson.description?.trim() ? (
-                      <p className="whitespace-pre-line text-[16.5px] leading-[1.7] text-foreground/85">{lesson.description}</p>
-                    ) : (
-                      <p className="text-[15px] text-muted-foreground">O produtor não escreveu uma descrição para esta aula.</p>
-                    )}
-                    <LessonQuiz lessonId={lesson.id} userId={user.id} />
+                {course.problem && course.problem.lessonId === lesson.id && (
+                  <div style={{ marginTop: 16 }}>
+                    <Note tone="danger" action={<button type="button" className="alu-btn" data-size="sm" onClick={() => course.toggle(course.problem!.lessonId, course.problem!.done)}>Tentar de novo</button>}>{course.problem.message}</Note>
                   </div>
                 )}
-                {tab === "materiais" && (
-                  <LessonMaterials attachments={attachments.data ?? []} loading={attachments.isPending} failed={attachments.isError} onRetry={() => void attachments.refetch()} />
-                )}
-                {tab === "comentarios" && <LessonComments lessonId={lesson.id} currentUserId={user.id} ownerId={data.course.user_id} />}
-                {tab === "anotacoes" && <LessonNotes lessonId={lesson.id} userId={user.id} />}
-              </div>
 
-              <div className="mt-10 flex items-center justify-between gap-3 border-t border-white/[0.06] pt-6">
-                {prev ? (
-                  <button type="button" onClick={() => select(prev.id)} className="inline-flex min-w-0 items-center gap-2 text-left text-[14.5px] font-semibold text-muted-foreground hover:text-foreground"><ChevronLeft className="h-4 w-4 shrink-0" aria-hidden /><span className="truncate">{prev.title}</span></button>
-                ) : <span />}
-                {next ? (
-                  <button type="button" onClick={() => select(next.id)} className="inline-flex min-w-0 items-center gap-2 text-right text-[14.5px] font-semibold text-muted-foreground hover:text-foreground"><span className="truncate">{next.title}</span><ChevronRight className="h-4 w-4 shrink-0" aria-hidden /></button>
-                ) : <span />}
-              </div>
-            </>
-          )}
+                {finished && <Finished mode={mode} cert={cert} />}
+
+                <div className="alu-tabs" role="tablist" aria-label="Conteúdo da aula" onKeyDown={onTabKey}>
+                  {tabs.map((t) => (
+                    <button
+                      key={t.id} ref={(el) => { tabRefs.current[t.id] = el; }} type="button" role="tab" id={`alu-tab-${t.id}`}
+                      className="alu-tab" aria-selected={activeTab === t.id} aria-controls={`alu-panel-${t.id}`} tabIndex={activeTab === t.id ? 0 : -1}
+                      onClick={() => setTab(t.id)}
+                    >
+                      {t.label}{t.count ? <span className="alu-count" aria-label={`${t.count} arquivos`}>{t.count}</span> : null}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="alu-panel" role="tabpanel" id={`alu-panel-${activeTab}`} aria-labelledby={`alu-tab-${activeTab}`} tabIndex={0} style={{ outlineOffset: 6 }}>
+                  {activeTab === "sobre" && (
+                    <>
+                      {locked ? (
+                        <p className="alu-muted">{lesson.release_at ? `O conteúdo desta aula abre ${formatRelease(lesson.release_at)}.` : "O conteúdo desta aula abre para quem comprou o curso."}</p>
+                      ) : lesson.description?.trim() ? (
+                        <p className="alu-prose">{lesson.description}</p>
+                      ) : (
+                        <p className="alu-muted">O produtor não escreveu uma descrição para esta aula.</p>
+                      )}
+                      {hasQuiz && (
+                        <div style={{ marginTop: 20 }}>
+                          <Note action={<button type="button" className="alu-btn" data-size="sm" data-tone="wash" onClick={() => { setTab("questionario"); requestAnimationFrame(() => tabRefs.current.questionario?.focus()); }}>Responder</button>}>
+                            Esta aula tem um questionário com {quiz.data!.questions.length} {quiz.data!.questions.length === 1 ? "pergunta" : "perguntas"}.
+                          </Note>
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {activeTab === "materiais" && <LessonMaterials attachments={attachments.data ?? []} loading={attachments.isPending} failed={attachments.isError} onRetry={() => void attachments.refetch()} />}
+                  {activeTab === "questionario" && <LessonQuiz lessonId={lesson.id} userId={userId} preview={mode === "preview"} />}
+                  {activeTab === "comentarios" && <LessonComments lessonId={lesson.id} currentUserId={userId} ownerId={data.course.user_id} ownName={fullName} moderator={mode === "preview" && data.course.user_id === userId} />}
+                  {activeTab === "anotacoes" && (
+                    <LessonNotes
+                      lessonId={lesson.id} userId={userId} readOnly={!writes}
+                      currentTime={playerKind === "file" ? () => player.current?.currentTime() ?? null : undefined}
+                      seek={playerKind === "file" ? (s) => player.current?.seek(s) : null}
+                    />
+                  )}
+                </div>
+
+                <nav className="alu-pager" aria-label="Outras aulas">
+                  {prev ? <button type="button" data-side="prev" onClick={() => select(prev.id)}><small>Anterior</small><b>{prev.title}</b></button> : <span />}
+                  {next ? <button type="button" data-side="next" onClick={() => select(next.id)}><small>{next.locked ? "Próxima (trancada)" : "Próxima"}</small><b>{next.title}</b></button> : <span />}
+                </nav>
+              </>
+            )}
+          </div>
+        </main>
+
+        <aside className="alu-rail" aria-label="Aulas do curso">
+          <div className="alu-rail-head">
+            <Link to="/membros-area" className="alu-back"><ChevronLeft aria-hidden /> Meus cursos</Link>
+            <h2 className="alu-rail-title">{title}</h2>
+            <Track segments={segments} label="Progresso no curso" />
+            <p className="alu-rail-sum">{summary}</p>
+          </div>
+          <nav className="alu-rail-list" aria-label="Lista de aulas">{curriculum}</nav>
+        </aside>
+      </div>
+
+      {lesson && (
+        <div className="alu-dock">
+          <button type="button" className="alu-btn alu-dock-list" onClick={() => setListOpen(true)} aria-haspopup="dialog">
+            <ListVideo aria-hidden /> Aulas {mode !== "showcase" && <span className="alu-dock-count">{course.progress.done}/{course.progress.total}</span>}
+          </button>
+          {primary ? (
+            <button type="button" className="alu-btn alu-dock-main" data-tone={primary.disabled ? undefined : "green"} onClick={primary.onClick} disabled={primary.disabled}>
+              {!primary.after && primary.icon}<span>{primary.label}</span>{primary.after && primary.icon}
+            </button>
+          ) : finished && cert.state.status === "issued" ? (
+            <Link to={`/certificado/${cert.state.code}`} className="alu-btn alu-dock-main" data-tone="green"><Award aria-hidden /><span>Ver certificado</span></Link>
+          ) : null}
         </div>
-      </main>
+      )}
 
-      {/* Grade de aulas (celular) */}
-      <Sheet open={listOpen} onOpenChange={setListOpen}>
-        <SheetContent side="bottom" className="flex max-h-[86dvh] flex-col gap-0 rounded-t-[22px] border-white/[0.08] bg-card p-0 lg:hidden">
-          <SheetHeader className="border-b border-white/[0.06] px-5 pb-4 pt-5 text-left">
-            <SheetTitle className="text-[18px] font-extrabold tracking-[-0.02em]">Aulas</SheetTitle>
-            <SheetDescription className="sr-only">Escolha a aula que quer assistir.</SheetDescription>
-            <div className="pt-2"><ProgressBar pct={course.progress.pct} /></div>
-            <p className="pt-1 text-[13.5px] text-muted-foreground">{progressLabel} concluídas ({course.progress.pct}%)</p>
-          </SheetHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6">{curriculum}</div>
-        </SheetContent>
-      </Sheet>
+      <AluSheet
+        open={listOpen}
+        onOpenChange={setListOpen}
+        title="Aulas"
+        head={<><Track segments={segments} label="Progresso no curso" /><p>{summary}</p></>}
+      >
+        {curriculum}
+      </AluSheet>
+    </div>
+  );
+}
+
+function Finished({ mode, cert }: { mode: MemberCourseOk["mode"]; cert: ReturnType<typeof useCourseCertificate> }) {
+  if (mode !== "student") {
+    return <div className="alu-done"><span className="alu-cert-seal" aria-hidden><Award /></span><b>Todas as aulas concluídas</b><p>{mode === "preview" ? "Na prévia o certificado não é emitido." : "Comprando o curso, você recebe o certificado ao concluir."}</p></div>;
+  }
+  const s = cert.state;
+  return (
+    <div className="alu-done" role="status">
+      <span className="alu-cert-seal" aria-hidden><Award /></span>
+      <b>Você concluiu o curso</b>
+      <p>
+        {s.status === "issued" ? "Seu certificado está pronto." : s.status === "loading" ? "Conferindo o seu certificado." : s.status === "error" ? "Não deu para conferir o certificado agora." : s.canClaim ? "O certificado ainda não foi emitido." : "O certificado ainda não foi emitido. Avise o produtor pelas dúvidas da aula."}
+      </p>
+      <div className="alu-done-acts">
+        {s.status === "issued" && <Link to={`/certificado/${s.code}`} className="alu-btn" data-tone="green" data-size="sm">Ver certificado</Link>}
+        {s.status === "loading" && <Spinner label="Conferindo" />}
+        {s.status === "error" && <button type="button" className="alu-btn" data-size="sm" onClick={cert.retry}>Tentar de novo</button>}
+        {s.status === "missing" && s.canClaim && <button type="button" className="alu-btn" data-tone="green" data-size="sm" onClick={() => void cert.claim()} disabled={cert.claiming}>{cert.claiming && <Spinner />}Emitir certificado</button>}
+      </div>
+      {cert.claimError && <div style={{ gridColumn: "1 / -1", marginTop: 8 }}><Note tone="danger">{cert.claimError}</Note></div>}
     </div>
   );
 }

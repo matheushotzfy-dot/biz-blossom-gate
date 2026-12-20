@@ -33,6 +33,26 @@ export function staffPermissionLabel(p: { key: string; label: string }, role: 'm
 export const staffPermissionGroup = (group: string, role: 'manager' | 'employee') => (role === 'employee' && group === 'Carteira' ? 'Plataforma' : group);
 export interface StaffFeeLimits { min_transaction_percentage: number; min_transaction_fixed: number; min_withdrawal_fee: number }
 export const DEFAULT_STAFF_LIMITS: StaffFeeLimits = { min_transaction_percentage: 2, min_transaction_fixed: 1, min_withdrawal_fee: 3 };
+/** Teto de cada piso, o mesmo de `configure_staff`. */
+export const STAFF_LIMIT_MAX: Record<keyof StaffFeeLimits, number> = { min_transaction_percentage: 100, min_transaction_fixed: 1000000, min_withdrawal_fee: 1000000 };
+export const STAFF_COMMISSION_MAX = 50;
+/**
+ * Confere só os três pisos e a comissão. Antes percorria todas as chaves do objeto: a linha de `staff_fee_limits`
+ * vinda do banco traz também `user_id`, `updated_at`… (texto), e "Salvar permissões" nunca salvava.
+ */
 export function validStaffLimits(limits: StaffFeeLimits, commission: number): boolean {
-  return Number.isFinite(commission) && commission >= 0 && commission <= 50 && Object.entries(limits).every(([key, value]) => Number.isFinite(value) && value >= 0 && value <= (key === 'min_transaction_percentage' ? 100 : 1000000));
+  const ok = (v: unknown, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max;
+  return ok(commission, STAFF_COMMISSION_MAX) && (Object.keys(STAFF_LIMIT_MAX) as (keyof StaffFeeLimits)[]).every((k) => ok(limits[k], STAFF_LIMIT_MAX[k]));
 }
+/** Os três pisos de uma linha de `staff_fee_limits` (ou o padrão quando a conta ainda não tem linha). */
+export function limitsFromRow(row: Partial<Record<keyof StaffFeeLimits, unknown>> | null | undefined): StaffFeeLimits {
+  if (!row) return { ...DEFAULT_STAFF_LIMITS };
+  const n = (v: unknown, d: number) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? d : Number(v));
+  return {
+    min_transaction_percentage: n(row.min_transaction_percentage, DEFAULT_STAFF_LIMITS.min_transaction_percentage),
+    min_transaction_fixed: n(row.min_transaction_fixed, DEFAULT_STAFF_LIMITS.min_transaction_fixed),
+    min_withdrawal_fee: n(row.min_withdrawal_fee, DEFAULT_STAFF_LIMITS.min_withdrawal_fee),
+  };
+}
+/** Só as chaves que existem hoje: permissões antigas guardadas no banco não contam ("15 de 11"). */
+export const grantedPermissions = (keys: readonly string[]): string[] => [...new Set(keys)].filter((k) => STAFF_PERMISSIONS.some((p) => p.key === k));

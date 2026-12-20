@@ -1,21 +1,73 @@
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Plus, StickyNote, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { StickyNote } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { formatClock, parseClock } from "@/components/member/courseModel";
+import { Confirm, Note, Spinner } from "@/components/member/ui";
 
-type Note = { id: string; content: string; timestamp_seconds: number; created_at: string };
+type NoteRow = { id: string; content: string; timestamp_seconds: number | null; created_at: string };
 
 const MAX = 1000;
 
-/** Anotações pessoais do aluno em cada aula (só ele as vê), com o minuto do vídeo se quiser. */
-export function LessonNotes({ lessonId, userId }: { lessonId: string; userId: string }) {
-  const [notes, setNotes] = useState<Note[]>([]);
-  const [content, setContent] = useState("");
-  const [clock, setClock] = useState("");
+type Props = {
+  lessonId: string;
+  userId: string;
+  /** Prévia e vitrine: dá para ver como funciona, mas nada é gravado. */
+  readOnly?: boolean;
+  /** Minuto atual do vídeo enviado (null quando o vídeo é incorporado e não deixa ler). */
+  currentTime?: () => number | null;
+  /** Leva o vídeo enviado até o minuto da anotação. */
+  seek?: ((s: number) => void) | null;
+};
+
+function NoteForm({ idBase, initial, initialClock, busy, error, submitLabel, onSubmit, onCancel, currentTime, readOnly }: {
+  idBase: string; initial: string; initialClock: string; busy: boolean; error: string | null; submitLabel: string;
+  onSubmit: (text: string, seconds: number) => void; onCancel?: () => void; currentTime?: () => number | null; readOnly?: boolean;
+}) {
+  const [text, setText] = useState(initial);
+  const [clock, setClock] = useState(initialClock);
+  const seconds = parseClock(clock);
+  const invalid = seconds === null;
+  const canSave = text.trim().length > 0 && !invalid && !busy && !readOnly;
+  const now = currentTime?.();
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (canSave && seconds !== null) onSubmit(text.trim().slice(0, MAX), seconds); }}>
+      <label htmlFor={`${idBase}-text`} className="sr-only">Texto da anotação</label>
+      <textarea id={`${idBase}-text`} className="alu-field" value={text} onChange={(e) => setText(e.target.value.slice(0, MAX))} rows={3} placeholder="O que você quer lembrar desta aula?" disabled={busy || readOnly} />
+      <div className="alu-clock">
+        <label htmlFor={`${idBase}-clock`} className="sr-only">Minuto do vídeo, opcional</label>
+        <input
+          id={`${idBase}-clock`} className="alu-field" value={clock} inputMode="numeric" placeholder="Minuto, ex. 4:30"
+          onChange={(e) => setClock(e.target.value.replace(/[^\d:]/g, "").slice(0, 8))}
+          aria-invalid={invalid} aria-describedby={invalid ? `${idBase}-clock-err` : undefined} disabled={busy || readOnly}
+        />
+        {currentTime && now !== null && now !== undefined && (
+          <button type="button" className="alu-btn" data-tone="text" data-size="sm" onClick={() => setClock(formatClock(currentTime() ?? 0))} disabled={busy || readOnly}>Usar o minuto atual</button>
+        )}
+      </div>
+      {invalid && <p id={`${idBase}-clock-err`} className="alu-hint" style={{ color: "hsl(var(--destructive))" }}>Escreva o minuto como 4:30 ou deixe em branco.</p>}
+      {error && <div style={{ marginTop: 10 }}><Note tone="danger">{error}</Note></div>}
+      <div className="alu-row-end">
+        {onCancel && <button type="button" className="alu-btn" data-tone="text" data-size="sm" onClick={onCancel} disabled={busy}>Cancelar</button>}
+        <button type="submit" className="alu-btn" data-tone="green" data-size="sm" disabled={!canSave}>{busy && <Spinner />}{submitLabel}</button>
+      </div>
+    </form>
+  );
+}
+
+/** Anotações pessoais da aula (só o aluno vê), com o minuto do vídeo para voltar nele depois. */
+export function LessonNotes({ lessonId, userId, readOnly, currentTime, seek }: Props) {
+  const [notes, setNotes] = useState<NoteRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [formKey, setFormKey] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<NoteRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -27,101 +79,97 @@ export function LessonNotes({ lessonId, userId }: { lessonId: string; userId: st
       .eq("lesson_id", lessonId)
       .order("timestamp_seconds", { ascending: true })
       .order("created_at", { ascending: true });
-    if (error) setFailed(true); else setNotes((data ?? []) as Note[]);
+    if (error) setFailed(true);
+    else setNotes(((data ?? []) as NoteRow[]).slice().sort((a, b) => (a.timestamp_seconds ?? 0) - (b.timestamp_seconds ?? 0) || a.created_at.localeCompare(b.created_at)));
     setLoading(false);
   }, [lessonId, userId]);
 
-  useEffect(() => { setNotes([]); setContent(""); setClock(""); void load(); }, [load]);
+  useEffect(() => {
+    setNotes([]); setEditing(null); setSaveError(null);
+    if (readOnly) { setLoading(false); return; }
+    void load();
+  }, [load, readOnly]);
 
-  const seconds = parseClock(clock);
-  const clockInvalid = seconds === null;
-  const canSave = content.trim().length > 0 && !clockInvalid && !saving;
-
-  const add = async () => {
-    if (!canSave || seconds === null) return;
+  const add = async (content: string, seconds: number) => {
     setSaving(true);
-    const { error } = await supabase.from("lesson_notes").insert({ user_id: userId, lesson_id: lessonId, content: content.trim().slice(0, MAX), timestamp_seconds: seconds });
+    setSaveError(null);
+    const { error } = await supabase.from("lesson_notes").insert({ user_id: userId, lesson_id: lessonId, content, timestamp_seconds: seconds });
     setSaving(false);
-    if (error) { toast.error("Não foi possível salvar a anotação. Tente de novo."); return; }
-    setContent("");
-    setClock("");
+    if (error) { setSaveError("A anotação não foi salva. Confira a internet e tente de novo; o texto continua aqui."); return; }
+    setFormKey((k) => k + 1);
     void load();
   };
 
-  const remove = async (id: string) => {
-    const before = notes;
-    setNotes((n) => n.filter((x) => x.id !== id));
-    const { error } = await supabase.from("lesson_notes").delete().eq("id", id).eq("user_id", userId);
-    if (error) { setNotes(before); toast.error("Não foi possível excluir a anotação."); }
+  const update = async (id: string, content: string, seconds: number) => {
+    setEditBusy(true);
+    setEditError(null);
+    const { error } = await supabase.from("lesson_notes").update({ content, timestamp_seconds: seconds }).eq("id", id).eq("user_id", userId);
+    setEditBusy(false);
+    if (error) { setEditError("Não salvou a alteração. Tente de novo."); return; }
+    setEditing(null);
+    void load();
+  };
+
+  const confirmDelete = async () => {
+    if (!toDelete) return;
+    setDeleting(true);
+    setDeleteError(null);
+    const { error } = await supabase.from("lesson_notes").delete().eq("id", toDelete.id).eq("user_id", userId);
+    setDeleting(false);
+    if (error) { setDeleteError("Não deu para excluir. Tente de novo."); return; }
+    setNotes((n) => n.filter((x) => x.id !== toDelete.id));
+    setToDelete(null);
   };
 
   return (
-    <section aria-label="Minhas anotações" className="max-w-[760px]">
-      <div className="rounded-[16px] bg-white/[0.05] p-4 sm:p-5">
-        <label htmlFor="note-text" className="text-[15px] font-bold text-foreground">Nova anotação</label>
-        <p className="mt-0.5 text-[13.5px] text-muted-foreground">Só você vê. Marque o minuto do vídeo se quiser voltar nele depois.</p>
-        <textarea
-          id="note-text"
-          value={content}
-          onChange={(e) => setContent(e.target.value.slice(0, MAX))}
-          rows={3}
-          placeholder="O que você quer lembrar desta aula?"
-          className="mt-3 w-full resize-y rounded-[14px] border border-white/10 bg-background px-4 py-3 text-[15px] text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-        />
-        <div className="mt-3 flex flex-wrap items-start gap-3">
-          <div>
-            <label htmlFor="note-clock" className="sr-only">Minuto do vídeo (opcional)</label>
-            <input
-              id="note-clock"
-              value={clock}
-              onChange={(e) => setClock(e.target.value.replace(/[^\d:]/g, "").slice(0, 8))}
-              inputMode="numeric"
-              placeholder="Minuto (ex.: 4:30)"
-              aria-invalid={clockInvalid}
-              aria-describedby={clockInvalid ? "note-clock-err" : undefined}
-              className="h-11 w-[170px] rounded-full border border-white/10 bg-background px-4 text-[14.5px] tabular-nums text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-            />
-            {clockInvalid && <p id="note-clock-err" className="mt-1 text-[13px] text-destructive">Use o formato 4:30.</p>}
-          </div>
-          <button
-            type="button"
-            onClick={() => void add()}
-            disabled={!canSave}
-            className="ml-auto inline-flex h-11 items-center gap-2 rounded-full bg-primary px-6 text-[14.5px] font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-          >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
-            Salvar anotação
-          </button>
-        </div>
+    <section aria-label="Minhas anotações">
+      <div className="alu-box">
+        <p className="alu-box-title">Nova anotação</p>
+        <p className="alu-box-sub">{readOnly ? "Na prévia as anotações não são salvas. O aluno vê este espaço assim." : "Só você vê. Marque o minuto do vídeo para voltar nele depois."}</p>
+        <NoteForm key={formKey} idBase={`alu-n-${lessonId}`} initial="" initialClock="" busy={saving} error={saveError} submitLabel="Salvar anotação" onSubmit={(t, s) => void add(t, s)} currentTime={currentTime} readOnly={readOnly} />
       </div>
 
-      <div className="mt-6">
-        {loading ? (
-          <div className="space-y-3" aria-busy="true">{[0, 1].map((i) => <div key={i} className="h-16 animate-pulse rounded-[14px] bg-white/[0.05] motion-reduce:animate-none" />)}</div>
-        ) : failed ? (
-          <div role="alert" className="rounded-[16px] bg-white/[0.04] px-6 py-8 text-center">
-            <p className="text-[15px] font-semibold text-foreground">Não foi possível carregar suas anotações.</p>
-            <button type="button" onClick={() => void load()} className="mt-3 inline-flex h-10 items-center rounded-full bg-white/10 px-5 text-[14px] font-semibold hover:bg-white/15">Tentar de novo</button>
-          </div>
-        ) : notes.length === 0 ? (
-          <div className="flex items-center gap-3 px-1 text-muted-foreground">
-            <StickyNote className="h-5 w-5 shrink-0" aria-hidden />
-            <p className="text-[14.5px]">Você ainda não anotou nada nesta aula.</p>
-          </div>
-        ) : (
-          <ul className="space-y-2.5">
-            {notes.map((n) => (
-              <li key={n.id} className="flex items-start gap-3 rounded-[14px] bg-white/[0.04] py-3.5 pl-4 pr-2">
-                {n.timestamp_seconds > 0 && <span className="mt-px shrink-0 rounded-full bg-primary/15 px-2.5 py-1 text-[12.5px] font-bold tabular-nums text-primary">{formatClock(n.timestamp_seconds)}</span>}
-                <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[15px] leading-relaxed text-foreground/90">{n.content}</p>
-                <button type="button" onClick={() => void remove(n.id)} aria-label="Excluir anotação" title="Excluir" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive">
-                  <Trash2 className="h-[17px] w-[17px]" />
-                </button>
+      {readOnly ? null : loading ? (
+        <div style={{ display: "grid", gap: 10, marginTop: 22 }} aria-busy="true" aria-label="Carregando suas anotações">{[0, 1].map((i) => <span key={i} data-skeleton className="alu-skel" style={{ height: 60 }} />)}</div>
+      ) : failed ? (
+        <div style={{ marginTop: 22 }}><Note tone="danger" action={<button type="button" className="alu-btn" data-size="sm" onClick={() => void load()}>Tentar de novo</button>}>Suas anotações não carregaram.</Note></div>
+      ) : notes.length === 0 ? (
+        <div style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 22 }}>
+          <StickyNote aria-hidden style={{ width: 20, height: 20, color: "hsl(var(--muted-foreground))", flex: "none" }} />
+          <p className="alu-muted">Você ainda não anotou nada nesta aula.</p>
+        </div>
+      ) : (
+        <ul className="alu-notes">
+          {notes.map((n) => {
+            const sec = n.timestamp_seconds ?? 0;
+            if (editing === n.id) {
+              return (
+                <li key={n.id} className="alu-note-item" data-editing="">
+                  <NoteForm idBase={`alu-e-${n.id}`} initial={n.content} initialClock={sec > 0 ? formatClock(sec) : ""} busy={editBusy} error={editError} submitLabel="Salvar alteração" onSubmit={(t, s) => void update(n.id, t, s)} onCancel={() => setEditing(null)} currentTime={currentTime} />
+                </li>
+              );
+            }
+            return (
+              <li key={n.id} className="alu-note-item" data-nostamp={sec > 0 ? undefined : ""}>
+                {sec > 0 ? (
+                  seek ? (
+                    <button type="button" className="alu-stamp" onClick={() => seek(sec)} aria-label={`Ir para ${formatClock(sec)} no vídeo`}>{formatClock(sec)}</button>
+                  ) : (
+                    <button type="button" className="alu-stamp" data-plain="" disabled aria-label={`Minuto ${formatClock(sec)}`}>{formatClock(sec)}</button>
+                  )
+                ) : null}
+                <p className="alu-note-text" style={{ margin: sec > 0 ? "4px 0 0" : "4px 0 0" }}>{n.content}</p>
+                <div className="alu-note-acts">
+                  <button type="button" className="alu-btn" data-tone="text" data-size="sm" onClick={() => { setEditError(null); setEditing(n.id); }}>Editar</button>
+                  <button type="button" className="alu-btn" data-tone="text" data-size="sm" onClick={() => { setDeleteError(null); setToDelete(n); }}>Excluir</button>
+                </div>
               </li>
-            ))}
-          </ul>
-        )}
-      </div>
+            );
+          })}
+        </ul>
+      )}
+
+      <Confirm open={!!toDelete} onOpenChange={(v) => { if (!v) setToDelete(null); }} title="Excluir anotação?" description="A anotação sai de vez. Não dá para desfazer." confirmLabel="Excluir" busy={deleting} error={deleteError} onConfirm={() => void confirmDelete()} />
     </section>
   );
 }

@@ -345,11 +345,14 @@ describe("comissão do gerente é uma parte da taxa da venda (2026-12-14)", () =
   it("as telas dizem taxa, não líquido, e o admin não grava mais a base antiga", () => {
     const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
     expect(read("src/features/staff-panel/CommissionSection.tsx")).toContain("% da taxa que cada venda paga da carteira gera");
-    expect(read("src/pages/admin/tabs/StaffManagementTab.tsx")).toContain("Comissão (% da taxa de cada venda)");
-    const admin = read("src/pages/admin/tabs/AdminStaffCommissionsTab.tsx");
-    expect(admin).toContain('base: "fee_amount"');
-    expect(admin).not.toContain('base: "net_amount"');
-    for (const p of ["src/features/staff-panel/CommissionSection.tsx", "src/features/staff-panel/PortfolioSection.tsx", "src/pages/admin/tabs/AdminStaffCommissionsTab.tsx"]) {
+    expect(read("src/features/staff/StaffSheet.tsx")).toContain("Comissão (% da taxa de cada venda)");
+    expect(read("src/features/staff/StaffCreateDialog.tsx")).toContain("Comissão (% da taxa de cada venda)");
+    // A % só muda pela RPC (`admin_configure_staff`, 0 a 50%, com auditoria): a tela de Comissões não grava mais direto.
+    for (const p of ["src/pages/admin/tabs/AdminStaffCommissionsTab.tsx", "src/features/staff/CommissionSheet.tsx"]) {
+      expect(read(p)).not.toMatch(/staff_commission_config"\)\.(upsert|update|insert)/);
+      expect(read(p)).not.toContain('base: "net_amount"');
+    }
+    for (const p of ["src/features/staff-panel/CommissionSection.tsx", "src/features/staff-panel/PortfolioSection.tsx", "src/pages/admin/tabs/AdminStaffCommissionsTab.tsx", "src/features/staff/CommissionSheet.tsx", "src/features/staff/StaffSheet.tsx", "src/features/staff/StaffCreateDialog.tsx", "src/pages/admin/tabs/StaffManagementTab.tsx"]) {
       expect(read(p)).not.toMatch(/% (do|sobre o) (valor )?líquido/);
     }
   });

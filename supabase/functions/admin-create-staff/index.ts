@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildCorsHeaders, preflight, safeError } from "../_shared/security.ts";
+import { isRecentAuth, REAUTH_MESSAGE } from "../_shared/recent-auth.ts";
 
 Deno.serve(async (req) => {
   const pre = preflight(req);
@@ -35,8 +36,13 @@ Deno.serve(async (req) => {
     if (!isAdmin) {
       return new Response(JSON.stringify({ error: "Apenas admin pode criar staff." }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
+    // Criar conta da equipe dá acesso a dados de sellers: senha digitada há pouco (mesma regra de assert_recent_auth).
+    if (!isRecentAuth(authHeader)) {
+      return new Response(JSON.stringify({ error: REAUTH_MESSAGE, reauth: true }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
 
-    const ALLOWED_PERMISSIONS = new Set(["view_sellers","view_transactions","view_financial","view_disputes","view_withdrawals","approve_kyc","reject_kyc","approve_product","review_products","suspend_products","edit_fees","edit_seller_notes","request_refund","manage_med","freeze_seller_withdrawals","view_support","respond_support","view_analytics","view_rewards","ship_rewards"]);
+    // As mesmas 11 de `STAFF_PERMISSIONS` (src/features/staff/staffPolicy.ts): as outras nove não têm efeito no servidor.
+    const ALLOWED_PERMISSIONS = new Set(["view_sellers","view_transactions","view_withdrawals","view_disputes","approve_kyc","reject_kyc","edit_fees","edit_seller_notes","freeze_seller_withdrawals","view_support","respond_support"]);
     const body = await req.json().catch(() => ({}));
     const email = String(body?.email ?? "").trim().toLowerCase();
     const password = String(body?.password ?? "");
@@ -65,7 +71,8 @@ Deno.serve(async (req) => {
         data: { full_name, created_by_admin: true, staff_role: role },
       });
       if (inviteErr || !invited.user) {
-        return new Response(JSON.stringify({ error: "Falha ao enviar convite." }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        const taken = /already|registered|exists/i.test(inviteErr?.message ?? "");
+        return new Response(JSON.stringify({ error: taken ? "Esse e-mail já tem uma conta." : "Falha ao enviar convite." }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
       newId = invited.user.id;
     } else {
@@ -76,7 +83,9 @@ Deno.serve(async (req) => {
         user_metadata: { full_name, created_by_admin: true },
       });
       if (createErr || !created.user) {
-        return new Response(JSON.stringify({ error: "Falha ao criar conta." }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        // Tela de admin: dizer que o e-mail já tem conta não expõe nada a quem não deveria saber.
+        const taken = /already|registered|exists/i.test(createErr?.message ?? "");
+        return new Response(JSON.stringify({ error: taken ? "Esse e-mail já tem uma conta." : "Falha ao criar conta." }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
       newId = created.user.id;
     }
