@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { friendlyError } from "@/lib/friendlyError";
 
 export const PAGE_SIZE = 25;
 export const RADAR_WINDOWS = [30, 90, 180, 365] as const;
@@ -16,6 +17,30 @@ export function useDebouncedValue<T>(value: T, ms = 300): T {
     return () => window.clearTimeout(t);
   }, [value, ms]);
   return v;
+}
+
+/**
+ * Página que ficou vazia depois de uma remoção (ou de outro admin mexer): volta para a última página que tem linhas,
+ * em vez de mostrar "vazio" com registros no servidor. Devolve a página certa ou `null` quando está tudo bem.
+ */
+export function clampPage(page: number, total: number, rows: number, size = PAGE_SIZE): number | null {
+  if (page <= 1 || rows > 0 || total <= 0) return null;
+  const last = Math.max(1, Math.ceil(total / size));
+  return last < page ? last : null;
+}
+export function usePageClamp(page: number, total: number | undefined, rows: number | undefined, setPage: (p: number) => void, size = PAGE_SIZE) {
+  useEffect(() => {
+    if (total === undefined || rows === undefined) return;
+    const next = clampPage(page, total, rows, size);
+    if (next !== null) setPage(next);
+  }, [page, total, rows, size, setPage]);
+}
+
+/** Erro de leitura em português. As RPCs antigas do anti-fraude recusam com "forbidden", que o tradutor geral não conhece. */
+export function riskError(e: unknown, fallback = "Tente de novo em instantes."): string {
+  const msg = e && typeof e === "object" && "message" in e ? String((e as { message?: unknown }).message ?? "") : String(e ?? "");
+  if (/^\s*forbidden\s*$/i.test(msg)) return "Só administradores veem isto. Entre de novo com uma conta de administrador.";
+  return friendlyError(e, fallback);
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -58,6 +83,8 @@ export interface BlacklistItem {
   id: string; entry_type: string; entry_value: string; reason: string; is_active: boolean;
   created_at: string; updated_at: string; added_by_name: string | null;
 }
+/** Data do último bloqueio (o dado reativado guarda a data nova em `updated_at`) ou da remoção. */
+export const blacklistWhen = (b: Pick<BlacklistItem, "is_active" | "created_at" | "updated_at">) => (b.updated_at || b.created_at);
 export interface BlacklistSummary { all: number; active: number; removed: number }
 export type BlacklistStatus = "active" | "removed" | "all";
 export const parseBlacklistPage = (raw: unknown) => page<BlacklistItem, BlacklistSummary>(raw,
@@ -82,7 +109,8 @@ export const parseRadarPage = (raw: unknown) => page<RadarItem, RadarSummary>(ra
   (s) => ({ sellers: num(s.sellers), high: num(s.high), watch: num(s.watch), ok: num(s.ok), few: num(s.few), sales: num(s.sales), chargebacks: num(s.chargebacks), chargeback_amount: num(s.chargeback_amount) }));
 
 export const levelLabel = (l: RadarLevel) => ({ high: "Em risco", watch: "Atenção", ok: "Em dia", few: "Poucas vendas" })[l];
-export const levelTone = (l: RadarLevel): "destructive" | "warning" | "success" | "muted" => ({ high: "destructive", watch: "warning", ok: "success", few: "muted" } as const)[l];
+export const levelTone = (l: RadarLevel): "bad" | "warn" | "good" | "neutral" => ({ high: "bad", watch: "warn", ok: "good", few: "neutral" } as const)[l];
+export const windowLabel = (d: RadarWindow) => (d === 365 ? "1 ano" : `${d} dias`);
 export const pct = (n: number) => `${n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 export const plural = (n: number, one: string, many: string) => `${n.toLocaleString("pt-BR")} ${n === 1 ? one : many}`;
 
@@ -169,15 +197,18 @@ export function validateDraft(r: VelocityRule, d: RuleDraft): { error: string | 
 export type TrailType = "all" | "blacklist" | "velocity" | "manual";
 export interface TrailItem {
   id: string; created_at: string; block_type: string; block_reason: string; matched_type: string | null; matched_value: string | null;
-  customer_email: string | null; customer_document: string | null; customer_ip: string | null; seller_name: string | null;
+  customer_email: string | null; customer_document: string | null; customer_ip: string | null; seller_user_id: string | null; seller_name: string | null;
   product_name: string | null; outcome: "blocked" | "flagged";
 }
 export interface TrailSummary { all: number; blacklist: number; velocity: number; manual: number; today: number }
 export const parseTrailPage = (raw: unknown) => page<TrailItem, TrailSummary>(raw,
   (r) => ({ id: str(r.id), created_at: str(r.created_at), block_type: str(r.block_type), block_reason: str(r.block_reason), matched_type: strOrNull(r.matched_type),
     matched_value: strOrNull(r.matched_value), customer_email: strOrNull(r.customer_email), customer_document: strOrNull(r.customer_document),
-    customer_ip: strOrNull(r.customer_ip), seller_name: strOrNull(r.seller_name), product_name: strOrNull(r.product_name), outcome: r.outcome === "flagged" ? "flagged" : "blocked" }),
+    customer_ip: strOrNull(r.customer_ip), seller_user_id: strOrNull(r.seller_user_id), seller_name: strOrNull(r.seller_name), product_name: strOrNull(r.product_name), outcome: r.outcome === "flagged" ? "flagged" : "blocked" }),
   (s) => ({ all: num(s.all), blacklist: num(s.blacklist), velocity: num(s.velocity), manual: num(s.manual), today: num(s.today) }));
+
+/** "5 em 10 minutos": o limite da regra numa linha. */
+export const ruleLimit = (r: Pick<VelocityRule, "max_attempts" | "time_window_minutes">) => `${r.max_attempts.toLocaleString("pt-BR")} em ${fmtWindow(r.time_window_minutes)}`;
 
 export const trailTypeLabel = (t: string) => ({ blacklist: "Blacklist", velocity: "Velocidade", manual: "Manual" } as Record<string, string>)[t] ?? "Outro";
 /** "email = x@y.com" / "regra: Cartões recusados" em português simples. */

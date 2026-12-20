@@ -893,3 +893,39 @@ Menus do Radix nos testes: abrir com `keyDown Enter` em loop (`openMenu`), como 
 ## Pendente na casca (congelada)
 `AdminDashboard.tsx`: pôr `settings`, `acquirers-panel`, `fin-metrics` em `MIGRATED_TABS` e trocar o bloco de
 `fin-metrics` (cabeçalho antigo + `m.FinancialMetricsPanel`) pelo default `FinancialMetricsTab`.
+
+
+## Antifraude e Abuso e logins no kit novo (área admin-risco)
+
+Arquivos: `src/pages/admin/tabs/AdminRiskComplianceTab.tsx`, `src/pages/admin/tabs/AdminAbuseMetricsTab.tsx`, `src/features/admin-antifraud/` (`BlacklistPanel`, `AddBlacklistDialog`, `RadarPanel`, `VelocityPanel`, `TrailPanel`, `SecurityFindingsPanel`, `antifraudModel.ts`, `risk.css` novo com prefixo `rk-`), `src/features/admin-abuse/` (`ActivityPanel` virou o gráfico, `WaitingPanel` (+ `useWaiting`), `IpsPanel`, `BlockIpDialog`, `abuseModel.ts`, `useAbuseActions`). Testes: `src/test/admin-antifraud.test.tsx` (58) e `src/test/admin-abuse.test.tsx` (34). Capturas: `/home/claude/capturas/admin-risco-*.png`.
+
+## Como as telas funcionam
+- **Antifraude** (`risk-compliance`): `AdminPage` "Antifraude", ação principal "Bloquear um dado" (o popup `AddBlacklistDialog` mora na aba e as visões pedem com `onBlock(preset)`). Quatro números clicáveis (cada um abre a visão de onde vem). Aviso de uma linha enquanto `defaultCheckoutProcessor.available` for falso (remova quando o checkout cobrar). Cinco abas em `?visao=` (`blacklist` padrão, `radar`, `regras`, `trilha`, `achados`).
+- **Abuso e logins** (`abuse-metrics`): janela (1 h a 7 dias) no cabeçalho, quatro números, abas `?visao=` (`espera` padrão, `ips`) e o gráfico embaixo. "Em espera" (selo, número e aba) sai de `get_admin_abuse_waiting`, relida a cada 30 s; o resumo só cobre enquanto a lista não chegou.
+- O "Atualizar" do cabeçalho relê todas as consultas (bug 4 da revisão) e nenhuma visão tem botão próprio.
+- Fichas: Blacklist (dado, motivo, último bloqueio, "Na trilha de bloqueios" = `get_admin_fraud_trail` com `_search` = valor e `_type` blacklist, 5 itens), Chargeback por seller (taxa, frase da faixa, Congelar/Descongelar, "Abrir ficha do seller" = `SellerSheet`), Regra (interruptor e campos só aqui, aviso de alteração não salva), Registro da trilha (menu "Bloquear este e-mail/IP", "Abrir ficha do seller" por `seller_user_id`), Achado (descrição, evidências `evidence.notes`, conclusão, recomendações, Analisar e Marcar como resolvido).
+
+## Regras que não podem afrouxar
+- Senha (`useSensitiveConfirm`): remover da blacklist, congelar e descongelar saldo (o servidor exige desde `20261220030000`), salvar regra, liberar login travado ou IP. Bloquear um dado e pôr IP em quarentena NÃO pedem senha (decisão S39 de `banco-bugs.md`: restringir vale na hora, liberar pede senha). O `AGENTS.md` diz "todas com senha": corrigir.
+- Nenhuma escrita direta em `global_blacklist`, `velocity_rules`, `fraud_logs` (fechadas em `20261220040000`). A regra é LIDA direto (`select` de admin continua permitido). `security_findings` ainda é escrito direto (insert e update de resolver).
+- A auditoria do bloquear, congelar e salvar regra é da RPC (`admin_audit`): as gravações `logAdminAction(... _ui)` da tela saíram.
+- `ErrorBlock` (em `BlacklistPanel.tsx`) e `useDebouncedValue` (em `antifraudModel.ts`) são usados por ~30 telas fora da área: não mude nem mova sem o coordenador. `AddBlacklistDialog` (`open`, `preset`, `onClose`) é usado pela ficha do seller.
+
+## Consertos de tela (com teste)
+- Página que ficou vazia volta para a última com linhas (`clampPage`/`usePageClamp`): blacklist, radar, trilha, IPs.
+- Data do bloqueio = `updated_at` (dado reativado mostrava a do primeiro bloqueio). A ORDEM da lista continua sendo do servidor.
+- `riskError` traduz o `forbidden` das RPCs antigas.
+- Gráfico do abuso em blocos de 1/3/6 horas (`bucketHourly`, alinhado ao relógio de Brasília): 7 dias não estoura mais.
+- Quarentena que não acaba hoje mostra o dia (`untilLabel`).
+- Achados: filtro Pendentes/Resolvidos/Todos, evidências visíveis, ids em análise num conjunto (dois achados ao mesmo tempo), "analisando" há mais de 5 min (`STUCK_MS`, por `updated_at`) libera nova análise, "Marcar como resolvido" desligado durante a análise.
+- Botões sem nome viram "este seller" (não "null").
+
+## Armadilhas
+- `IdentityCell` corta com reticências: texto que precisa quebrar (frase da regra, motivo da trilha) usa `.rk-two`.
+- `.au-sheet-sec > p` pinta todo `<p>` de cinza: `.rk-text`, `.rk-meta`, `.rk-none` repetem o seletor.
+- `cardMeta` sempre renderiza (some por CSS no computador): nos testes use `getAllByText` para a etiqueta de situação.
+- Radix Select no jsdom: o teste da janela do abuso põe `hasPointerCapture`/`scrollIntoView` no protótipo e abre com Enter.
+- Enquanto as duas abas não estiverem em `MIGRATED_TABS`, a casca as embrulha em `.admin-shell au-page` e o respiro lateral sai em dobro (64px em vez de 32px).
+
+## Como testar
+`/home/claude/bin/testes src/test/admin-antifraud.test.tsx src/test/admin-abuse.test.tsx`; capturas com `?tab=risk-compliance&visao=radar|regras|trilha|achados` e `?tab=abuse-metrics&visao=ips`. Mock do preview: a trilha `f1` agora traz `matched_value: "***8901"` (como o banco devolve desde `20261220130000`).

@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ChoiceGrid, DialogBody, DialogError, DialogFoot, DialogHead, FormField, dialogBox } from "@/components/seller-ui/form";
-import { logAdminAction } from "@/lib/auditLog";
 import { friendlyError } from "@/lib/friendlyError";
 import { ENTRY_TYPES, checkBlacklistInput, entryLabel, type EntryType } from "./antifraudModel";
 
@@ -33,9 +32,9 @@ export function AddBlacklistDialog({ open, preset, onClose }: { open: boolean; p
     },
     onSuccess: (data) => {
       toast.success(data?.reactivated ? `${entryLabel(type)} bloqueado de novo.` : `${entryLabel(type)} adicionado à blacklist.`);
-      void logAdminAction("add_blacklist_ui", "global_blacklist", data?.entry_value ?? "", { entry_type: type });
       void qc.invalidateQueries({ queryKey: ["admin-blacklist"] });
       void qc.invalidateQueries({ queryKey: ["admin-antifraud-overview"] });
+      // a auditoria (`add_blacklist`) é gravada pela própria RPC
       onClose();
     },
     onError: (e) => setServerError(friendlyError(e, "Não foi possível adicionar. Nada foi bloqueado.")),

@@ -1,0 +1,44 @@
+/* Antifraude e Abuso e logins (prefixo rk-). Só tokens do kit (--au-*): claro e escuro saem dos mesmos nomes. */
+
+/* Texto livre da ficha (descrição, motivo, conclusão da IA). Mais peso que `.au-sheet-sec > p` do kit. */
+.rk-text, .au-sheet-sec > p.rk-text { margin: 0; font-size: 14px; line-height: 1.55; color: var(--au-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rk-meta, .au-sheet-sec > p.rk-meta { margin: 8px 0 0; font-size: 12.5px; color: var(--au-soft); }
+.rk-none, .au-sheet-sec > p.rk-none { margin: 0; font-size: 13.5px; color: var(--au-soft); }
+.rk-gap { margin-top: 16px; }
+
+/* Linha de duas peças na célula (etiqueta + apoio, duas etiquetas). */
+.rk-stack { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.rk-sub { display: block; margin-top: 2px; font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rk-wrap { display: block; max-width: 40ch; overflow-wrap: anywhere; }
+.rk-code { font-variant-numeric: tabular-nums; letter-spacing: .01em; overflow-wrap: anywhere; }
+.rk-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rk-num[data-tone="bad"] { color: var(--au-bad); font-weight: 700; }
+.rk-num[data-tone="warn"] { color: var(--au-warn); font-weight: 700; }
+
+/* Lista curta dentro da ficha (registros da trilha, recomendações). */
+.rk-list { margin: 0; padding: 0; list-style: none; }
+.rk-list > li { padding: 10px 0; }
+.rk-list > li + li { border-top: 1px solid hsl(var(--border) / .6); }
+.rk-list b { display: block; font-size: 13.5px; font-weight: 600; color: var(--au-ink); overflow-wrap: anywhere; }
+.rk-list span { display: block; margin-top: 2px; font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.rk-list p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--au-ink); overflow-wrap: anywhere; }
+.rk-list p + p { color: var(--au-soft); font-size: 13px; }
+.rk-recs > li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; }
+.rk-recs i { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--au-r-tag); background: hsl(var(--muted)); font-style: normal; font-size: 12.5px; font-weight: 700; color: var(--au-ink); font-variant-numeric: tabular-nums; }
+
+/* Campos da regra dentro da ficha. */
+.rk-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (min-width: 640px) { .rk-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rk-fields > .rk-full { grid-column: 1 / -1; } }
+.rk-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 0 16px; }
+.rk-switch b { display: block; font-size: 14px; font-weight: 600; color: var(--au-ink); }
+.rk-switch span { display: block; margin-top: 2px; font-size: 12.5px; color: var(--au-soft); }
+.rk-preview { margin: 16px 0 0; padding: 12px 14px; border-radius: var(--au-r-field); background: hsl(var(--muted) / .55); font-size: 13.5px; line-height: 1.5; color: var(--au-ink); }
+.rk-preview small { display: block; margin-bottom: 2px; font-size: 12.5px; color: var(--au-soft); }
+
+/* Gráfico de tentativas (Abuso e logins). */
+.rk-chart { height: 200px; }
+
+/* Duas linhas que quebram (o `IdentityCell` corta com reticências): frase da regra, motivo do bloqueio. */
+.rk-two { display: block; min-width: 0; max-width: 46ch; }
+.rk-two > b { display: block; font-size: 13.5px; font-weight: 600; color: var(--au-ink); overflow-wrap: anywhere; }
+.rk-two > span { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--au-soft); overflow-wrap: anywhere; }

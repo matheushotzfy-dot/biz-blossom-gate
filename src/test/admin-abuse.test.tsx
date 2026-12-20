@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 
 type Res = { data?: unknown; error?: unknown };
 const rpc = vi.fn();
@@ -25,7 +26,7 @@ import { ActivityPanel } from "@/features/admin-abuse/ActivityPanel";
 import { WaitingPanel } from "@/features/admin-abuse/WaitingPanel";
 import { IpsPanel } from "@/features/admin-abuse/IpsPanel";
 import {
-  blockReasonLabel, checkBlockReason, clockLabel, durationLabel, endpointLabel, eventLabel, hourLabel, hoursLabel, lastLabel, parseIps, parseOverview, parseWaiting,
+  blockReasonLabel, bucketHourly, bucketSize, checkBlockReason, untilLabel, clockLabel, durationLabel, endpointLabel, eventLabel, hourLabel, hoursLabel, lastLabel, parseIps, parseOverview, parseWaiting,
   peakOf, scopeLabel, shortHash, timeLeft,
 } from "@/features/admin-abuse/abuseModel";
 
@@ -62,9 +63,9 @@ const defaultIps = () => ipsPage([ipRow(HASH_A), ipRow(HASH_B, { events: 8, fail
 const handlers: Record<string, (a: Record<string, unknown>) => Res> = {};
 const calls = (name: string) => rpc.mock.calls.filter((c) => c[0] === name).map((c) => c[1] as Record<string, unknown>);
 
-function wrap(ui: React.ReactElement) {
+function wrap(ui: React.ReactElement, url = "/") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  return render(<MemoryRouter initialEntries={[url]}><QueryClientProvider client={client}>{ui}</QueryClientProvider></MemoryRouter>);
 }
 
 beforeEach(() => {
@@ -164,55 +165,79 @@ describe("abuseModel", () => {
   });
 });
 
-/* ───────── atividade ───────── */
-
-describe("ActivityPanel", () => {
-  it("mostra a hora mais movimentada, o que e onde aconteceu", () => {
-    render(<ActivityPanel o={parseOverview(overview())} hours={24} />);
-    expect(screen.getByText(/Tentativas de login com erro nas últimas 24 horas,/)).toBeTruthy();
-    expect(screen.getByText("14 eventos")).toBeTruthy();
-    expect(screen.getByText(/25\/11 08h\./)).toBeTruthy();
-    expect(screen.getByText("E-mail ou senha errados")).toBeTruthy();
-    expect(screen.getByText("Barrado por excesso de tentativas")).toBeTruthy();
-    expect(screen.getByText("Login de vendedores e alunos")).toBeTruthy();
-    expect(screen.getByText("(85%)")).toBeTruthy();
-    expect(screen.getByText("(15%)")).toBeTruthy();
-    expect(screen.getByRole("img", { name: /Eventos por hora, de 25\/11 07h até 25\/11 09h/ })).toBeTruthy();
+describe("abuseModel, consertos da revisão", () => {
+  it("quarentena que não acaba hoje mostra o dia", () => {
+    const now = Date.parse("2026-11-25T12:00:00Z"); // 09:00 em Brasília
+    expect(untilLabel("2026-11-25T13:05:00Z", now)).toBe("10:05");
+    expect(untilLabel("2026-11-26T13:05:00Z", now)).toBe("26/11 10:05");
+    expect(untilLabel("lixo", now)).toBe("—");
   });
 
-  it("sem tentativas mostra um vazio que explica o que fazer aparecer ali", () => {
+  it("janelas longas juntam as horas em blocos alinhados ao relógio de Brasília (o gráfico cabe em qualquer largura)", () => {
+    expect(bucketSize(1)).toBe(1); expect(bucketSize(24)).toBe(1); expect(bucketSize(72)).toBe(3); expect(bucketSize(168)).toBe(6);
+    // 7 dias = 169 horas viram no máximo 30 blocos de 6 horas
+    const start = Date.parse("2026-11-18T12:00:00Z");
+    const week = Array.from({ length: 169 }, (_, i) => ({ bucket: new Date(start + i * 3600000).toISOString(), count: 1 }));
+    const rows = bucketHourly(week, 168);
+    expect(rows.length).toBeLessThanOrEqual(30);
+    expect(rows.reduce((n, r) => n + r.count, 0)).toBe(169);
+    expect(rows[0]).toMatchObject({ label: "18/11 06h", range: "18/11 06h às 12h" });
+    // por hora, cada bucket fica sozinho
+    const day = bucketHourly([{ bucket: "2026-11-25T11:00:00Z", count: 3 }, { bucket: "2026-11-25T12:00:00Z", count: 4 }], 24);
+    expect(day).toEqual([
+      { bucket: "2026-11-25T11:00:00Z", label: "25/11 08h", range: "25/11 08h às 08h59", count: 3 },
+      { bucket: "2026-11-25T12:00:00Z", label: "25/11 09h", range: "25/11 09h às 09h59", count: 4 },
+    ]);
+  });
+});
+
+/* ───────── gráfico ───────── */
+
+describe("ActivityPanel", () => {
+  it("diz a hora mais movimentada e de onde vêm os dados", () => {
+    render(<ActivityPanel o={parseOverview(overview())} hours={24} />);
+    expect(screen.getByText("Tentativas por hora")).toBeTruthy();
+    expect(screen.getByText(/Hora mais movimentada: 14 tentativas em 25\/11 08h/)).toBeTruthy();
+    expect(screen.getByText(/Só o login de sellers e alunos registra aqui/)).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Tentativas por hora, 25\/11 07h até 25\/11 09h/ })).toBeTruthy();
+  });
+
+  it("em 7 dias o título diz o tamanho do bloco", () => {
+    render(<ActivityPanel o={parseOverview(overview())} hours={168} />);
+    expect(screen.getByText("Tentativas a cada 6 horas")).toBeTruthy();
+  });
+
+  it("sem tentativas mostra um vazio que explica", () => {
     render(<ActivityPanel o={parseOverview(overview({ total: 0, failed: 0, rate_limited: 0, by_type: [], by_endpoint: [], hourly: [] }))} hours={1} />);
     expect(screen.getByText("Nenhuma tentativa com erro")).toBeTruthy();
-    expect(screen.queryByText("O que aconteceu")).toBeNull();
+    expect(screen.getByText(/na última hora/)).toBeTruthy();
   });
 });
 
 /* ───────── em espera agora ───────── */
 
 describe("WaitingPanel", () => {
-  it("lista logins travados e IPs em quarentena, com o IP só como código", async () => {
+  it("lista logins travados e IPs em quarentena numa tabela, com o IP só como código", async () => {
     handlers.get_admin_abuse_waiting = () => ({ data: waiting() });
     wrap(<WaitingPanel />);
-    expect(await screen.findByText("marina.duarte@exemplo.com")).toBeTruthy();
-    expect(screen.getByText("Área do vendedor")).toBeTruthy();
-    expect(screen.getByText(/5 erros seguidos/)).toBeTruthy();
-    expect(screen.getByText("IP d38cf9763f4e…")).toBeTruthy();
-    expect(screen.getByText(/20 erros seguidos/)).toBeTruthy();
-    expect(screen.getByText("Logins travados (2)")).toBeTruthy();
-    expect(screen.getByText("IPs em quarentena (1)")).toBeTruthy();
-    expect(screen.getByText("9a1b3c5d7e9f…")).toBeTruthy();
-    expect(screen.getByText("Manual")).toBeTruthy();
-    expect(screen.getByText(/tentando senhas de várias contas/)).toBeTruthy();
-    expect(screen.getAllByText(/faltam \d+ min/).length).toBe(3);
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("marina.duarte@exemplo.com")).toBeTruthy();
+    expect(within(table).getByText("Área do vendedor")).toBeTruthy();
+    expect(within(table).getByText("5 erros seguidos")).toBeTruthy();
+    expect(within(table).getByText("IP d38cf9763f4e…")).toBeTruthy();
+    expect(within(table).getByText("20 erros seguidos")).toBeTruthy();
+    expect(within(table).getByText("IP 9a1b3c5d7e9f…")).toBeTruthy();
+    expect(within(table).getAllByText("Quarentena manual").length).toBeGreaterThan(0);
+    expect(within(table).getByText("tentando senhas de várias contas")).toBeTruthy();
+    expect(within(table).getAllByText(/faltam \d+ min/).length).toBe(3);
     expect(document.body.textContent).not.toContain(HASH_A);
   });
 
   it("bloqueio automático aparece traduzido", async () => {
     handlers.get_admin_abuse_waiting = () => ({ data: waiting({ lockouts: [], blocks: [{ id: "b2", ip_hash: HASH_C, endpoint: "gated-login", reason: "Auto-block: 120 events in 10s", blocked_until: inMin(10), created_at: inMin(-5) }] }) });
     wrap(<WaitingPanel />);
-    expect(await screen.findByText("Automático")).toBeTruthy();
-    expect(screen.getByText(/120 tentativas em 10 segundos/)).toBeTruthy();
-    expect(screen.getByText("Nenhum login travado.")).toBeTruthy();
+    expect((await screen.findAllByText("Quarentena automática")).length).toBeGreaterThan(0);
+    expect(screen.getByText("120 tentativas em 10 segundos")).toBeTruthy();
   });
 
   it("liberar um IP: motivo, senha de novo e só então a chamada, com os argumentos certos", async () => {
@@ -252,7 +277,7 @@ describe("WaitingPanel", () => {
     expect(confirmSpy).toHaveBeenCalledWith("Liberar o login travado de marina.duarte@exemplo.com.");
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Login liberado."));
 
-    fireEvent.click(screen.getByRole("button", { name: "Liberar o login de IP d38cf9763f4e…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Liberar o login do IP d38cf9763f4e…" }));
     await waitFor(() => expect(calls("admin_release_login_lockout")).toHaveLength(2));
     expect(calls("admin_release_login_lockout")[1]).toEqual({ _kind: "ip", _scope: null, _email: null, _ip_hash: HASH_A, _reason: "pediu ajuda pelo suporte" });
   });
@@ -288,12 +313,11 @@ describe("IpsPanel", () => {
     wrap(<IpsPanel hours={72} />);
     const table = await screen.findByRole("table");
     expect(calls("get_admin_abuse_ips")[0]).toEqual({ _hours: 72, _search: null, _page: 1, _page_size: 25 });
-    expect(screen.getByText(/com erro nos últimos 3 dias\./)).toBeTruthy();
     expect(within(table).getByText("d38cf9763f4e…")).toBeTruthy();
     expect(within(table).getByText("15 com erro, 4 barradas")).toBeTruthy();
     expect(within(table).getByText("8 com erro")).toBeTruthy();
-    expect(within(table).getByText(/Em quarentena até/)).toBeTruthy();
-    expect(screen.getByText(/3 IPs no período, 1 em quarentena\./)).toBeTruthy();
+    expect(within(table).getAllByText(/Em quarentena até/).length).toBeGreaterThan(0);
+    expect(screen.getByText("3 IPs nos últimos 3 dias, 1 em quarentena")).toBeTruthy();
     expect(document.body.textContent).not.toContain(HASH_A);
   });
 
@@ -330,7 +354,7 @@ describe("IpsPanel", () => {
     handlers.admin_abuse_block_ip = () => ({ data: null, error: null });
     wrap(<IpsPanel hours={24} />);
     await screen.findByRole("table");
-    fireEvent.click(screen.getAllByRole("button", { name: "Colocar o IP d38cf9763f4e… em quarentena" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Colocar o IP d38cf9763f4e… em quarentena" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Colocar este IP em quarentena")).toBeTruthy();
     expect(within(dialog).getByText("IP d38cf9763f4e…")).toBeTruthy();
@@ -356,7 +380,7 @@ describe("IpsPanel", () => {
     handlers.admin_abuse_block_ip = () => ({ data: null, error: { message: "Este IP já está em quarentena." } });
     wrap(<IpsPanel hours={24} />);
     await screen.findByRole("table");
-    fireEvent.click(screen.getAllByRole("button", { name: /Colocar o IP 00ff11ee22dd… em quarentena/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Colocar o IP 00ff11ee22dd… em quarentena/ }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/Motivo/), { target: { value: "teste" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Bloquear IP" }));
@@ -369,7 +393,7 @@ describe("IpsPanel", () => {
     handlers.get_admin_abuse_ips = () => ({ data: defaultIps() });
     wrap(<IpsPanel hours={24} />);
     await screen.findByRole("table");
-    fireEvent.click(screen.getAllByRole("button", { name: /Colocar o IP d38cf9763f4e…/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Colocar o IP d38cf9763f4e…/ }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -407,58 +431,61 @@ describe("AdminAbuseMetricsTab", () => {
     for (const [k, v] of Object.entries(over)) handlers[k] = typeof v === "function" ? v : () => v;
   };
 
-  it("mostra o estado geral, os números e a atividade", async () => {
+  it("mostra o estado geral, os números, a lista de espera e o gráfico", async () => {
     setup();
     wrap(<AdminAbuseMetricsTab />);
     expect(await screen.findByText("3 em espera agora")).toBeTruthy();
     expect(screen.getAllByText("52").length).toBeGreaterThan(0);
     expect(screen.getByText("nas últimas 24 horas")).toBeTruthy();
-    expect(screen.getByText("tentativas depois do limite")).toBeTruthy();
+    expect(screen.getByText("Tentativas depois do limite")).toBeTruthy();
     expect(screen.getByText("11 e-mails tentados")).toBeTruthy();
     expect(screen.getByText("2 logins, 1 IP")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Em espera agora · 3" })).toBeTruthy();
-    expect(await screen.findByText(/Hora mais movimentada/)).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Em espera agora 3" }).getAttribute("aria-selected")).toBe("true");
+    expect(await screen.findByText("marina.duarte@exemplo.com")).toBeTruthy();
+    expect(screen.getByText(/Hora mais movimentada/)).toBeTruthy();
     expect(calls("get_admin_abuse_overview")[0]).toEqual({ _hours: 24 });
   });
 
-  it("sem nada travado o selo diz isso", async () => {
-    setup({ get_admin_abuse_overview: { data: overview({ blocks_active: 0, lockouts_active: 0 }) } });
+  it("a contagem de espera vem da lista relida (o resumo pode estar velho)", async () => {
+    setup({ get_admin_abuse_overview: { data: overview({ blocks_active: 4, lockouts_active: 9 }) }, get_admin_abuse_waiting: { data: waiting({ lockouts: [], blocks: [] }) } });
     wrap(<AdminAbuseMetricsTab />);
     expect(await screen.findByText("Nada travado agora")).toBeTruthy();
     expect(screen.getByText("0 logins, 0 IPs")).toBeTruthy();
+    expect(screen.queryByText(/13 em espera/)).toBeNull();
   });
 
-  it("trocar a janela consulta de novo com as horas certas", async () => {
+  it("a aba de IPs vem da URL e o número 'IPs diferentes' leva a ela", async () => {
+    setup();
+    wrap(<AdminAbuseMetricsTab />, "/?visao=ips");
+    expect(await screen.findByText("15 com erro, 4 barradas")).toBeTruthy();
+    expect(calls("get_admin_abuse_ips")[0]._hours).toBe(24);
+    fireEvent.click(screen.getByRole("button", { name: /Em espera agora/ }));
+    expect(await screen.findByText("marina.duarte@exemplo.com")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /IPs diferentes/ }));
+    expect(await screen.findByText("15 com erro, 4 barradas")).toBeTruthy();
+  });
+
+  it("trocar a janela no cabeçalho consulta de novo com as horas certas", async () => {
+    const proto = Element.prototype as unknown as Record<string, unknown>;
+    proto.hasPointerCapture ??= () => false; proto.releasePointerCapture ??= () => undefined; proto.scrollIntoView ??= () => undefined;
     setup();
     wrap(<AdminAbuseMetricsTab />);
     await screen.findByText("3 em espera agora");
-    fireEvent.click(screen.getByRole("button", { name: "7 dias" }));
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Janela dos números" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Últimos 7 dias" }));
     await waitFor(() => expect(calls("get_admin_abuse_overview").some((c) => c._hours === 168)).toBe(true));
     expect(await screen.findByText("nos últimos 7 dias")).toBeTruthy();
-  });
-
-  it("troca de seção abre Em espera agora e IPs mais ativos", async () => {
-    setup();
-    wrap(<AdminAbuseMetricsTab />);
-    await screen.findByText("3 em espera agora");
-    fireEvent.click(screen.getByRole("button", { name: "Em espera agora · 3" }));
-    expect(await screen.findByText("Logins travados (2)")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "IPs mais ativos" }));
-    expect(await screen.findByRole("table")).toBeTruthy();
-    expect(calls("get_admin_abuse_ips")[0]._hours).toBe(24);
   });
 
   it("falha no resumo mostra “Indisponível” em vez de zeros e permite tentar de novo", async () => {
     let fail = true;
     setup({ get_admin_abuse_overview: () => (fail ? { data: null, error: { message: "Falha de rede." } } : { data: overview() }) });
     wrap(<AdminAbuseMetricsTab />);
-    expect(await screen.findByText("Não foi possível carregar o resumo.")).toBeTruthy();
-    expect(screen.getAllByText("Indisponível")).toHaveLength(4);
-    expect(screen.getByText("Não foi possível carregar")).toBeTruthy();
-    expect(screen.queryByText("Nada travado agora")).toBeNull();
+    expect(await screen.findByText(/Não foi possível carregar o resumo/)).toBeTruthy();
+    expect(screen.getAllByText("Indisponível")).toHaveLength(3);
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
-    expect(await screen.findByText("3 em espera agora")).toBeTruthy();
-    expect(screen.queryByText("Não foi possível carregar o resumo.")).toBeNull();
+    expect(await screen.findByText("Tentativas depois do limite")).toBeTruthy();
+    expect(screen.queryByText(/Não foi possível carregar o resumo/)).toBeNull();
   });
 });

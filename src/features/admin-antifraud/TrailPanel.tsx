@@ -1,20 +1,37 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { FileWarning, Loader2, Search, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import AdminPager from "@/components/admin/AdminPager";
-import { fmtDateTime } from "@/features/admin-finance/format";
-import { cn } from "@/lib/utils";
+import { Ban, FileWarning, UserRound } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { PremiumEmpty, PremiumPanel, PremiumSegmented } from "@/pages/admin/tabs/AdminPremium";
-import { ErrorBlock } from "./BlacklistPanel";
-import { PAGE_SIZE, parseTrailPage, trailMatch, trailTypeLabel, useDebouncedValue, type TrailItem, type TrailType } from "./antifraudModel";
+import { SellerSheet } from "@/features/admin-finance/SellerSheet";
+import { fmtDateTime } from "@/features/admin-finance/format";
+import {
+  AdminButton, DataTable, DetailSheet, EmptyState, IdentityCell, InfoList, Pager, ResultCount, RowMenu, SearchInput, Segmented, SheetSection, StatusBadge, Toolbar,
+  count, useLastValue, type Column, type RowMenuItem,
+} from "@/features/admin-ui";
+import type { BlacklistPreset } from "./AddBlacklistDialog";
+import { PAGE_SIZE, parseTrailPage, riskError, trailMatch, trailTypeLabel, useDebouncedValue, usePageClamp, type TrailItem, type TrailType } from "./antifraudModel";
+import "./risk.css";
 
-export function TrailPanel() {
+const outcome = (t: TrailItem) => (t.outcome === "blocked" ? { tone: "bad" as const, label: "Barrada" } : { tone: "warn" as const, label: "Só registrada" });
+const isIp = (v: string | null) => !!v && (/^\d{1,3}(\.\d{1,3}){3}$/.test(v) || /^[0-9a-f:]+$/i.test(v));
+
+/** O que dá para fazer a partir de um registro: bloquear o e-mail ou o IP (popup já preenchido) e abrir o seller. */
+function trailActions(t: TrailItem, onBlock: (p: BlacklistPreset) => void, onSeller: (id: string) => void): RowMenuItem[] {
+  const items: RowMenuItem[] = [];
+  if (t.customer_email) items.push({ label: "Bloquear este e-mail", icon: Ban, onSelect: () => onBlock({ type: "email", value: t.customer_email! }) });
+  if (isIp(t.customer_ip)) items.push({ label: "Bloquear este IP", icon: Ban, onSelect: () => onBlock({ type: "ip", value: t.customer_ip! }) });
+  if (t.seller_user_id) items.push({ label: "Abrir ficha do seller", icon: UserRound, separatorBefore: items.length > 0, onSelect: () => onSeller(t.seller_user_id!) });
+  return items;
+}
+
+/** Trilha de bloqueios: cada compra que a blacklist ou uma regra barrou ou só registrou. Só leitura; o documento vem mascarado do servidor. */
+export function TrailPanel({ onBlock }: { onBlock: (preset: BlacklistPreset) => void }) {
   const [type, setType] = useState<TrailType>("all");
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search.trim());
   const [page, setPage] = useState(1);
+  const [open, setOpen] = useState<TrailItem | null>(null);
+  const [sellerId, setSellerId] = useState<string | null>(null);
 
   const q = useQuery({
     queryKey: ["admin-fraud-trail", debounced, type, page],
@@ -27,108 +44,92 @@ export function TrailPanel() {
   });
   const items = q.data?.items ?? [];
   const total = q.data?.total ?? 0;
-  const summary = q.data?.summary;
+  const s = q.data?.summary;
+  usePageClamp(page, q.data?.total, q.data?.items.length, setPage);
 
-  const filtersActive = type !== "all" || !!debounced;
+  const filtersActive = type !== "all" || !!search.trim();
   const clear = () => { setType("all"); setSearch(""); setPage(1); };
-  const withCount = (label: string, n?: number) => (n === undefined ? label : `${label} · ${n.toLocaleString("pt-BR")}`);
-  const pills = useMemo<{ value: TrailType; label: string }[]>(() => [
-    { value: "all", label: withCount("Todos", summary?.all) },
-    { value: "blacklist", label: withCount("Blacklist", summary?.blacklist) },
-    { value: "velocity", label: withCount("Velocidade", summary?.velocity) },
-    ...(summary && summary.manual > 0 ? [{ value: "manual" as const, label: withCount("Manuais", summary.manual) }] : []),
-  ], [summary]);
+  const block = (p: BlacklistPreset) => { setOpen(null); onBlock(p); };
+
+  const columns: Column<TrailItem>[] = [
+    {
+      key: "buyer", header: "Comprador",
+      cell: (t) => <IdentityCell primary={t.customer_email || "E-mail não informado"} secondary={<span className="rk-code">{[t.customer_document, t.customer_ip].filter(Boolean).join(", ") || "Sem documento nem IP"}</span>} />,
+    },
+    { key: "why", header: "O que barrou", cell: (t) => <span className="rk-two"><b>{t.block_reason}</b><span>{trailTypeLabel(t.block_type)}, {trailMatch(t)}</span></span> },
+    { key: "out", header: "Resultado", card: "hide", cell: (t) => <StatusBadge tone={outcome(t).tone}>{outcome(t).label}</StatusBadge> },
+    { key: "where", header: "Seller e produto", cell: (t) => <IdentityCell primary={t.seller_name || "Seller não identificado"} secondary={t.product_name ?? undefined} /> },
+    { key: "when", header: "Quando", align: "end", tabular: true, soft: true, card: "aside", cell: (t) => fmtDateTime(t.created_at) },
+    { key: "act", header: "", align: "end", cell: (t) => <RowMenu label={`Mais ações do registro de ${t.customer_email || "comprador sem e-mail"}`} items={trailActions(t, block, setSellerId)} /> },
+  ];
 
   return (
-    <PremiumPanel title="Trilha de bloqueios" icon={FileWarning}>
-      <p className="mb-4 max-w-3xl text-[13px] text-muted-foreground">
-        Cada compra que a blacklist ou uma regra de velocidade barrou ou sinalizou, da mais recente para a mais antiga. O documento aparece mascarado.
-      </p>
-      <div className="mb-4 space-y-3">
-        <PremiumSegmented<TrailType> value={type} onChange={(v) => { setType(v); setPage(1); }} options={pills} />
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[240px] max-w-md flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input aria-label="Buscar na trilha" placeholder="E-mail, IP, motivo ou seller" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} style={{ paddingLeft: 40 }}
-              className="h-10 w-full rounded-xl border border-border bg-muted/30 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary/40 focus:outline-none" />
-          </div>
-          {filtersActive && <Button type="button" variant="ghost" size="sm" className="gap-1" onClick={clear}><X className="h-3.5 w-3.5" /> Limpar filtros</Button>}
-        </div>
-      </div>
+    <>
+      <Toolbar end={<>
+        {filtersActive && <AdminButton variant="quiet" size="sm" onClick={clear}>Limpar filtros</AdminButton>}
+        {q.data && <ResultCount>{count(total)} {total === 1 ? "registro" : "registros"}</ResultCount>}
+      </>}>
+        <SearchInput label="Buscar na trilha" placeholder="E-mail, IP, motivo ou seller" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
+        <Segmented<TrailType> label="Origem do bloqueio" value={type} onChange={(v) => { setType(v); setPage(1); }} options={[
+          { value: "all", label: "Todos", count: s ? count(s.all) : null },
+          { value: "blacklist", label: "Blacklist", count: s ? count(s.blacklist) : null },
+          { value: "velocity", label: "Velocidade", count: s ? count(s.velocity) : null },
+          ...(s && s.manual > 0 ? [{ value: "manual" as const, label: "Manuais", count: count(s.manual) }] : []),
+        ]} />
+      </Toolbar>
 
-      {q.isError && !q.isFetching ? (
-        <ErrorBlock title="Não foi possível carregar a trilha." error={q.error} onRetry={() => void q.refetch()} />
-      ) : q.isPending ? (
-        <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando a trilha…</p>
-      ) : items.length === 0 ? (
-        <div>
-          <PremiumEmpty icon={FileWarning} title={filtersActive ? "Nada por aqui" : "Nenhum bloqueio registrado"}
-            subtitle={filtersActive ? "Nenhum registro bate com esses filtros." : "Quando a cobrança estiver ativa, cada compra barrada pela blacklist ou por uma regra aparece aqui."} />
-          {filtersActive && <div className="-mt-8 pb-6 text-center"><Button type="button" variant="outline" size="sm" onClick={clear}>Limpar filtros</Button></div>}
-        </div>
-      ) : (
-        <div aria-busy={q.isPlaceholderData} className={q.isPlaceholderData ? "opacity-60 transition-opacity" : undefined}>
-          <TrailTable rows={items} />
-          <TrailCards rows={items} />
-          <AdminPager page={page} pageSize={PAGE_SIZE} totalCount={total} onPageChange={setPage} loading={q.isFetching} />
-        </div>
-      )}
-    </PremiumPanel>
+      <DataTable<TrailItem>
+        caption="Trilha de bloqueios"
+        columns={columns}
+        rows={items}
+        rowKey={(t) => t.id}
+        onRowClick={setOpen}
+        rowLabel={(t) => `Abrir o registro de ${t.customer_email || "comprador sem e-mail"}`}
+        cardMeta={(t) => <StatusBadge tone={outcome(t).tone}>{outcome(t).label}</StatusBadge>}
+        loading={q.isPending}
+        stale={q.isPlaceholderData}
+        error={q.isError && !q.isFetching ? { title: "Não foi possível carregar a trilha.", text: riskError(q.error), onRetry: () => void q.refetch() } : null}
+        empty={filtersActive
+          ? <EmptyState icon={FileWarning} title="Nada por aqui" text="Nenhum registro bate com esses filtros." action={{ label: "Limpar filtros", onClick: clear }} />
+          : <EmptyState icon={FileWarning} title="Nenhum bloqueio registrado" text="Quando a cobrança estiver ativa, cada compra barrada pela blacklist ou por uma regra aparece aqui." />}
+        footer={<Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} busy={q.isFetching} />}
+      />
+
+      <TrailSheet row={open} onClose={() => setOpen(null)} onBlock={block} onSeller={setSellerId} />
+      <SellerSheet userId={sellerId} onClose={() => setSellerId(null)} />
+    </>
   );
 }
 
-const Outcome = ({ t }: { t: TrailItem }) => (
-  <span className={cn("inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[12px] font-semibold", t.outcome === "blocked" ? "border-destructive/25 bg-destructive/10 text-destructive" : "border-warning/25 bg-warning/10 text-warning")}>
-    {t.outcome === "blocked" ? "Barrada" : "Só registrada"}
-  </span>
-);
-const Buyer = ({ t }: { t: TrailItem }) => (
-  <>
-    <p className="truncate text-[13px] font-semibold text-foreground">{t.customer_email || "E-mail não informado"}</p>
-    <p className="truncate font-mono text-[12px] text-muted-foreground">{[t.customer_document, t.customer_ip].filter(Boolean).join(", ") || "Sem documento nem IP"}</p>
-  </>
-);
-const Why = ({ t }: { t: TrailItem }) => (
-  <>
-    <p className="text-[13px] leading-snug text-foreground/85">{t.block_reason}</p>
-    <p className="mt-0.5 [overflow-wrap:anywhere] text-[12px] text-muted-foreground">{trailTypeLabel(t.block_type)}, {trailMatch(t)}</p>
-  </>
-);
-const Where = ({ t }: { t: TrailItem }) => <p className="text-[12px] text-muted-foreground">{[t.seller_name ? `Seller: ${t.seller_name}` : "", t.product_name ? `Produto: ${t.product_name}` : ""].filter(Boolean).join(", ") || "Seller não identificado"}</p>;
-
-function TrailTable({ rows }: { rows: TrailItem[] }) {
+function TrailSheet({ row, onClose, onBlock, onSeller }: { row: TrailItem | null; onClose: () => void; onBlock: (p: BlacklistPreset) => void; onSeller: (id: string) => void }) {
+  const t = useLastValue(row);
+  if (!t) return null;
+  const menu = trailActions(t, onBlock, onSeller).filter((i) => i.label !== "Abrir ficha do seller");
   return (
-    <div className="hidden overflow-x-auto rounded-[12px] border border-border/60 xl:block">
-      <table className="w-full border-collapse text-left">
-        <thead><tr className="border-b border-border bg-muted/25 text-[12px] font-medium text-muted-foreground">
-          {["Quando", "Comprador", "O que barrou", "Resultado", "Seller e produto"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-3">{h}</th>)}
-        </tr></thead>
-        <tbody>
-          {rows.map((t) => (
-            <tr key={t.id} className="border-b border-border/40 align-top last:border-b-0">
-              <td className="whitespace-nowrap px-4 py-3.5 text-[12.5px] text-muted-foreground">{fmtDateTime(t.created_at)}</td>
-              <td className="max-w-[260px] px-4 py-3.5"><Buyer t={t} /></td>
-              <td className="max-w-[340px] px-4 py-3.5"><Why t={t} /></td>
-              <td className="px-4 py-3.5"><Outcome t={t} /></td>
-              <td className="max-w-[240px] px-4 py-3.5"><Where t={t} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function TrailCards({ rows }: { rows: TrailItem[] }) {
-  return (
-    <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))] xl:hidden">
-      {rows.map((t) => (
-        <li key={t.id} className="flex min-w-0 flex-col gap-3 rounded-[12px] border border-border/60 p-4">
-          <div className="flex items-start justify-between gap-3"><div className="min-w-0"><Buyer t={t} /></div><Outcome t={t} /></div>
-          <Why t={t} />
-          <div className="flex flex-col gap-1 border-t border-border/40 pt-3"><Where t={t} /><p className="text-[12px] text-muted-foreground">{fmtDateTime(t.created_at)}</p></div>
-        </li>
-      ))}
-    </ul>
+    <DetailSheet open={!!row} onClose={onClose} title={t.customer_email || "Comprador sem e-mail"} subtitle={fmtDateTime(t.created_at)} badge={outcome(t)}
+      menu={<RowMenu label="Mais ações do registro" items={menu} />}
+      footer={t.seller_user_id ? <AdminButton icon={UserRound} onClick={() => onSeller(t.seller_user_id!)}>Abrir ficha do seller</AdminButton> : undefined}>
+      <SheetSection title="O que barrou">
+        <p className="rk-text">{t.block_reason}</p>
+        <InfoList items={[
+          { label: "Origem", value: trailTypeLabel(t.block_type) },
+          { label: t.block_type === "blacklist" ? "Dado que casou" : "Regra", value: trailMatch(t) },
+          { label: "Resultado", value: t.outcome === "blocked" ? "A compra foi barrada" : "A compra passou e ficou registrada", tone: t.outcome === "blocked" ? "bad" : "warn" },
+        ]} />
+      </SheetSection>
+      <SheetSection title="Comprador">
+        <InfoList items={[
+          { label: "E-mail", value: t.customer_email || "Não informado", copy: t.customer_email },
+          { label: "CPF ou CNPJ", value: t.customer_document ? `${t.customer_document} (mascarado)` : "Não informado" },
+          { label: "IP", value: t.customer_ip || "Não informado", copy: t.customer_ip },
+        ]} />
+      </SheetSection>
+      <SheetSection title="Onde">
+        <InfoList items={[
+          { label: "Seller", value: t.seller_name || "Não identificado" },
+          { label: "Produto", value: t.product_name, hidden: !t.product_name },
+        ]} />
+      </SheetSection>
+    </DetailSheet>
   );
 }

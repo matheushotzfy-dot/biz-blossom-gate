@@ -1,24 +1,35 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Ban, Radar, RefreshCw, ShieldAlert, Zap } from "lucide-react";
+import { useCallback, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Ban } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { defaultCheckoutProcessor } from "@/features/public-checkout/processor";
-import { BlacklistPanel, ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
+import { AdminButton, AdminPage, Notice, Stat, StatRow, ViewTabs, count, type BadgeSpec } from "@/features/admin-ui";
+import { AddBlacklistDialog, type BlacklistPreset } from "@/features/admin-antifraud/AddBlacklistDialog";
+import { BlacklistPanel } from "@/features/admin-antifraud/BlacklistPanel";
 import { RadarPanel } from "@/features/admin-antifraud/RadarPanel";
 import { SecurityFindingsPanel } from "@/features/admin-antifraud/SecurityFindingsPanel";
 import { TrailPanel } from "@/features/admin-antifraud/TrailPanel";
 import { VelocityPanel } from "@/features/admin-antifraud/VelocityPanel";
-import { RADAR_HIGH, parseOverview, pct, plural, type RadarWindow } from "@/features/admin-antifraud/antifraudModel";
-import { PremiumMetric, PremiumMetricGrid, PremiumSegmented } from "./AdminPremium";
+import { RADAR_HIGH, parseOverview, pct, plural, riskError, windowLabel, type RadarWindow } from "@/features/admin-antifraud/antifraudModel";
 
-type Section = "blacklist" | "radar" | "velocity" | "trail" | "findings";
+export type RiskView = "blacklist" | "radar" | "regras" | "trilha" | "achados";
+const VIEWS: RiskView[] = ["blacklist", "radar", "regras", "trilha", "achados"];
+export const asRiskView = (v: string | null): RiskView => (VIEWS.includes(v as RiskView) ? (v as RiskView) : "blacklist");
 
-/** Anti-Fraude: o que o servidor barra (blacklist e velocidade), quem está com chargeback alto e a trilha do que já foi barrado. */
+/**
+ * Antifraude: o que o servidor barra antes de cobrar (blacklist e regras de velocidade), quem está com chargeback
+ * alto, a trilha do que já foi barrado e os achados de segurança. A visão aberta fica na URL (`?visao=`).
+ */
 export default function AdminRiskComplianceTab() {
-  const [section, setSection] = useState<Section>("blacklist");
+  const [params, setParams] = useSearchParams();
+  const view = asRiskView(params.get("visao"));
+  const setView = useCallback((v: RiskView) => {
+    setParams((prev) => { const next = new URLSearchParams(prev); if (v === "blacklist") next.delete("visao"); else next.set("visao", v); return next; }, { replace: true });
+  }, [setParams]);
   const [days, setDays] = useState<RadarWindow>(90);
+  const [block, setBlock] = useState<{ open: boolean; preset: BlacklistPreset | null }>({ open: false, preset: null });
+  const openBlock = (preset: BlacklistPreset | null) => setBlock({ open: true, preset });
 
   const ov = useQuery({
     queryKey: ["admin-antifraud-overview", days],
@@ -27,57 +38,58 @@ export default function AdminRiskComplianceTab() {
       if (error) throw error;
       return parseOverview(data);
     },
+    // trocar a janela do radar só muda "Sellers em risco": os outros números não piscam
+    placeholderData: keepPreviousData,
   });
   const o = ov.data;
-  const waiting = ov.isError ? "Indisponível" : "Carregando…";
-  const n = (v?: number) => (v === undefined ? "—" : v.toLocaleString("pt-BR"));
+  const dash = ov.isError ? "Indisponível" : "Carregando";
+  const rulesOff = o ? o.rules_total - o.rules_enabled : 0;
 
-  const heroStatus = !o ? (ov.isError ? { tone: "destructive" as const, label: "Não foi possível carregar" } : { tone: "neutral" as const, label: "Carregando…" })
-    : o.sellers_high > 0 ? { tone: "destructive" as const, label: plural(o.sellers_high, "seller em risco", "sellers em risco"), pulse: true }
-      : o.rules_total > 0 && o.rules_enabled < o.rules_total ? { tone: "warning" as const, label: `${o.rules_total - o.rules_enabled} de ${o.rules_total} regras desligadas` }
-        : { tone: "success" as const, label: "Nenhum seller em risco" };
-
-  const sections: { value: Section; label: string }[] = [
-    { value: "blacklist", label: o ? `Blacklist · ${n(o.blacklist_active)}` : "Blacklist" },
-    { value: "radar", label: o && o.sellers_high > 0 ? `Radar de chargeback · ${o.sellers_high} em risco` : "Radar de chargeback" },
-    { value: "velocity", label: o ? `Velocidade · ${o.rules_enabled} de ${o.rules_total} ligadas` : "Velocidade" },
-    { value: "trail", label: "Trilha de bloqueios" },
-    { value: "findings", label: "Achados de segurança" },
-  ];
+  const badge: BadgeSpec | null = !o ? (ov.isError ? { tone: "bad", label: "Não foi possível carregar" } : null)
+    : o.sellers_high > 0 ? { tone: "bad", label: plural(o.sellers_high, "seller em risco", "sellers em risco"), pulse: true }
+      : o.rules_total > 0 && rulesOff > 0 ? { tone: "warn", label: `${rulesOff} de ${o.rules_total} ${o.rules_total === 1 ? "regra desligada" : "regras desligadas"}` }
+        : { tone: "good", label: "Nenhum seller em risco" };
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader
-        eyebrow="Risco · Anti-Fraude" title="Anti-fraude"
-        subtitle="O que o servidor barra antes de cobrar, quais sellers estão com chargeback alto e o histórico do que já foi barrado."
-        status={heroStatus}
-        actions={<Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => void ov.refetch()} disabled={ov.isFetching}><RefreshCw className={`h-3.5 w-3.5 ${ov.isFetching ? "animate-spin" : ""}`} /> Atualizar</Button>}
-      />
+    <AdminPage
+      title="Antifraude"
+      description="O que o servidor barra antes de cobrar e quem está com chargeback alto."
+      badge={badge}
+      actions={<AdminButton variant="primary" icon={Ban} onClick={() => openBlock(null)}>Bloquear um dado</AdminButton>}
+    >
+      <StatRow cols={4} label="Resumo do antifraude">
+        <Stat label="Dados bloqueados" value={o ? count(o.blacklist_active) : "—"} hint={o ? "CPF, CNPJ, e-mail, IP e BIN" : dash} onClick={() => setView("blacklist")} actionLabel="Abrir a blacklist" />
+        <Stat label="Regras ligadas" value={o ? `${o.rules_enabled} de ${o.rules_total}` : "—"} hint={o ? (rulesOff > 0 ? "Tem regra desligada" : "Todas ligadas") : dash}
+          tone={o && rulesOff > 0 ? "warn" : "neutral"} onClick={() => setView("regras")} actionLabel="Abrir as regras de velocidade" />
+        <Stat label="Barradas hoje" value={o ? count(o.blocked_today) : "—"} hint={o ? "Compras barradas desde 0h" : dash} onClick={() => setView("trilha")} actionLabel="Abrir a trilha de bloqueios" />
+        <Stat label="Sellers em risco" value={o ? count(o.sellers_high) : "—"} hint={o ? `Acima de ${pct(RADAR_HIGH)} em ${windowLabel(days)}` : dash}
+          tone={o && o.sellers_high > 0 ? "bad" : "neutral"} onClick={() => setView("radar")} actionLabel="Abrir o chargeback por seller" />
+      </StatRow>
 
+      {ov.isError && <Notice tone="bad" action={{ label: "Tentar de novo", onClick: () => void ov.refetch(), busy: ov.isFetching }}>Não foi possível carregar o resumo. {riskError(ov.error)}</Notice>}
       {!defaultCheckoutProcessor.available && (
-        <p role="note" className="rounded-[12px] border border-border/60 bg-muted/30 px-4 py-3 text-[13px] leading-relaxed text-muted-foreground">
-          Hoje o checkout ainda não cobra ninguém (nenhum adquirente configurado), então nenhuma compra passa por estas regras.
-          Quando a cobrança for ativada, o servidor confere a blacklist e a velocidade antes de cada pagamento e o que for barrado aparece na trilha.
-        </p>
+        <Notice tone="info" details="Nenhum adquirente está configurado, então nenhuma compra passa pela blacklist nem pelas regras. Quando a cobrança for ativada, o servidor confere a blacklist e a velocidade antes de cada pagamento e o que for barrado aparece na trilha.">
+          O checkout ainda não cobra ninguém: a blacklist e as regras ainda não barram compras.
+        </Notice>
       )}
 
-      {ov.isError && <ErrorBlock title="Não foi possível carregar o resumo." error={ov.error} onRetry={() => void ov.refetch()} />}
+      <ViewTabs<RiskView> label="Partes do antifraude" value={view} onChange={setView} panelId="rk-painel" tabs={[
+        { value: "blacklist", label: "Blacklist", count: o?.blacklist_active },
+        { value: "radar", label: "Chargeback por seller", count: o && o.sellers_high > 0 ? o.sellers_high : null },
+        { value: "regras", label: "Regras de velocidade" },
+        { value: "trilha", label: "Trilha de bloqueios" },
+        { value: "achados", label: "Achados de segurança" },
+      ]} />
 
-      <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={Ban} label="Blacklist" value={n(o?.blacklist_active)} sub={o ? "dados bloqueados" : waiting} tone={o && o.blacklist_active > 0 ? "destructive" : "neutral"} />
-        <PremiumMetric icon={Zap} label="Regras ligadas" value={o ? `${o.rules_enabled} de ${o.rules_total}` : "—"} sub={o ? (o.rules_enabled < o.rules_total ? "tem regra desligada" : "todas ligadas") : waiting} tone={o && o.rules_enabled < o.rules_total ? "warning" : "success"} />
-        <PremiumMetric icon={ShieldAlert} label="Barradas hoje" value={n(o?.blocked_today)} sub={o ? "compras barradas" : waiting} tone="info" />
-        <PremiumMetric icon={Radar} label="Sellers em risco" value={n(o?.sellers_high)} sub={o ? `acima de ${pct(RADAR_HIGH)}` : waiting} tone={o && o.sellers_high > 0 ? "destructive" : "success"} />
-      </PremiumMetricGrid>
+      <div id="rk-painel" role="tabpanel" aria-label="Lista" className="au-page-body">
+        {view === "blacklist" && <BlacklistPanel onBlock={openBlock} />}
+        {view === "radar" && <RadarPanel days={days} onDays={setDays} />}
+        {view === "regras" && <VelocityPanel />}
+        {view === "trilha" && <TrailPanel onBlock={openBlock} />}
+        {view === "achados" && <SecurityFindingsPanel />}
+      </div>
 
-      <PremiumSegmented<Section> value={section} onChange={setSection} options={sections} />
-
-      {section === "blacklist" && <BlacklistPanel />}
-      {section === "radar" && <RadarPanel days={days} onDays={setDays} />}
-      {section === "velocity" && <VelocityPanel />}
-      {section === "trail" && <TrailPanel />}
-      {section === "findings" && <SecurityFindingsPanel />}
-    </div>
+      <AddBlacklistDialog open={block.open} preset={block.preset} onClose={() => setBlock((b) => ({ ...b, open: false }))} />
+    </AdminPage>
   );
 }
-

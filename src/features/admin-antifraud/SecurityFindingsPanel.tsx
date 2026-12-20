@@ -1,44 +1,65 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Bot, CheckCircle2, Database, Loader2, Plus, RefreshCw, ShieldCheck } from "lucide-react";
+import { Bot, CheckCircle2, Database, Plus, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json, Tables } from "@/integrations/supabase/types";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ChoiceGrid, DialogBody, DialogError, DialogFoot, DialogHead, FormField, dialogBox } from "@/components/seller-ui/form";
 import { useConfirm } from "@/components/seller-ui/confirm";
 import { useAuth } from "@/hooks/useAuth";
 import { fmtDateTime } from "@/features/admin-finance/format";
+import {
+  AdminButton, DataTable, DetailSheet, EmptyState, IdentityCell, InfoList, Notice, Pager, ResultCount, Segmented, SheetSection, StatusBadge, Toolbar,
+  count, useLastValue, type Column, type Tone,
+} from "@/features/admin-ui";
 import { functionErrorMessage } from "@/lib/functionError";
 import { friendlyError } from "@/lib/friendlyError";
-import { cn } from "@/lib/utils";
-import { PremiumEmpty, PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
-import { ErrorBlock } from "./BlacklistPanel";
+import { PAGE_SIZE, riskError } from "./antifraudModel";
+import "./risk.css";
 
 type Finding = Tables<"security_findings">;
 type Recommendation = { priority: number; title: string; action: string; rationale: string };
 type Source = "database" | "catalog" | "storage";
+type View = "open" | "resolved" | "all";
 
 export const SOURCE_LABEL: Record<string, string> = { database: "Banco de dados", catalog: "Catálogo", storage: "Armazenamento" };
 export const RISK_LABEL: Record<string, string> = { critical: "Risco crítico", high: "Risco alto", medium: "Risco médio", low: "Risco baixo" };
-export const STATUS_LABEL: Record<string, string> = { pending: "Aguardando análise", analyzing: "Analisando…", analyzed: "Analisado", failed: "A análise falhou", resolved: "Resolvido" };
-const RISK_TONE: Record<string, string> = {
-  critical: "border-destructive/25 bg-destructive/10 text-destructive", high: "border-orange-500/25 bg-orange-500/10 text-orange-600",
-  medium: "border-warning/25 bg-warning/10 text-warning", low: "border-success/25 bg-success/10 text-success",
-};
+export const STATUS_LABEL: Record<string, string> = { pending: "Aguardando análise", analyzing: "Analisando", analyzed: "Analisado", failed: "A análise falhou", resolved: "Resolvido" };
+const RISK_TONE: Record<string, Tone> = { critical: "bad", high: "bad", medium: "warn", low: "neutral" };
+const STATUS_TONE: Record<string, Tone> = { pending: "warn", analyzing: "info", analyzed: "neutral", failed: "bad", resolved: "good" };
 const LIMIT = 100;
+/** Análise parada em "analisando" há mais que isso (função interrompida) pode ser pedida de novo. */
+export const STUCK_MS = 5 * 60 * 1000;
 
 export function recommendations(value: Json): Recommendation[] {
   if (!Array.isArray(value)) return [];
   return value.filter((i): i is Recommendation => !!i && typeof i === "object" && "title" in i && "action" in i);
 }
+/** Texto das evidências que o admin escreveu ao registrar (`{ notes }`). */
+export function evidenceNotes(value: Json): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const notes = (value as Record<string, unknown>).notes;
+  return typeof notes === "string" && notes.trim() ? notes : null;
+}
+/** "Analisando" de verdade: pedido em andamento nesta tela, ou situação gravada há menos de 5 minutos. */
+export function isAnalyzing(f: Pick<Finding, "status" | "updated_at">, busy: boolean, now = Date.now()): boolean {
+  if (busy) return true;
+  if (f.status !== "analyzing") return false;
+  const at = new Date(f.updated_at).getTime();
+  return !Number.isFinite(at) || now - at < STUCK_MS;
+}
+const analyzeLabel = (f: Finding) => (f.status === "failed" || f.status === "analyzing" ? "Analisar de novo" : f.ai_summary ? "Reanalisar" : "Analisar com IA");
 
+/** Achados de segurança: falhas da plataforma que o admin registra; a IA classifica o risco e sugere o que fazer primeiro. */
 export function SecurityFindingsPanel() {
   const qc = useQueryClient();
   const { ask, dialog: confirmDialog } = useConfirm();
-  const [open, setOpen] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [view, setView] = useState<View>("open");
+  const [page, setPage] = useState(1);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const q = useQuery({
     queryKey: ["admin-security-findings"],
@@ -48,16 +69,26 @@ export function SecurityFindingsPanel() {
       return data ?? [];
     },
   });
-  const items = q.data ?? [];
+  const all = useMemo(() => q.data ?? [], [q.data]);
+  const counts = useMemo(() => ({ open: all.filter((f) => f.status !== "resolved").length, resolved: all.filter((f) => f.status === "resolved").length, all: all.length }), [all]);
+  const shown = useMemo(() => all.filter((f) => (view === "all" ? true : view === "resolved" ? f.status === "resolved" : f.status !== "resolved")), [all, view]);
+  const pageRows = shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  useEffect(() => { const last = Math.max(1, Math.ceil(shown.length / PAGE_SIZE)); if (page > last) setPage(last); }, [shown.length, page]);
+  const open = openId ? all.find((f) => f.id === openId) ?? null : null;
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin-security-findings"] });
 
+  // um conjunto de ids: começar a análise de outro achado não libera o botão de quem ainda está rodando
   const analyze = async (id: string) => {
-    setBusyId(id);
+    if (busy.has(id)) return;
+    setBusy((s) => new Set(s).add(id));
     try {
       const { data, error } = await supabase.functions.invoke("analyze-security-finding", { body: { findingId: id } });
       if (error || !data?.success) toast.error("A análise não foi concluída.", { description: await functionErrorMessage(error, data, "Tente de novo em instantes.") });
       else toast.success("Risco classificado e recomendações priorizadas.");
-    } finally { setBusyId(null); await refresh(); }
+    } finally {
+      setBusy((s) => { const n = new Set(s); n.delete(id); return n; });
+      await refresh();
+    }
   };
 
   const resolve = useMutation({
@@ -69,85 +100,103 @@ export function SecurityFindingsPanel() {
     onError: (e) => toast.error("Não foi possível resolver o achado.", { description: friendlyError(e, "Tente de novo em instantes.") }),
   });
   const onResolve = async (f: Finding) => {
-    if (await ask({ title: "Marcar como resolvido?", description: `"${f.title}" sai da lista de pendências. Confirme só se a correção já está no ar.`, confirmLabel: "Marcar como resolvido", tone: "default" })) resolve.mutate(f.id);
+    if (await ask({ title: "Marcar como resolvido?", description: `"${f.title}" sai da lista de pendentes. Confirme só se a correção já está no ar.`, confirmLabel: "Marcar como resolvido", tone: "default" })) resolve.mutate(f.id);
   };
 
+  const columns: Column<Finding>[] = [
+    { key: "title", header: "Achado", cell: (f) => <IdentityCell primary={<span className="rk-wrap">{f.title}</span>} secondary={SOURCE_LABEL[f.source] ?? "Outro"} /> },
+    { key: "risk", header: "Risco", cell: (f) => (f.risk_level ? <StatusBadge tone={RISK_TONE[f.risk_level] ?? "neutral"}>{RISK_LABEL[f.risk_level] ?? f.risk_level}</StatusBadge> : <span className="rk-sub">Sem classificação</span>) },
+    {
+      key: "status", header: "Situação", card: "hide",
+      cell: (f) => { const a = isAnalyzing(f, busy.has(f.id)); return <StatusBadge tone={a ? "info" : STATUS_TONE[f.status] ?? "neutral"} pulse={a}>{a ? "Analisando" : f.status === "analyzing" ? "Análise parou" : STATUS_LABEL[f.status] ?? f.status}</StatusBadge>; },
+    },
+    { key: "when", header: "Registrado em", align: "end", tabular: true, soft: true, card: "aside", cell: (f) => fmtDateTime(f.created_at) },
+  ];
+
   return (
-    <PremiumPanel title="Achados de segurança" icon={ShieldCheck}
-      action={<div className="flex gap-2">
-        <Button type="button" variant="outline" size="sm" className="gap-1.5" disabled={q.isFetching} onClick={() => void q.refetch()}><RefreshCw className={cn("h-3.5 w-3.5", q.isFetching && "animate-spin")} /> Atualizar</Button>
-        <Button type="button" size="sm" className="gap-1.5" onClick={() => setOpen(true)}><Plus className="h-3.5 w-3.5" /> Registrar achado</Button>
-      </div>}>
-      <p className="mb-4 max-w-3xl text-[13px] text-muted-foreground">
-        Falhas que você encontrou no banco, no catálogo ou no armazenamento. A análise por IA classifica o risco e sugere o que fazer primeiro; ela orienta, não decide.
-      </p>
-      {q.isError ? (
-        <ErrorBlock title="Não foi possível carregar os achados." error={q.error} onRetry={() => void q.refetch()} />
-      ) : q.isPending ? (
-        <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando os achados…</p>
-      ) : items.length === 0 ? (
-        <PremiumEmpty icon={ShieldCheck} title="Nenhum achado registrado" subtitle="Quando você encontrar uma falha, registre aqui para a IA classificar e priorizar." />
-      ) : (
-        <div className="space-y-3">
-          {items.length >= LIMIT && <p className="text-[12.5px] text-muted-foreground">Mostrando os {LIMIT} achados mais recentes.</p>}
-          {items.map((f) => <FindingCard key={f.id} f={f} busy={busyId === f.id} onAnalyze={() => void analyze(f.id)} onResolve={() => void onResolve(f)} resolving={resolve.isPending && resolve.variables === f.id} />)}
-        </div>
-      )}
-      <NewFindingDialog open={open} onClose={() => setOpen(false)} onCreated={(id) => { void refresh(); void analyze(id); }} />
+    <>
+      <Toolbar end={<>
+        {q.data && <ResultCount>{count(shown.length)} {shown.length === 1 ? "achado" : "achados"}</ResultCount>}
+        <AdminButton icon={Plus} onClick={() => setCreating(true)}>Registrar achado</AdminButton>
+      </>}>
+        <Segmented<View> label="Situação dos achados" value={view} onChange={(v) => { setView(v); setPage(1); }} options={[
+          { value: "open", label: "Pendentes", count: q.data ? count(counts.open) : null },
+          { value: "resolved", label: "Resolvidos", count: q.data ? count(counts.resolved) : null },
+          { value: "all", label: "Todos", count: q.data ? count(counts.all) : null },
+        ]} />
+      </Toolbar>
+      {all.length >= LIMIT && <Notice tone="info">Mostrando os {LIMIT} achados mais recentes.</Notice>}
+
+      <DataTable<Finding>
+        caption="Achados de segurança"
+        columns={columns}
+        rows={pageRows}
+        rowKey={(f) => f.id}
+        onRowClick={(f) => setOpenId(f.id)}
+        rowLabel={(f) => `Abrir o achado ${f.title}`}
+        rowTone={(f) => (f.status !== "resolved" && (f.risk_level === "critical" || f.risk_level === "high") ? "bad" : undefined)}
+        cardMeta={(f) => <StatusBadge tone={STATUS_TONE[f.status] ?? "neutral"}>{STATUS_LABEL[f.status] ?? f.status}</StatusBadge>}
+        loading={q.isPending}
+        error={q.isError ? { title: "Não foi possível carregar os achados.", text: riskError(q.error), onRetry: () => void q.refetch() } : null}
+        empty={all.length === 0
+          ? <EmptyState icon={ShieldCheck} title="Nenhum achado registrado" text="Quando você encontrar uma falha, registre aqui para a IA classificar e priorizar." action={{ label: "Registrar achado", onClick: () => setCreating(true) }} />
+          : <EmptyState icon={ShieldCheck} title={view === "open" ? "Nenhum achado pendente" : "Nenhum achado resolvido"} text="Troque a situação acima para ver os outros." />}
+        footer={<Pager page={page} pageSize={PAGE_SIZE} total={shown.length} onPage={setPage} />}
+      />
+
+      <FindingSheet finding={open} onClose={() => setOpenId(null)} busy={!!open && busy.has(open.id)} resolving={resolve.isPending}
+        onAnalyze={(f) => void analyze(f.id)} onResolve={(f) => void onResolve(f)} />
+      <NewFindingDialog open={creating} onClose={() => setCreating(false)} onCreated={(id) => { void refresh(); setOpenId(id); void analyze(id); }} />
       {confirmDialog}
-    </PremiumPanel>
+    </>
   );
 }
 
-function FindingCard({ f, busy, resolving, onAnalyze, onResolve }: { f: Finding; busy: boolean; resolving: boolean; onAnalyze: () => void; onResolve: () => void }) {
+function FindingSheet({ finding, onClose, busy, resolving, onAnalyze, onResolve }: {
+  finding: Finding | null; onClose: () => void; busy: boolean; resolving: boolean; onAnalyze: (f: Finding) => void; onResolve: (f: Finding) => void;
+}) {
+  const f = useLastValue(finding);
+  if (!f) return null;
   const recs = recommendations(f.ai_recommendations);
-  const analyzing = busy || f.status === "analyzing";
+  const notes = evidenceNotes(f.evidence);
+  const analyzing = isAnalyzing(f, busy);
   const done = f.status === "resolved";
   return (
-    <article className="rounded-[12px] border border-border/60 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[12px] font-semibold text-muted-foreground">{SOURCE_LABEL[f.source] ?? "Outro"}</span>
-            {f.risk_level && <span className={cn("rounded-full border px-2.5 py-0.5 text-[12px] font-semibold", RISK_TONE[f.risk_level])}>{RISK_LABEL[f.risk_level]}</span>}
-            <span className="text-[12px] text-muted-foreground">{STATUS_LABEL[f.status] ?? f.status}, {fmtDateTime(f.created_at)}</span>
-          </div>
-          <h3 className="mt-2 text-[14px] font-semibold text-foreground">{f.title}</h3>
-          <p className="mt-1 max-w-3xl whitespace-pre-line text-[13px] leading-relaxed text-muted-foreground">{f.description}</p>
-        </div>
-        {!done && (
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={analyzing} onClick={onAnalyze}>
-              {analyzing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bot className="h-3.5 w-3.5" />}{analyzing ? "Analisando…" : f.status === "failed" ? "Analisar de novo" : f.ai_summary ? "Reanalisar" : "Analisar com IA"}
-            </Button>
-            <Button type="button" size="sm" variant="ghost" className="gap-1.5" disabled={resolving} onClick={onResolve}>
-              {resolving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Resolver
-            </Button>
-          </div>
-        )}
-      </div>
-      {f.error_message && <p role="alert" className="mt-3 flex items-start gap-2 text-[12.5px] text-destructive"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{f.error_message}</p>}
-      {f.ai_summary && (
-        <div className="mt-4 rounded-[12px] border border-primary/15 bg-primary/[0.03] p-4">
-          <p className="flex items-center gap-2 text-[13px] font-semibold text-foreground"><Bot className="h-4 w-4 text-primary" /> O que a IA concluiu</p>
-          <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">{f.ai_summary}</p>
-        </div>
-      )}
+    <DetailSheet open={!!finding} onClose={onClose} wide title={f.title} subtitle={`${SOURCE_LABEL[f.source] ?? "Outro"}, registrado em ${fmtDateTime(f.created_at)}`}
+      badge={done ? { tone: "good", label: "Resolvido" } : f.risk_level ? { tone: RISK_TONE[f.risk_level] ?? "neutral", label: RISK_LABEL[f.risk_level] ?? f.risk_level } : null}
+      footer={done ? undefined : <>
+        <AdminButton icon={Bot} busy={analyzing} onClick={() => onAnalyze(f)}>{analyzing ? "Analisando" : analyzeLabel(f)}</AdminButton>
+        {/* durante a análise a função grava "analisado" ao terminar: resolver agora faria o achado voltar a pendente */}
+        <AdminButton variant="primary" icon={CheckCircle2} busy={resolving} disabled={analyzing} title={analyzing ? "Espere a análise terminar" : undefined} onClick={() => onResolve(f)}>Marcar como resolvido</AdminButton>
+      </>}>
+      {f.error_message && <div className="rk-gap"><Notice tone="bad">{f.error_message}</Notice></div>}
+      {f.status === "analyzing" && !analyzing && <div className="rk-gap"><Notice tone="warn">A análise começou há mais de 5 minutos e não terminou. Peça de novo.</Notice></div>}
+      <SheetSection title="O que acontece"><p className="rk-text">{f.description}</p></SheetSection>
+      {notes && <SheetSection title="Evidências"><p className="rk-text">{notes}</p></SheetSection>}
+      <SheetSection title="O que a IA concluiu">
+        {f.ai_summary ? <p className="rk-text">{f.ai_summary}</p> : <p className="rk-none">{analyzing ? "A análise está rodando." : "Ainda sem análise."}</p>}
+        {f.ai_summary && <p className="rk-meta">A análise orienta, não decide.</p>}
+      </SheetSection>
       {recs.length > 0 && (
-        <ol className="mt-3 grid gap-2">
-          {recs.map((r, i) => (
-            <li key={`${f.id}-${i}`} className="grid grid-cols-[28px_minmax(0,1fr)] gap-3 rounded-[12px] border border-border/60 p-3">
-              <span className="grid h-7 w-7 place-items-center rounded-lg bg-primary/10 text-[12px] font-bold text-primary">{r.priority ?? i + 1}</span>
-              <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-foreground">{r.title}</p>
-                <p className="mt-0.5 text-[13px] text-muted-foreground">{r.action}</p>
-                {r.rationale && <p className="mt-0.5 text-[12px] text-muted-foreground/80">{r.rationale}</p>}
-              </div>
-            </li>
-          ))}
-        </ol>
+        <SheetSection title="Recomendações, por prioridade">
+          <ol className="rk-list rk-recs">
+            {recs.map((r, i) => (
+              <li key={`${f.id}-${i}`}>
+                <i aria-hidden>{r.priority ?? i + 1}</i>
+                <div><b>{r.title}</b><p>{r.action}</p>{r.rationale && <p>{r.rationale}</p>}</div>
+              </li>
+            ))}
+          </ol>
+        </SheetSection>
       )}
-    </article>
+      <SheetSection title="Situação">
+        <InfoList items={[
+          { label: "Situação", value: STATUS_LABEL[f.status] ?? f.status },
+          { label: "Analisado em", value: f.analyzed_at ? fmtDateTime(f.analyzed_at) : null, hidden: !f.analyzed_at },
+          { label: "Resolvido em", value: f.resolved_at ? fmtDateTime(f.resolved_at) : null, hidden: !f.resolved_at },
+        ]} />
+      </SheetSection>
+    </DetailSheet>
   );
 }
 
@@ -205,7 +254,7 @@ function NewFindingDialog({ open, onClose, onCreated }: { open: boolean; onClose
           {serverError && <DialogError>{serverError}</DialogError>}
           <DialogFoot>
             <button type="button" className="vp-ghost !h-12 justify-center" disabled={saving} onClick={onClose}>Cancelar</button>
-            <button type="submit" className="vp-cta !h-12 justify-center sm:min-w-[170px]" disabled={saving}>{saving ? <><Loader2 className="h-4 w-4 animate-spin" />Registrando…</> : "Registrar e analisar"}</button>
+            <button type="submit" className="vp-cta !h-12 justify-center sm:min-w-[170px]" disabled={saving}>{saving ? "Registrando…" : "Registrar e analisar"}</button>
           </DialogFoot>
         </form>
       </DialogContent>

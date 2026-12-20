@@ -54,6 +54,36 @@ export function clockLabel(iso: string): string {
   const p = parts(iso, { hour: "2-digit", minute: "2-digit" });
   return p ? `${p.hour}:${p.minute}` : "—";
 }
+/** "08:05" quando é hoje (horário de Brasília); "26/11 08:05" quando é outro dia. Quarentena de 24 h ou 7 dias não pode parecer que acaba hoje. */
+export function untilLabel(iso: string, now: number = Date.now()): string {
+  const p = parts(iso, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const today = parts(new Date(now).toISOString(), { day: "2-digit", month: "2-digit" });
+  if (!p || !today) return "—";
+  return p.day === today.day && p.month === today.month ? `${p.hour}:${p.minute}` : `${p.day}/${p.month} ${p.hour}:${p.minute}`;
+}
+
+/**
+ * Junta as horas em blocos para o gráfico caber: 1 hora até 24 h, 3 horas em 3 dias, 6 horas em 7 dias.
+ * O bloco é alinhado ao relógio de Brasília (00h, 06h, 12h, 18h) e leva o rótulo da hora em que começa.
+ */
+export const bucketSize = (hours: number) => (hours > 72 ? 6 : hours > 24 ? 3 : 1);
+export interface ChartBucket { bucket: string; label: string; range: string; count: number }
+export function bucketHourly(hourly: HourBucket[], hours: number): ChartBucket[] {
+  const size = bucketSize(hours);
+  const out: ChartBucket[] = [];
+  for (const h of hourly) {
+    const p = parts(h.bucket, { day: "2-digit", month: "2-digit", hour: "2-digit" });
+    if (!p) continue;
+    const start = Math.floor(Number(p.hour) / size) * size;
+    const key = `${p.day}/${p.month} ${String(start).padStart(2, "0")}h`;
+    const last = out[out.length - 1];
+    if (last && last.label === key) { last.count += h.count; continue; }
+    const end = (start + size) % 24;
+    out.push({ bucket: h.bucket, label: key, range: size === 1 ? `${key} às ${String(start).padStart(2, "0")}h59` : `${key} às ${String(end).padStart(2, "0")}h`, count: h.count });
+  }
+  return out;
+}
+
 /** "faltam 12 min", "faltam 2 h 10 min", "termina agora". */
 export function timeLeft(untilIso: string, now: number): string {
   const ms = new Date(untilIso).getTime() - now;

@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, LockKeyhole, ShieldBan, Undo2 } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
-import { cn } from "@/lib/utils";
-import { PremiumEmpty, PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
-import { blockReasonLabel, clockLabel, parseWaiting, scopeLabel, shortHash, timeLeft, type Block, type Lockout } from "./abuseModel";
+import { AdminButton, DataTable, EmptyState, IdentityCell, Notice, StatusBadge, type Column } from "@/features/admin-ui";
+import { riskError } from "@/features/admin-antifraud/antifraudModel";
+import { blockReasonLabel, parseWaiting, scopeLabel, shortHash, timeLeft, untilLabel, type Block, type Lockout } from "./abuseModel";
 import { useAbuseActions } from "./useAbuseActions";
+import "@/features/admin-antifraud/risk.css";
 
 /** Relógio que vira a cada 30 s, só para os "faltam N min" não ficarem parados. */
 function useNow(ms = 30000) {
@@ -16,16 +15,12 @@ function useNow(ms = 30000) {
   return now;
 }
 
-const Tag = ({ children, tone }: { children: React.ReactNode; tone: "warning" | "muted" | "info" }) => (
-  <span className={cn("inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[12px] font-semibold",
-    tone === "warning" ? "border-warning/25 bg-warning/10 text-warning" : tone === "info" ? "border-info/25 bg-info/10 text-info" : "border-border bg-muted/40 text-muted-foreground")}>{children}</span>
-);
+export const WAITING_KEY = ["admin-abuse-waiting"] as const;
 
-export function WaitingPanel() {
-  const now = useNow();
-  const act = useAbuseActions();
-  const q = useQuery({
-    queryKey: ["admin-abuse-waiting"],
+/** Lista do que está em espera agora, relida a cada 30 s. A contagem do topo e da aba sai daqui (não do resumo), para não divergir. */
+export function useWaiting() {
+  return useQuery({
+    queryKey: WAITING_KEY,
     queryFn: async () => {
       const { data, error } = await supabase.rpc("get_admin_abuse_waiting" as never);
       if (error) throw error;
@@ -33,82 +28,64 @@ export function WaitingPanel() {
     },
     refetchInterval: 30000,
   });
-  const lockouts = q.data?.lockouts ?? [];
-  const blocks = q.data?.blocks ?? [];
+}
+
+type Row = { kind: "lockout"; key: string; l: Lockout; until: string } | { kind: "block"; key: string; b: Block; until: string };
+const lockKey = (l: Lockout) => `${l.kind}:${l.email ?? l.ip_hash}`;
+
+/** Em espera agora: logins travados por senha errada e IPs em quarentena, com "Liberar" (motivo + senha). */
+export function WaitingPanel() {
+  const now = useNow();
+  const act = useAbuseActions();
+  const q = useWaiting();
+  const rows: Row[] = [
+    ...(q.data?.lockouts ?? []).map((l) => ({ kind: "lockout" as const, key: `l:${lockKey(l)}:${l.scope}`, l, until: l.resets_at })),
+    ...(q.data?.blocks ?? []).map((b) => ({ kind: "block" as const, key: `b:${b.id}`, b, until: b.blocked_until })),
+  ].sort((a, b) => a.until.localeCompare(b.until));
+
+  const columns: Column<Row>[] = [
+    {
+      key: "who", header: "Quem",
+      cell: (r) => r.kind === "lockout"
+        ? <IdentityCell primary={r.l.kind === "email" ? r.l.email : <span className="rk-code" title={r.l.ip_hash ?? undefined}>IP {shortHash(r.l.ip_hash ?? "")}</span>} secondary={r.l.kind === "email" ? scopeLabel(r.l.scope) : "Todas as contas desse IP"} />
+        : <IdentityCell primary={<span className="rk-code" title={r.b.ip_hash}>IP {shortHash(r.b.ip_hash)}</span>} secondary="Login de sellers e alunos" />,
+    },
+    {
+      key: "type", header: "Tipo", card: "hide",
+      cell: (r) => r.kind === "lockout" ? <StatusBadge tone="warn">Login travado</StatusBadge>
+        : <StatusBadge tone={blockReasonLabel(r.b.reason).manual ? "info" : "warn"}>{blockReasonLabel(r.b.reason).manual ? "Quarentena manual" : "Quarentena automática"}</StatusBadge>,
+    },
+    {
+      key: "why", header: "Motivo",
+      cell: (r) => <span className="rk-wrap">{r.kind === "lockout" ? `${r.l.fails.toLocaleString("pt-BR")} ${r.l.fails === 1 ? "erro" : "erros"} seguidos` : blockReasonLabel(r.b.reason).text}</span>,
+    },
+    { key: "until", header: "Destrava", align: "end", card: "aside", cell: (r) => <span className="rk-num">às {untilLabel(r.until, now)}<span className="rk-sub">{timeLeft(r.until, now)}</span></span> },
+    {
+      key: "act", header: "", align: "end",
+      cell: (r) => {
+        const id = r.kind === "lockout" ? lockKey(r.l) : r.b.id;
+        const name = r.kind === "lockout" ? (r.l.kind === "email" ? `o login de ${r.l.email ?? ""}` : `o login do IP ${shortHash(r.l.ip_hash ?? "")}`) : `o IP ${shortHash(r.b.ip_hash)}`;
+        return <AdminButton size="sm" busy={act.busy === id} disabled={act.busy !== null} aria-label={`Liberar ${name}`}
+          onClick={() => void (r.kind === "lockout" ? act.releaseLockout(r.l) : act.releaseBlock(r.b.id, r.b.ip_hash))}>Liberar</AdminButton>;
+      },
+    },
+  ];
 
   return (
-    <PremiumPanel title="Em espera agora" icon={LockKeyhole}>
-      <p className="mb-5 max-w-3xl text-[13px] text-muted-foreground">
-        No login de vendedores e alunos, 5 senhas erradas travam o e-mail e 20 travam o IP, por até 15 minutos. Um IP que passa de 100 tentativas em 10 segundos entra em quarentena por 15 minutos. Aqui você libera quem foi pego por engano.
-      </p>
-      {q.isError ? (
-        <ErrorBlock title="Não foi possível carregar o que está em espera." error={q.error} onRetry={() => void q.refetch()} />
-      ) : q.isPending ? (
-        <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando…</p>
-      ) : lockouts.length === 0 && blocks.length === 0 ? (
-        <PremiumEmpty icon={LockKeyhole} title="Nada em espera" subtitle="Ninguém está travado nem em quarentena neste momento." />
-      ) : (
-        <div className="space-y-6">
-          <section aria-label="Logins travados">
-            <h3 className="mb-2 text-[13px] font-semibold text-foreground">Logins travados ({lockouts.length})</h3>
-            {lockouts.length === 0 ? <p className="text-[13px] text-muted-foreground">Nenhum login travado.</p> : (
-              <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
-                {lockouts.map((l) => <LockoutRow key={`${l.kind}:${l.email ?? l.ip_hash}:${l.scope}`} l={l} now={now} busy={act.busy === `${l.kind}:${l.email ?? l.ip_hash}`} disabled={act.busy !== null} onRelease={() => void act.releaseLockout(l)} />)}
-              </ul>
-            )}
-          </section>
-          <section aria-label="IPs em quarentena">
-            <h3 className="mb-2 text-[13px] font-semibold text-foreground">IPs em quarentena ({blocks.length})</h3>
-            {blocks.length === 0 ? <p className="text-[13px] text-muted-foreground">Nenhum IP em quarentena.</p> : (
-              <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
-                {blocks.map((b) => <BlockRow key={b.id} b={b} now={now} busy={act.busy === b.id} disabled={act.busy !== null} onRelease={() => void act.releaseBlock(b.id, b.ip_hash)} />)}
-              </ul>
-            )}
-          </section>
-        </div>
-      )}
+    <>
+      {q.data && rows.length > 0 && <Notice tone="info" details="No login de sellers e alunos, 5 senhas erradas travam o e-mail e 20 travam o IP, por até 15 minutos. Um IP que passa de 100 tentativas em 10 segundos entra em quarentena por 15 minutos.">Libere aqui quem foi pego por engano. Tudo destrava sozinho no horário mostrado.</Notice>}
+      <DataTable<Row>
+        caption="Em espera agora"
+        columns={columns}
+        rows={rows}
+        rowKey={(r) => r.key}
+        rowTone={(r) => (r.kind === "block" ? "warn" : undefined)}
+        cardMeta={(r) => (r.kind === "lockout" ? <StatusBadge tone="warn">Login travado</StatusBadge> : <StatusBadge tone="warn">IP em quarentena</StatusBadge>)}
+        loading={q.isPending}
+        error={q.isError ? { title: "Não foi possível carregar o que está em espera.", text: riskError(q.error), onRetry: () => void q.refetch(), retrying: q.isFetching } : null}
+        empty={<EmptyState icon={LockKeyhole} title="Nada em espera" text="Ninguém está travado nem em quarentena neste momento." />}
+      />
       {act.dialogs}
-    </PremiumPanel>
-  );
-}
-
-const Row = ({ children, action }: { children: React.ReactNode; action: React.ReactNode }) => (
-  <li className="flex flex-col gap-3 rounded-[12px] border border-border/60 p-4 sm:flex-row sm:items-center sm:justify-between">
-    <div className="min-w-0 space-y-1">{children}</div>
-    <div className="shrink-0">{action}</div>
-  </li>
-);
-
-function ReleaseButton({ label, busy, disabled, onClick }: { label: string; busy: boolean; disabled: boolean; onClick: () => void }) {
-  return (
-    <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 text-[12px]" disabled={disabled} onClick={onClick} aria-label={label}>
-      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Undo2 className="h-3.5 w-3.5" />} Liberar
-    </Button>
-  );
-}
-
-function LockoutRow({ l, now, busy, disabled, onRelease }: { l: Lockout; now: number; busy: boolean; disabled: boolean; onRelease: () => void }) {
-  const name = l.kind === "email" ? l.email ?? "" : `IP ${shortHash(l.ip_hash ?? "")}`;
-  return (
-    <Row action={<ReleaseButton label={`Liberar o login de ${name}`} busy={busy} disabled={disabled} onClick={onRelease} />}>
-      <div className="flex flex-wrap items-center gap-2">
-        <p className={cn("break-all text-[13px] font-semibold text-foreground", l.kind === "ip" && "font-mono")}>{name}</p>
-        <Tag tone="muted">{l.kind === "email" ? scopeLabel(l.scope) : "IP"}</Tag>
-      </div>
-      <p className="text-[12.5px] text-muted-foreground">{l.fails.toLocaleString("pt-BR")} {l.fails === 1 ? "erro" : "erros"} seguidos, destrava às {clockLabel(l.resets_at)} ({timeLeft(l.resets_at, now)})</p>
-    </Row>
-  );
-}
-
-function BlockRow({ b, now, busy, disabled, onRelease }: { b: Block; now: number; busy: boolean; disabled: boolean; onRelease: () => void }) {
-  const r = blockReasonLabel(b.reason);
-  return (
-    <Row action={<ReleaseButton label={`Liberar o IP ${shortHash(b.ip_hash)}`} busy={busy} disabled={disabled} onClick={onRelease} />}>
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="inline-flex items-center gap-1.5 font-mono text-[13px] font-semibold text-foreground" title={b.ip_hash}><ShieldBan className="h-3.5 w-3.5 text-muted-foreground" />{shortHash(b.ip_hash)}</p>
-        <Tag tone={r.manual ? "info" : "warning"}>{r.manual ? "Manual" : "Automático"}</Tag>
-      </div>
-      <p className="text-[12.5px] text-muted-foreground">{r.text}, até {clockLabel(b.blocked_until)} ({timeLeft(b.blocked_until, now)})</p>
-    </Row>
+    </>
   );
 }

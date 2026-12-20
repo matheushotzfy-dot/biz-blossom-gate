@@ -6,11 +6,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ChoiceGrid, DialogBody, DialogError, DialogFoot, DialogHead, FormField, dialogBox } from "@/components/seller-ui/form";
 import { friendlyError } from "@/lib/friendlyError";
+import { useLastValue } from "@/features/admin-ui";
 import { DURATIONS, checkBlockReason, durationLabel, shortHash } from "./abuseModel";
 
 /** Quarentena manual de um IP (pelo código). Vale para o login de vendedores e alunos, a única rota que consulta a quarentena. */
 export function BlockIpDialog({ ipHash, onClose }: { ipHash: string | null; onClose: () => void }) {
   const qc = useQueryClient();
+  // o código continua no título enquanto o popup fecha (antes virava "IP ")
+  const shown = useLastValue(ipHash);
   const [duration, setDuration] = useState("60");
   const minutes = Number(duration);
   const [reason, setReason] = useState("");
@@ -42,7 +45,7 @@ export function BlockIpDialog({ ipHash, onClose }: { ipHash: string | null; onCl
   return (
     <Dialog open={!!ipHash} onOpenChange={(next) => { if (!next && !block.isPending) onClose(); }}>
       <DialogContent className={dialogBox("md")}>
-        <DialogHead icon={<ShieldBan className="h-5 w-5" />} title="Colocar este IP em quarentena" subtitle={`IP ${shortHash(ipHash ?? "")}`} />
+        <DialogHead icon={<ShieldBan className="h-5 w-5" />} title="Colocar este IP em quarentena" subtitle={`IP ${shortHash(shown ?? "")}`} />
         <form noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
           <DialogBody>
             <div className="space-y-5">
