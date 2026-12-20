@@ -1,8 +1,8 @@
 import { useHtmlClass } from "@/lib/htmlSkin";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Helmet } from "react-helmet-async";
-import { AlertCircle, BarChart3, Eye, EyeOff, Loader2, Lock, LogOut, Moon, Send, Sun } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { AlertCircle, BarChart3, Eye, EyeOff, Loader2, Lock, Moon, Send, Sun, type LucideIcon } from "lucide-react";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { signInSeller } from "@/features/auth/authApi";
 import { useAuth } from "@/hooks/useAuth";
@@ -14,7 +14,7 @@ import { VenxpayLogo } from "@/components/VenxpayLogo";
 import { FinancialMetricsPanel } from "@/features/admin-finance/FinancialMetricsPanel";
 import { StaffRequestForm } from "@/features/staff/StaffRequestForm";
 import { validateLoginFields, type LoginFieldErrors } from "@/lib/adminLoginErrors";
-import { cn } from "@/lib/utils";
+import { AdminButton, AdminPage, AdminShell, AdminShellContext, ShellGate, type AdminShellInfo } from "@/features/admin-ui";
 
 type Tab = "metrics" | "requests";
 
@@ -26,7 +26,6 @@ export default function PartnerPanel() {
   const { theme, toggleTheme } = useTheme();
   const dark = theme === "dark";
   const [role, setRole] = useState<"checking" | "ok" | "denied" | "failed">("checking");
-  const [tab, setTab] = useState<Tab>("metrics");
 
   useEffect(() => {
     if (!user) { setRole("checking"); return; }
@@ -50,75 +49,83 @@ export default function PartnerPanel() {
   );
   const head = (
     <Helmet>
-      <title>Sócio · Vemprapay</title>
+      <title>Sócio, Vemprapay</title>
       <meta name="robots" content="noindex,nofollow" />
     </Helmet>
   );
 
   if (loading || (user && role === "checking")) {
-    return <div className="admin-frame flex min-h-[100dvh] items-center justify-center af-bg-soft" role="status">{head}<Loader2 className="h-6 w-6 animate-spin af-muted" aria-label="Carregando" /></div>;
+    return <>{head}<ShellGate busy text="Carregando" /></>;
   }
 
   if (!user) return <PartnerLogin head={head} themeButton={themeButton} />;
 
   if (role === "denied" || role === "failed") {
     return (
-      <div className="admin-frame flex min-h-[100dvh] items-center justify-center af-bg-soft px-6">
+      <>
         {head}
-        <div role="alert" className="flex max-w-[380px] flex-col items-center gap-3 text-center">
-          <p className="text-[16px] font-semibold af-text">{role === "failed" ? "Não deu para confirmar seu acesso" : "Esta conta não é de sócio"}</p>
-          <p className="text-[13.5px] af-muted">{role === "failed" ? "Costuma ser a conexão. Tente de novo." : "Entre com a conta de sócio ou fale com o dono."}</p>
-          <Button variant="outline" onClick={() => void signOut()}>Sair</Button>
-        </div>
-      </div>
+        <ShellGate title={role === "failed" ? "Não deu para confirmar seu acesso" : "Esta conta não é de sócio"}
+          text={role === "failed" ? "Costuma ser a conexão. Tente de novo." : "Entre com a conta de sócio ou fale com o dono."}
+          actions={<AdminButton onClick={() => void signOut()}>Sair</AdminButton>} />
+      </>
     );
   }
 
-  const tabs: { id: Tab; label: string; icon: typeof BarChart3 }[] = [
-    { id: "metrics", label: "Métricas", icon: BarChart3 },
-    { id: "requests", label: "Pedidos ao dono", icon: Send },
-  ];
+  return <PartnerHome head={head} email={user.email ?? null} dark={dark} onToggleTheme={toggleTheme} onSignOut={() => void signOut()} />;
+}
 
+const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
+  { id: "metrics", label: "Métricas", icon: BarChart3 },
+  { id: "requests", label: "Pedidos ao dono", icon: Send },
+];
+
+/**
+ * Casca do sócio: a mesma do admin e da equipe (`AdminShell`), com duas telas. Cada uma é uma `AdminPage`; o período
+ * das métricas fica na barra de filtros da própria tela (a casca não tem período global aqui).
+ */
+function PartnerHome({ head, email, dark, onToggleTheme, onSignOut }: { head: React.ReactNode; email: string | null; dark: boolean; onToggleTheme: () => void; onSignOut: () => void }) {
+  const qc = useQueryClient();
+  const [tab, setTab] = useState<Tab>("metrics");
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const busy = useIsFetching() > 0;
+  const current = TABS.find((t) => t.id === tab) ?? TABS[0];
+  const go = useCallback((id: string) => { setTab(id === "requests" ? "requests" : "metrics"); if (scrollRef.current) scrollRef.current.scrollTop = 0; }, []);
+  const shellInfo = useMemo<AdminShellInfo>(() => ({
+    crumb: { section: "Sócio", label: current.label },
+    refresh: { run: () => { void qc.refetchQueries({ type: "active" }); }, busy, lastSync: null, failed: false },
+    navigate: go,
+  }), [current.label, busy, qc, go]);
   return (
-    <div className="admin-frame flex min-h-[100dvh] flex-col af-bg-soft af-text">
+    <AdminShellContext.Provider value={shellInfo}>
       {head}
-      <header className="flex h-[64px] shrink-0 items-center gap-3 px-4 af-surface af-border border-b sm:px-6">
-        <VenxpayLogo size={28} withWordmark className="text-[16px]" />
-        <span aria-hidden className="h-5 w-px af-border border-l" />
-        <span className="text-[13.5px] font-semibold af-muted">Sócio</span>
-        <nav aria-label="Seções" className="ml-4 hidden gap-1 sm:flex">
-          {tabs.map((t) => (
-            <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={tab === t.id ? "page" : undefined} data-active={tab === t.id ? "true" : "false"} className="admin-nav-item ax-nav-item !w-auto">
-              <t.icon strokeWidth={2} /><span>{t.label}</span>
-            </button>
-          ))}
-        </nav>
-        <div className="ml-auto flex items-center gap-2">
-          {themeButton}
-          <button type="button" onClick={() => void signOut()} className="ax-refresh flex"><LogOut className="h-3.5 w-3.5" /><span className="hidden sm:inline">Sair</span></button>
-        </div>
-      </header>
-      <nav aria-label="Seções" className="flex gap-1 px-4 pt-3 sm:hidden">
-        {tabs.map((t) => (
-          <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={tab === t.id ? "page" : undefined} data-active={tab === t.id ? "true" : "false"} className={cn("admin-nav-item ax-nav-item flex-1 justify-center")}>
-            <t.icon strokeWidth={2} /><span>{t.label}</span>
-          </button>
-        ))}
-      </nav>
-      <main className="admin-shell flex-1" data-admin-content>
-        <div className="admin-fluid mx-auto max-w-[1400px] p-5 lg:p-8">
-          {tab === "metrics" ? <FinancialMetricsPanel allowSellerFilter={false} /> : (
-            <div className="space-y-5">
-              <div>
-                <h1 className="text-[26px] font-bold af-text">Pedidos ao dono</h1>
-                <p className="mt-1 text-[14px] af-muted">Peça ao dono o que precisa de decisão dele. Você acompanha a resposta aqui.</p>
-              </div>
+      <AdminShell
+        tag="sócio"
+        sections={[{ id: "socio", label: "Sócio", icon: BarChart3, items: TABS }]}
+        activeId={tab}
+        onNavigate={go}
+        search={(q) => TABS.filter((t) => t.label.toLowerCase().includes(q.trim().toLowerCase())).map((t) => ({ ...t, section: "Sócio" }))}
+        tabbar={TABS.map((t) => ({ ...t, label: t.id === "requests" ? "Pedidos" : t.label }))}
+        queues={[]}
+        queuesKnown
+        account={{ name: "Sócio", email }}
+        theme={dark ? "dark" : "light"}
+        onToggleTheme={onToggleTheme}
+        onLogout={onSignOut}
+        scrollRef={scrollRef}
+      >
+        <div key={tab}>
+          {tab === "metrics" ? (
+            <AdminPage title="Métricas financeiras" description="Quanto entrou, quanto ficou com a plataforma e quanto saiu no período. Só leitura.">
+              <FinancialMetricsPanel allowSellerFilter={false} />
+            </AdminPage>
+          ) : (
+            <AdminPage title="Pedidos ao dono" description="Peça ao dono o que precisa de decisão dele. Você acompanha a resposta aqui.">
               <StaffRequestForm />
-            </div>
+            </AdminPage>
           )}
         </div>
-      </main>
-    </div>
+      </AdminShell>
+    </AdminShellContext.Provider>
   );
 }
 

@@ -179,7 +179,9 @@ describe("notificationsModel", () => {
 
   it("os públicos e a limpeza dizem exatamente a regra do banco", () => {
     expect(AUDIENCES.find((a) => a.value === "pending")).toMatchObject({ label: "Cadastro pendente" });
-    expect(AUDIENCES.find((a) => a.value === "pending")!.hint).toMatch(/em análise, reprovadas ou bloqueadas ficam de fora/);
+    // o servidor entrega (e conta) `pending` e `pending_review`: o texto não pode dizer que quem está em análise fica de fora
+    expect(AUDIENCES.find((a) => a.value === "pending")!.hint).toMatch(/em análise\. Contas reprovadas ou bloqueadas ficam de fora/);
+    expect(AUDIENCES.find((a) => a.value === "pending")!.hint).not.toMatch(/em análise, reprovadas/);
     expect(CLEAN_SCOPES[0].label).toBe("Lidas, criadas há mais de 30 dias");
     expect(CLEAN_SCOPES[0].effect).toMatch(/Conta a data de criação, não a de leitura/);
   });

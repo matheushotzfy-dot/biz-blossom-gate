@@ -57,9 +57,17 @@ export interface EntryItem {
 }
 export interface BoardRow { rank: number; seller_id: string | null; name: string; revenue_cents: number; sales_count: number; is_manual: boolean; has_account: boolean; email: string | null }
 export interface HistoryItem { at: string; action: string; by: string | null; details: Record<string, unknown> }
+/** Quem bateu um prêmio por meta, contado no ranking inteiro (`goal_winners`): até 2.000 nomes; `total` é sempre o real. */
+export interface GoalWinners { total: number; truncated: boolean; winners: BoardRow[] }
 export interface RaceDetail {
   race: RaceItem; live_title: string | null; totals: { participants: number; revenue_cents: number; sales: number };
   prizes: PrizeItem[]; entries: EntryItem[]; board: BoardRow[]; history: HistoryItem[];
+  /** Tamanho do ranking inteiro (o `board` para em 100). Nulo: servidor antigo. */
+  board_total: number | null;
+  /** Por id do prêmio por meta. Nulo: servidor antigo, que só mandava o ranking cortado em 100. */
+  goal_winners: Record<string, GoalWinners> | null;
+  /** Há alterações além das 40 da ficha. Nulo: servidor antigo (sem como pedir mais). */
+  history_has_more: boolean | null;
 }
 
 const parsePrize = (r: Record<string, unknown>): PrizeItem => {
@@ -91,8 +99,23 @@ export function parseRaceDetail(raw: unknown): RaceDetail {
     prizes: list(raw.prizes).map(parsePrize),
     entries: list(raw.entries).map(parseEntry),
     board: list(raw.board).map(parseBoard),
-    history: list(raw.history).map((h) => ({ at: str(h.at), action: str(h.action), by: strOrNull(h.by), details: isObj(h.details) ? h.details : {} })),
+    history: list(raw.history).map(parseHistoryItem),
+    board_total: raw.board_total === undefined || raw.board_total === null ? null : num(raw.board_total),
+    goal_winners: Array.isArray(raw.goal_winners) ? parseGoalWinners(raw.goal_winners) : null,
+    history_has_more: typeof raw.history_has_more === "boolean" ? raw.history_has_more : null,
   };
+}
+
+export const parseHistoryItem = (h: Record<string, unknown>): HistoryItem => ({ at: str(h.at), action: str(h.action), by: strOrNull(h.by), details: isObj(h.details) ? h.details : {} });
+
+function parseGoalWinners(raw: unknown[]): Record<string, GoalWinners> {
+  const out: Record<string, GoalWinners> = {};
+  for (const g of raw) {
+    if (!isObj(g) || !str(g.prize_id)) continue;
+    const winners = (Array.isArray(g.winners) ? g.winners.filter(isObj) : []).map(parseBoard);
+    out[str(g.prize_id)] = { total: Math.max(num(g.total), winners.length), truncated: g.truncated === true, winners };
+  }
+  return out;
 }
 
 /* ───────── datas (sempre no horário de Brasília) ───────── */
@@ -276,7 +299,11 @@ export function entryErrors(f: EntryForm, creating: boolean, hasSeller: boolean,
 
 /* ───────── quem leva cada prêmio ───────── */
 
-export interface PrizeHolders { prize: PrizeItem; holders: BoardRow[] }
+/**
+ * `total`: quantos levam de verdade (pode passar de `holders.length` quando a lista do servidor parou em 2.000).
+ * `partial`: a conta saiu do ranking cortado em 100 (servidor antigo), então pode faltar gente.
+ */
+export interface PrizeHolders { prize: PrizeItem; holders: BoardRow[]; total: number; partial: boolean }
 
 /** Prêmio de colocação vai para quem está naquela posição; meta de faturamento, para todo mundo que já bateu. */
 export function holdersFor(prize: PrizeItem, board: BoardRow[]): BoardRow[] {
@@ -287,7 +314,17 @@ export function holdersFor(prize: PrizeItem, board: BoardRow[]): BoardRow[] {
   return board.filter((b) => b.revenue_cents >= prize.goal_cents && prize.goal_cents > 0).sort((a, b) => a.rank - b.rank);
 }
 
-export const prizeHolders = (prizes: PrizeItem[], board: BoardRow[]): PrizeHolders[] => prizes.map((prize) => ({ prize, holders: holdersFor(prize, board) }));
+/** Prêmio por meta usa `goal_winners` (ranking inteiro) quando o servidor manda; colocação, o ranking de 100. */
+export function prizeHoldersOf(prize: PrizeItem, board: BoardRow[], goalWinners: Record<string, GoalWinners> | null = null): PrizeHolders {
+  const gw = prize.kind === "goal" ? goalWinners?.[prize.id] : undefined;
+  if (gw) return { prize, holders: gw.winners, total: gw.total, partial: false };
+  const holders = holdersFor(prize, board);
+  // sem `goal_winners` (servidor antigo, ou meta zerada que o servidor não conta) a meta sai do ranking de 100
+  return { prize, holders, total: holders.length, partial: prize.kind === "goal" && !goalWinners && boardCut(board) };
+}
+
+export const prizeHolders = (prizes: PrizeItem[], board: BoardRow[], goalWinners: Record<string, GoalWinners> | null = null): PrizeHolders[] =>
+  prizes.map((prize) => prizeHoldersOf(prize, board, goalWinners));
 
 export const prizeLabel = (p: PrizeItem) => (p.kind === "place" ? `${p.position}º lugar` : `Meta de ${brl0(p.goal_cents)}`);
 
@@ -297,8 +334,9 @@ export const holderLine = (b: BoardRow) => `${b.name}${b.email ? ` <${b.email}>`
 export function winnersText(race: string, rows: PrizeHolders[], cut = false): string {
   const lines = [race];
   if (cut) lines.push("Ranking com os 100 primeiros: quem bateu uma meta fora deles não está nesta lista.");
-  for (const { prize, holders } of rows) {
+  for (const { prize, holders, total } of rows) {
     lines.push("", `${prizeLabel(prize)}: ${prize.title}`);
+    if (total > holders.length) lines.push(`  ${n0(total)} bateram a meta; esta lista traz os ${n0(holders.length)} primeiros do ranking.`);
     if (holders.length === 0) lines.push("  ninguém ainda");
     for (const h of holders) lines.push(`  ${h.rank}º ${holderLine(h)}, ${brl2(h.revenue_cents)}`);
   }

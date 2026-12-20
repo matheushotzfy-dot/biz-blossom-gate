@@ -360,16 +360,36 @@ export function heroStatus(page: AuditPage | undefined, failed: boolean): { tone
   return null;
 }
 
+/** Máximo de códigos que `get_admin_audit_page(_actions)` aceita. */
+export const ACTIONS_MAX = 60;
+
+const fold = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+
+/** Ações cujo rótulo sai de uma regra (não da tabela): o código com `_` no fim vale como começo no servidor. */
+const PREFIX_LABELS: { code: string; label: string }[] = [
+  { code: "kill_switch_payments_on", label: "Pausou os pagamentos" }, { code: "kill_switch_payments_off", label: "Retomou os pagamentos" },
+  { code: "kill_switch_withdrawals_on", label: "Pausou os saques" }, { code: "kill_switch_withdrawals_off", label: "Retomou os saques" },
+  { code: "blacklist_", label: "Bloqueou na lista negra" },
+];
+
 /**
- * Busca: o servidor compara o CÓDIGO da ação, não a frase da tela. Quando o termo em português casa com a frase
- * de uma ação só ("reembolsou" → `transaction_refund`), manda o código; senão manda o termo como está.
+ * Busca: o servidor compara o CÓDIGO da ação, não a frase da tela. `_search` vai como foi digitado (nome, e-mail,
+ * código) e `_actions` leva TODOS os códigos cujo rótulo em português casa com o termo (até 60); o servidor junta os
+ * dois com OU. Termo curto (menos de 4 letras) ou com cara de código, e-mail ou número não vira lista.
  */
 export function searchArg(term: string): string {
+  return term.trim();
+}
+
+export function searchActions(term: string): string[] | null {
   const t = term.trim();
-  if (t.length < 4 || /[@_#\d]/.test(t)) return t;
-  const k = t.toLocaleLowerCase("pt-BR");
-  const codes = Object.entries(LABELS).filter(([, label]) => label.toLocaleLowerCase("pt-BR").includes(k)).map(([code]) => code);
-  return codes.length === 1 ? codes[0] : t;
+  if (t.length < 4 || /[@_#\d]/.test(t)) return null;
+  const k = fold(t);
+  const codes = [
+    ...Object.entries(LABELS).filter(([, label]) => fold(label).includes(k)).map(([code]) => code),
+    ...PREFIX_LABELS.filter((x) => fold(x.label).includes(k)).map((x) => x.code),
+  ];
+  return codes.length > 0 ? [...new Set(codes)].slice(0, ACTIONS_MAX) : null;
 }
 
 export const plural = (n: number, one: string, many: string) => `${n.toLocaleString("pt-BR")} ${n === 1 ? one : many}`;

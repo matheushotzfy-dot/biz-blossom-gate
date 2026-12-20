@@ -17,8 +17,10 @@ export function staffActionFlags(permissions: readonly string[] | undefined): St
     viewWithdrawals: has("view_withdrawals"),
     viewDisputes: has("view_disputes"),
     freezeWithdrawals: has("freeze_seller_withdrawals"),
-    viewSupport: has("view_support") || has("respond_support"),
-    respondSupport: has("respond_support"),
+    // Igual ao servidor (`admin_support.sql`): ver pede `view_support`; responder pede as DUAS. Só `respond_support`
+    // não abre nada lá, então aqui também não abre (antes o menu mostrava Suporte e a tela falhava ao carregar).
+    viewSupport: has("view_support"),
+    respondSupport: has("view_support") && has("respond_support"),
   };
 }
 

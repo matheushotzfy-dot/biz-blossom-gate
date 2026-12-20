@@ -31,6 +31,20 @@ describe("notas do seller no Sellers 360", () => {
     expect(rpc).toHaveBeenCalledWith("get_admin_seller_notes", { _seller_id: SELLER, _limit: 30 });
   });
 
+  it("carrega as notas mais antigas pelo cursor do servidor", async () => {
+    const page1 = Array.from({ length: 30 }, (_, i) => ({ ...note, id: `a${i}`, content: `Nota nova ${i}` }));
+    rpc.mockImplementation((name: string, args: Record<string, unknown>) => Promise.resolve(name !== "get_admin_seller_notes" ? { data: null, error: null }
+      : args._before_id
+        ? { data: { items: [{ ...note, id: "old", content: "Nota mais antiga" }], total: 31, has_more: false, next: null }, error: null }
+        : { data: { items: page1, total: 31, has_more: true, next: { before: "2026-11-01T10:00:00Z", before_id: "a29" } }, error: null }));
+    show();
+    expect(await screen.findByText("Mostrando as 30 mais recentes de 31.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Carregar mais" }));
+    expect(await screen.findByText("Nota mais antiga")).toBeInTheDocument();
+    expect(rpc).toHaveBeenCalledWith("get_admin_seller_notes", { _seller_id: SELLER, _limit: 30, _before: "2026-11-01T10:00:00Z", _before_id: "a29" });
+    expect(screen.queryByRole("button", { name: "Carregar mais" })).toBeNull();
+  });
+
   it("nota curta não vai para o servidor; nota válida é salva para este seller", async () => {
     rpc.mockImplementation((name: string) => Promise.resolve(name === "get_admin_seller_notes" ? { data: { items: [], total: 0 }, error: null } : { data: { id: "n2" }, error: null }));
     show();

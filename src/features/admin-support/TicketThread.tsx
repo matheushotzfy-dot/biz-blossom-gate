@@ -16,7 +16,7 @@ import { safeNavigationUrl } from "@/lib/safeUrl";
 import { Composer } from "./Composer";
 import { TICKET_KEY, callRpc, useRefreshSupport } from "./supportAdminApi";
 import {
-  PRIORITY_OPTIONS, STAGE_INFO, accountStatusInfo, messageLabel, messageText, parseTicketDetail, priorityInfo, sellerName, ticketRef, typingState,
+  PRIORITY_OPTIONS, STAGE_INFO, accountStatusInfo, markedRead, messageLabel, messageText, parseTicketDetail, priorityInfo, sellerName, ticketRef, typingState,
   type SellerContext, type ThreadMessage, type TicketDetail,
 } from "./supportAdminModel";
 
@@ -66,9 +66,10 @@ function SellerAbout({ d, onOpen }: { d: TicketDetail; onOpen: (id: string) => v
       <InfoList items={[
         { label: "E-mail", value: u.email, copy: u.email, hidden: !u.email },
         { label: "Cadastro", value: <StatusBadge tone={acct.tone}>{acct.label}</StatusBadge> },
-        { label: "Vendas pagas", value: u.sales === 0 ? "Nenhuma ainda" : count(u.sales) },
-        { label: "Total vendido", value: money(u.gross), hidden: u.sales === 0 },
-        { label: "Última venda", value: u.last_sale ? agoLabel(u.last_sale) : "Nenhuma", hidden: u.sales === 0 },
+        // sem `view_transactions` o servidor não manda os números: as três linhas somem (não viram "Nenhuma")
+        { label: "Vendas pagas", value: u.sales === 0 ? "Nenhuma ainda" : count(u.sales), hidden: !u.sales_visible },
+        { label: "Total vendido", value: money(u.gross), hidden: !u.sales_visible || u.sales === 0 },
+        { label: "Última venda", value: u.last_sale ? agoLabel(u.last_sale) : "Nenhuma", hidden: !u.sales_visible || u.sales === 0 },
         { label: "Na plataforma desde", value: u.joined_at ? dateLabel(u.joined_at) : "Não informado" },
         { label: "Chamados", value: u.tickets_total === 1 ? "Só este" : `${count(u.tickets_total)} no total` },
         { label: "Código do chamado", value: ticketRef(d.id), copy: ticketRef(d.id) },
@@ -114,6 +115,8 @@ export function TicketSheet({ id, onClose, onOpen, draft, files, onDraft, onFile
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const marking = useRef(false);
+  // chamado em que o servidor respondeu `marked:false` (quem só lê): não pede de novo a cada mensagem nova
+  const notMarked = useRef<string | null>(null);
 
   useEffect(() => { setAbout(false); }, [shown]);
 
@@ -129,9 +132,12 @@ export function TicketSheet({ id, onClose, onOpen, draft, files, onDraft, onFile
   const unread = d?.unread_by_staff ?? 0;
   const canMark = !!id && !!d?.can_reply;
   useEffect(() => {
-    if (!canMark || unread <= 0 || marking.current || !shown) return;
+    if (!canMark || unread <= 0 || marking.current || !shown || notMarked.current === shown) return;
     marking.current = true;
-    void callRpc("admin_mark_ticket_read", { _ticket_id: shown }).then(() => refresh({ queues: true }), () => undefined).finally(() => { marking.current = false; });
+    const ticket = shown;
+    void callRpc("admin_mark_ticket_read", { _ticket_id: ticket })
+      .then((res) => { if (markedRead(res)) refresh({ queues: true }); else notMarked.current = ticket; }, () => undefined)
+      .finally(() => { marking.current = false; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, unread, canMark]);
 

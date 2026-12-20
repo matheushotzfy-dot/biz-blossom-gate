@@ -544,6 +544,26 @@ describe("Metas do admin", () => {
     expect(within(sheet).getByText(/Ninguém pontuou ainda/)).toBeInTheDocument();
   });
 
+  it("histórico da meta carrega mais pelo servidor quando há mais de 40", async () => {
+    handlers.get_admin_goal_detail = () => ({ data: detail({ history_has_more: true }), error: null });
+    handlers.get_admin_goal_history = (a) => ({
+      data: a._before
+        ? { items: [{ id: "h9", at: ago(24 * 90), action: "goal_create", by: "Admin", details: { title: "Meta antiga" } }], has_more: false, next: null }
+        : { items: [{ id: "h1", at: ago(24 * 2), action: "goal_activate", by: "Admin", details: {} }], has_more: true, next: { before: ago(24 * 2), before_id: "h1" } },
+      error: null,
+    });
+    await open();
+    const sheet = await openGoal("Meta de novembro");
+    fireEvent.click(within(sheet).getByRole("tab", { name: "Histórico" }));
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Carregar mais" }));
+    await waitFor(() => expect(calls("get_admin_goal_history")[0]).toEqual({ _goal_id: G1, _before: null, _before_id: null, _limit: 43 }));
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Carregar mais" }));
+    await waitFor(() => expect(calls("get_admin_goal_history")[1]).toMatchObject({ _goal_id: G1, _before_id: "h1", _limit: 40 }));
+    expect(await within(sheet).findByText("Meta criada")).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Carregar mais" })).toBeNull();
+    expect(parseGoalDetail(detail()).history_has_more).toBeNull();
+  });
+
   it("mostra o histórico da meta, e explica quando não há nada", async () => {
     await open();
     let sheet = await openGoal("Meta de novembro");

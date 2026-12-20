@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, type UseQueryResult } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Eye, EyeOff, Pencil, Trash2, Trophy } from "lucide-react";
+import { Eye, EyeOff, Pencil, Trash2, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/seller-ui/confirm";
 import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
@@ -8,7 +8,7 @@ import { DataTable, EmptyState, IdentityCell, Notice, RowActions, RowMenu, Statu
 import { friendlyError } from "@/lib/friendlyError";
 import { safeNavigationUrl } from "@/lib/safeUrl";
 import { callRpc, useRefreshRewards } from "./rewardsApi";
-import { brl0, tierOrderProblem, type TierItem } from "./rewardsModel";
+import { brl0, type TierItem } from "./rewardsModel";
 
 const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
 
@@ -33,11 +33,6 @@ export function TiersPanel({ q, onEdit }: { q: UseQueryResult<TierItem[]>; onEdi
     _id: t.id, _create: false, _title: t.title, _tier: t.tier, _value: t.value, _description: t.description, _phrase: t.phrase, _rewards: t.rewards, _image_url: t.image_url, _is_active: active,
   });
 
-  const move = useMutation({
-    mutationFn: (a: { id: string; dir: "up" | "down" }) => callRpc("admin_move_award_tier", { _id: a.id, _dir: a.dir }),
-    onSuccess: () => refresh(),
-    onError: (e) => setServerError(friendlyError(e, "Não foi possível mudar a ordem.")),
-  });
   const hide = useMutation({
     mutationFn: (t: TierItem) => save(t, false),
     onSuccess: (_d, t) => { toast.success(`“${t.title}” ficou oculta. Os sellers não veem mais esta peça.`); refresh(); },
@@ -55,9 +50,8 @@ export function TiersPanel({ q, onEdit }: { q: UseQueryResult<TierItem[]>; onEdi
   });
 
   const items = q.data ?? [];
-  const busy = move.isPending || hide.isPending || show.isPending || remove.isPending;
+  const busy = hide.isPending || show.isPending || remove.isPending;
   const live = items.filter((t) => t.is_active);
-  const order = tierOrderProblem(items);
 
   const onHide = async (t: TierItem) => {
     setServerError(null);
@@ -96,15 +90,13 @@ export function TiersPanel({ q, onEdit }: { q: UseQueryResult<TierItem[]>; onEdi
     { key: "claims", header: "Pedidos", align: "end", tabular: true, cell: (t) => (t.claims.open > 0 ? `${count(t.claims.total)}, ${count(t.claims.open)} em andamento` : count(t.claims.total)) },
     { key: "state", header: "Situação", card: "hide", cell: (t) => <StatusBadge tone={t.is_active ? "good" : "neutral"}>{t.is_active ? "No ar" : "Oculta"}</StatusBadge> },
     {
+      // a ordem segue a meta (o banco renumera a cada peça criada, apagada ou com a meta mudada): não há Subir/Descer
       key: "act", header: "", align: "end", cell: (t) => {
-        const i = items.indexOf(t);
         return (
           <RowActions>
             <RowMenu label={`Mais ações de ${t.title}`} items={[
               { label: "Editar peça", icon: Pencil, onSelect: () => onEdit(t) },
               t.is_active ? { label: "Ocultar peça", icon: EyeOff, disabled: busy, onSelect: () => void onHide(t) } : { label: "Mostrar peça", icon: Eye, disabled: busy, onSelect: () => onShow(t) },
-              { label: "Subir na ordem", icon: ArrowUp, separatorBefore: true, disabled: busy || i === 0, onSelect: () => { setServerError(null); move.mutate({ id: t.id, dir: "up" }); } },
-              { label: "Descer na ordem", icon: ArrowDown, disabled: busy || i === items.length - 1, onSelect: () => { setServerError(null); move.mutate({ id: t.id, dir: "down" }); } },
               { label: t.claims.total > 0 ? "Apagar peça: tem pedidos, só dá para ocultar" : "Apagar peça", icon: Trash2, danger: true, separatorBefore: true, disabled: busy || t.claims.total > 0, onSelect: () => onDelete(t) },
             ]} />
           </RowActions>
@@ -122,7 +114,6 @@ export function TiersPanel({ q, onEdit }: { q: UseQueryResult<TierItem[]>; onEdi
           Nenhuma peça está no ar: os sellers veem as sete peças padrão do app, e o pedido delas é recusado.
         </Notice>
       )}
-      {order && <Notice tone="warn">“{order.piece}” tem meta menor que “{order.after}” e aparece depois dela. O seller vê a próxima peça pela ordem da lista: use Subir no menu da peça.</Notice>}
 
       <DataTable<TierItem>
         caption="Peças de premiação"

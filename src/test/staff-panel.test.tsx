@@ -75,6 +75,8 @@ const detail = (over: Record<string, unknown> = {}) => ({
 });
 
 const handlers: Record<string, (a: Record<string, unknown>) => Res> = {};
+/** Telas do menu da casca (sem o botão que abre e fecha a seção "Equipe"). */
+const menuItems = () => within(screen.getByRole("navigation", { name: "Telas do painel" })).getAllByRole("button").filter((b) => !b.hasAttribute("aria-expanded")).map((b) => b.textContent?.replace(/\d+$/, ""));
 const calls = (n: string) => rpc.mock.calls.filter((c) => c[0] === n).map((c) => c[1] as Record<string, unknown>);
 
 function show(path = "/gerentes/dashboard") {
@@ -97,9 +99,11 @@ beforeEach(() => {
 
 describe("modelo do painel da equipe", () => {
   it("lê a carteira e liga as permissões às ações", () => {
-    const p = parsePortfolio(portfolio({ permissions: ["view_transactions", "respond_support"], role: "employee" }));
+    const p = parsePortfolio(portfolio({ permissions: ["view_transactions", "view_support", "respond_support"], role: "employee" }));
     expect(p.role).toBe("employee");
     expect(p.flags).toMatchObject({ viewTransactions: true, viewSupport: true, respondSupport: true, editFees: false });
+    // Só "responder" não abre nada no servidor; a tela também não promete.
+    expect(parsePortfolio(portfolio({ permissions: ["respond_support"] })).flags).toMatchObject({ viewSupport: false, respondSupport: false });
     expect(p.sellers[0]).toMatchObject({ id: S1, name: "Marina Duarte", sales: 10, volume: 1970 });
     expect(p.kycQueue[0].id).toBe(S2);
     expect(parsePortfolio(null)).toMatchObject({ role: "employee", sellers: [], total: 0, feeLimits: null });
@@ -115,7 +119,8 @@ describe("modelo do painel da equipe", () => {
     const ids = (role: "manager" | "employee", perms: string[]) => sectionsFor(parsePortfolio(portfolio({ role, permissions: perms }))).map((s) => s.id);
     expect(ids("manager", ALL)).toEqual(["carteira", "sellers", "vendas", "suporte", "comissao", "pedidos"]);
     expect(ids("employee", [])).toEqual(["carteira", "sellers"]);
-    expect(ids("employee", ["respond_support"])).toEqual(["carteira", "sellers", "suporte"]);
+    expect(ids("employee", ["respond_support"])).toEqual(["carteira", "sellers"]);
+    expect(ids("employee", ["view_support"])).toEqual(["carteira", "sellers", "suporte"]);
   });
 
   it("taxas: formato, piso do dono e sem piso definido", () => {
@@ -157,8 +162,7 @@ describe("painel da equipe", () => {
     show();
     expect(await screen.findByRole("button", { name: /Juliana Prado/ })).toBeInTheDocument();
     expect(screen.getByText("Sua carteira")).toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Seções do painel" });
-    expect(within(nav).getAllByRole("button").map((b) => b.textContent?.replace(/\d+$/, ""))).toEqual(["Carteira", "Sellers", "Vendas", "Suporte", "Comissão", "Pedidos ao dono"]);
+    expect(menuItems()).toEqual(["Carteira", "Sellers", "Vendas", "Suporte", "Comissão", "Pedidos ao dono"]);
     expect(calls("get_staff_portfolio_dashboard")[0]).toMatchObject({ _page: 1, _search: "" });
   });
 
@@ -166,16 +170,14 @@ describe("painel da equipe", () => {
     handlers.get_staff_portfolio_dashboard = () => ({ data: portfolio({ role: "employee", permissions: [] }), error: null });
     show("/gerentes/dashboard?s=comissao");
     expect(await screen.findByText(/aparecem aqui quando o dono liberar/)).toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Seções do painel" });
-    expect(within(nav).queryByRole("button", { name: /Vendas|Suporte|Comissão|Pedidos/ })).toBeNull();
+    expect(menuItems()).toEqual(["Visão geral", "Sellers"]);
   });
 
   it("funcionário trabalha a plataforma inteira: nada na tela fala em carteira", async () => {
     handlers.get_staff_portfolio_dashboard = () => ({ data: portfolio({ role: "employee", permissions: ["view_transactions", "view_support"] }), error: null });
     show();
     expect(await screen.findByRole("heading", { name: "Visão geral", level: 1 })).toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Seções do painel" });
-    expect(within(nav).getAllByRole("button").map((b) => b.textContent?.replace(/\d+$/, ""))).toEqual(["Visão geral", "Sellers", "Vendas", "Suporte"]);
+    expect(menuItems()).toEqual(["Visão geral", "Sellers", "Vendas", "Suporte"]);
     expect(screen.getByText(/Todos os sellers da plataforma/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/carteira/i);
   });
@@ -196,7 +198,7 @@ describe("painel da equipe", () => {
   it("vendas só com a permissão e com o status traduzido", async () => {
     show("/gerentes/dashboard?s=vendas");
     expect(await screen.findByText("Ana")).toBeInTheDocument();
-    expect(screen.getByText("Paga")).toBeInTheDocument();
+    expect(screen.getAllByText("Paga").length).toBeGreaterThan(0);
   });
 
   const openMarina = async () => {

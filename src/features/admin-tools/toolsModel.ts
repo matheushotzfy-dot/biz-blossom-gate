@@ -3,7 +3,7 @@ import { fmtDateTime } from "@/features/admin-finance/format";
 export const dateLabel = fmtDateTime;
 
 /** Limites que o banco confere de novo (`admin_set_kill_switch`, `admin_add_seller_note`, `admin_export_page`). */
-export const LIMITS = { reasonMin: 5, reason: 300, noteMin: 3, note: 2000, maxDays: 400, pageSize: 1000, maxRows: 50_000, notesStep: 30, notesMax: 100 } as const;
+export const LIMITS = { reasonMin: 5, reason: 300, noteMin: 3, note: 2000, maxDays: 400, pageSize: 1000, maxRows: 50_000, notesStep: 30 } as const;
 
 /* ───────── leitura das respostas do servidor ───────── */
 
@@ -45,7 +45,11 @@ export interface NoteItem {
   id: string; seller_id: string; seller_name: string; seller_email: string | null;
   author_name: string | null; author_role: string; content: string; created_at: string;
 }
-export interface NotesData { total: number; items: NoteItem[] }
+/**
+ * `has_more`/`next`: há notas mais antigas e o cursor para pedir a página seguinte (`get_admin_seller_notes`
+ * com `_before`/`_before_id`). Servidor antigo não manda: `has_more` falso, nada a carregar.
+ */
+export interface NotesData { total: number; items: NoteItem[]; has_more: boolean; next: { before: string; before_id: string } | null }
 
 export function parseNotes(raw: unknown): NotesData {
   if (!isObj(raw) || !Array.isArray(raw.items)) throw new Error("Resposta inesperada do servidor.");
@@ -53,7 +57,9 @@ export function parseNotes(raw: unknown): NotesData {
     id: str(n.id), seller_id: str(n.seller_id), seller_name: str(n.seller_name) || "Seller sem nome", seller_email: strOrNull(n.seller_email),
     author_name: strOrNull(n.author_name), author_role: str(n.author_role) || "admin", content: str(n.content), created_at: str(n.created_at),
   }));
-  return { total: num(raw.total) || items.length, items };
+  const n = isObj(raw.next) ? raw.next : null;
+  const next = n && typeof n.before === "string" && typeof n.before_id === "string" ? { before: n.before, before_id: n.before_id } : null;
+  return { total: num(raw.total) || items.length, items, has_more: raw.has_more === true && !!next, next };
 }
 
 /* ───────── pausas ───────── */

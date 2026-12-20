@@ -31,7 +31,7 @@ import { copyText } from "@/components/seller-ui/copy";
 import AuditCenter from "@/features/admin-audit/AuditCenter";
 import {
   COLUMNS, DEFAULT_FILTERS, actionLabel, actorName, auditFileName, detailText, entityLabel, fieldLabel, filtersActive, heroStatus, hintText, parseAuditEntry, parseAuditPage,
-  entityGroups, periodDays, reportText, searchArg, targetLine, targetTab, toAuditCsv, valueText, type AuditItem,
+  entityGroups, periodDays, reportText, searchActions, searchArg, targetLine, targetTab, toAuditCsv, valueText, type AuditItem,
 } from "@/features/admin-audit/auditModel";
 
 /* ───────── dados ───────── */
@@ -215,12 +215,25 @@ describe("modelo da auditoria", () => {
     expect(targetLine({ entity_type: "platform_settings", entity_id: "refund_returns_platform_fee", entity_label: null }).title).toBe("Taxa no reembolso");
   });
 
-  it("busca em português que casa uma ação só vira o código dela; o resto vai como está", () => {
-    expect(searchArg("reembolsou")).toBe("transaction_refund");
+  it("busca em português manda o termo como está e, junto, todos os códigos cujo rótulo casa (até 60)", () => {
     expect(searchArg("  marina ")).toBe("marina");
-    expect(searchArg("kill_switch")).toBe("kill_switch");
-    expect(searchArg("a@b.com")).toBe("a@b.com");
-    expect(searchArg("Mudou")).toBe("Mudou");
+    expect(searchArg("reembolsou")).toBe("reembolsou");
+    expect(searchActions("reembolsou")).toContain("transaction_refund");
+    expect(searchActions("REEMBOLSOU")).toEqual(searchActions("reembolsou"));
+    // sem acento também casa
+    expect(searchActions("codigo")).toEqual(searchActions("código"));
+    const mudou = searchActions("Mudou") ?? [];
+    expect(mudou.length).toBeGreaterThan(1);
+    expect(mudou.length).toBeLessThanOrEqual(60);
+    expect(mudou.every((c) => /^[a-z0-9_.]{1,80}$/.test(c))).toBe(true);
+    // rótulos que saem de regra: o código com "_" no fim vale como começo no servidor
+    expect(searchActions("lista negra")).toContain("blacklist_");
+    expect(searchActions("lista negra")).toContain("add_blacklist");
+    expect(searchActions("pausou os pagamentos")).toEqual(["kill_switch_payments_on"]);
+    expect(searchActions("kill_switch")).toBeNull();
+    expect(searchActions("a@b.com")).toBeNull();
+    expect(searchActions("abc")).toBeNull();
+    expect(searchActions("zzzzqqq")).toBeNull();
   });
 
   it("o atalho da ficha só existe para alvos com tela própria", () => {
@@ -295,8 +308,11 @@ describe("tela da auditoria", () => {
     fireEvent.change(box, { target: { value: "  marina " } });
     await waitFor(() => expect(last("get_admin_audit_page")._search).toBe("marina"));
     expect(calls("get_admin_audit_page").length - before).toBe(1);
+    // nome não casa nenhum rótulo: a chamada é a de sempre, sem `_actions`
+    expect(last("get_admin_audit_page")).not.toHaveProperty("_actions");
     fireEvent.change(box, { target: { value: "reembolsou" } });
-    await waitFor(() => expect(last("get_admin_audit_page")._search).toBe("transaction_refund"));
+    await waitFor(() => expect(last("get_admin_audit_page")._search).toBe("reembolsou"));
+    expect(last("get_admin_audit_page")._actions).toContain("transaction_refund");
   });
 
   it("filtro sem resultado explica e limpa; recorte padrão vazio oferece ver tudo", async () => {
@@ -473,6 +489,29 @@ describe("exportação da auditoria", () => {
     expect(alert).toHaveTextContent("Escolha um período menor");
     expect(dl.blobs).toHaveLength(0);
     expect(calls("get_admin_audit_page").filter((a) => a._export === true)).toHaveLength(1);
+  });
+
+  it("o servidor recusa o recorte grande na página 1 (export_too_big): o aviso usa o total dele e nada baixa", async () => {
+    const dl = captureDownloads();
+    await open();
+    handlers.get_admin_audit_page = (a) => (a._export
+      ? { data: null, error: { message: "Este recorte tem 25000 registros e o limite por arquivo é 20.000. Escolha um período menor ou filtre por origem.", hint: "export_too_big", details: "25000", code: "22023" } }
+      : { data: PAGE({ total: 3 }), error: null });
+    fireEvent.click(screen.getByRole("button", { name: /Exportar CSV/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Este recorte tem 25.000 registros e o limite por arquivo é 20.000");
+    expect(dl.blobs).toHaveLength(0);
+    expect(calls("get_admin_audit_page").filter((a) => a._export === true)).toHaveLength(1);
+    expect(vi.mocked(toast.success)).not.toHaveBeenCalled();
+  });
+
+  it("export_too_big sem o total no detalhe mostra o texto do servidor", async () => {
+    await open();
+    handlers.get_admin_audit_page = (a) => (a._export
+      ? { data: null, error: { message: "Este recorte tem 25000 registros e o limite por arquivo é 20.000.", hint: "export_too_big", details: null } }
+      : { data: PAGE({ total: 3 }), error: null });
+    fireEvent.click(screen.getByRole("button", { name: /Exportar CSV/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Este recorte tem 25000 registros e o limite por arquivo é 20.000.");
   });
 
   it("senha vencida no servidor aparece como erro honesto e nenhum arquivo sai", async () => {

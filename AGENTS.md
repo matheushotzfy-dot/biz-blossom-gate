@@ -1409,3 +1409,106 @@ Abas `error-logs`, `notifications`, `tools`, `audit`. Montadas só com `AdminPag
 ## Como testar
 
 `/home/claude/bin/testes src/test/admin-errors.test.tsx src/test/admin-notifications.test.tsx src/test/admin-tools.test.tsx src/test/admin-audit.test.tsx src/test/seller-notes-section.test.tsx src/test/admin-seller-sheet.test.tsx`. Capturas: `/home/claude/capturas/admin-sistema-*.png`.
+
+
+## Admin: telas ligadas à rodada 7 do banco (2026-12-20)
+
+Contrato: tabela "O que muda para a tela" da seção "# Rodada 7" de `notas/banco.md`; migrations `supabase/migrations/20261226*.sql`.
+Desenho das telas não mudou: só dados, textos e ações pedidos. Nenhuma escrita no banco, nenhum commit.
+
+## O que mudou, por tela
+
+- **Suporte** (`admin-support`): `markedRead(raw)` (modelo) lê `{ok, marked}`; com `marked:false` a ficha não relê lista nem
+  contagens e guarda o chamado em `notMarked` (não pede de novo a cada mensagem nova). Servidor antigo (`{ok:true}`) conta como
+  marcado. Ficha: `user.sales_visible` (ausente = `true`, servidor antigo); falso esconde Vendas pagas, Total vendido e Última venda.
+- **Premiações** (`admin-rewards`): saíram Subir/Descer (e a mutação `admin_move_award_tier`), o aviso de ordem errada e
+  `tierOrderProblem`/`claimSearchTerm`. A busca vai como digitada (o servidor aceita código com ou sem `#`). Pílulas:
+  `pillCounts(page, buscando, mesmoTermo)` mostra contagem sem busca, ou buscando só com `counts_scope: "search"` e se a
+  resposta é do termo atual (a query guarda `term`); servidor sem `counts_scope` buscando = sem contagem, como antes.
+  `preparing_at` na lista e na ficha: "Em preparo há X" (lista) e a linha "Em preparo há" (ficha, só em preparo); nulo = sem tempo
+  nenhum (a linha da lista fica vazia, não cai em "Pedido há"). Descrição da visão Peças: "da menor meta para a maior".
+- **Corridas** (`admin-race`): `parseRaceDetail` lê `board_total`, `goal_winners` (mapa por `prize_id`) e `history_has_more`
+  (todos nulos em servidor antigo). `prizeHoldersOf/prizeHolders(prizes, board, goalWinners)` devolve `{holders, total, partial}`:
+  prêmio por meta usa `goal_winners` (até 2.000 nomes, `total` real); `partial` só quando não há `goal_winners` e o ranking
+  bateu 100 (aviso antigo do corte). Quem leva, contagem em Prêmios e "Copiar lista" (`winnersText` escreve "N bateram a meta;
+  esta lista traz os M primeiros do ranking." quando cortado) usam isso. Ranking diz "Mostrando os 100 primeiros de N" com `board_total`.
+- **Histórico em páginas** (Corridas e Metas): `admin-race/historyPages.ts` (`useHistoryPages`, `parseHistoryPage`) +
+  `admin-race/historyMore.tsx` (`HistoryHead`, `HistoryMore`). O 1º "Carregar mais" relê do começo com
+  `_limit = itens da ficha + 40` (máx. 100) e troca a lista, porque a ficha da meta não manda `id` para o cursor; os seguintes
+  usam `next` (`_before`, `_before_id`, `_limit: 40`). `has_more` sem `next` vira "acabou". Erro: `Notice` e o botão continua.
+  Volta ao que a ficha trouxe quando muda o id ou a alteração do topo. Sem `history_has_more` (servidor antigo): o texto antigo
+  "Mostrando as 40…" e nenhum botão. Metas: o texto "Os sellers ainda não têm tela para ver as metas." ficou.
+- **Erros** (`admin-errors`): `program.resolved_old` (nulo em servidor antigo). `oldScopeAvailable(program)`: com a contagem,
+  trava a opção dos antigos quando é 0; sem ela, a regra antiga por `oldest` (`oldScopePossible`, mantida só como reserva).
+  Texto da opção travada: "Nenhum erro resolvido está sem ocorrência há mais de 30 dias."
+- **Auditoria** (`admin-audit`): `searchArg` devolve o termo como está; `searchActions(termo)` devolve os códigos cujo rótulo
+  casa (sem acento e sem caixa, até 60, `ACTIONS_MAX`), mais `kill_switch_*` e `blacklist_` (prefixo). `pageArgs` só manda
+  `_actions` quando há códigos (busca por nome/e-mail segue a chamada antiga). Exportação: `exportTooBigFrom(e)` transforma o
+  erro com hint `export_too_big` em `ExportTooBig` (total do DETAIL formatado; sem total, o texto do servidor). A conferência
+  antiga depois da página 1 ficou para servidor antigo.
+- **Ferramentas** (`admin-tools`): `useSellerNotes(sellerId)` (`toolsApi.ts`, `useInfiniteQuery`) para Notas e para
+  `SellerNotesSection` (ficha do seller): 1ª chamada igual à de hoje (`{_seller_id, _limit: 30}`), as seguintes com
+  `_before/_before_id`; sem teto de 100 (`LIMITS.notesMax` saiu). Servidor sem `has_more`: mostra "Mostrando as N mais recentes
+  de T" sem botão. Exportação: `exportTooBigFrom` igual ao da Auditoria (limite 50.000).
+- **Avisos**: só texto. O público "Cadastro pendente" dizia que conta em análise ficava de fora; o servidor entrega e agora
+  conta `pending` + `pending_review`. Novo: "Quem ainda não mandou os documentos e quem está com eles em análise…".
+- **`security-contracts.test.ts`**: regex do ranking da corrida aceita a função escrita direto (`'admin'`, alias `b.`) ou
+  dentro de string (`''admin''`), com as aspas casando (`('{1,2})admin\1`); e, quando o ranking lê `race_board_all`, exige o
+  `REVOKE ALL … race_board_all(uuid) FROM PUBLIC, anon, authenticated` na mesma migration.
+
+## Preview (`mockClient.ts`, cópia de antes em `/tmp/mockClient.before-r7.ts`)
+
+`admin_mark_ticket_read` → `marked` (falso com `sup=noreply`); `sup=nosales` = ficha sem números de venda;
+pedidos com `counts_scope` e `preparing_at`; corrida com `board_total`, `goal_winners`, `history_has_more: true` e
+`get_admin_race_history` (2 páginas); `get_admin_goal_history`; erros com `resolved_old`; notas com `has_more`.
+
+## Armadilhas
+
+- `types.ts` não foi regenerado: as chamadas novas passam por `callRpc` (`as never`). Quando regenerar, nada muda na tela.
+- Auditoria com termo que casa rótulo manda `_actions`: em produção sem a `20261226070000` essa busca falha (a função de 10
+  parâmetros não tem `_actions`). As outras telas toleram servidor antigo.
+- `admin_move_award_tier` ainda existe no servidor (recusa com `sorted_by_value`); a tela não chama mais.
+
+## Testes
+
+`admin-support` (3 novos), `admin-rewards` (6 novos/trocados), `admin-race` (6), `admin-goals` (1), `admin-errors` (2 + modelo),
+`admin-audit` (2 + modelo), `admin-tools` (3), `seller-notes-section` (1), `admin-notifications` (texto), `security-contracts`.
+Capturas: `/home/claude/capturas/admin-r7-*.png`.
+
+
+## Pendências pequenas (2026-12-20)
+
+Testes novos em `src/test/pendencias.test.tsx` (10). Atualizados: `staff-panel.test.tsx`, `staff-actions.test.ts`, `awards.test.ts`, `awards-hall.test.tsx`, `admin-payment-links.test.tsx`.
+
+## 1. `ReasonDialog` com `maxLength` (`src/features/admin-settings/ReasonDialog.tsx`)
+- Prop opcional `maxLength` (padrão `REASON_MAX = 1000`, o que já era). Vale no `maxLength` do campo, no contador e no envio.
+- Contador "N de máx" aparece a partir de 80% do limite (mesma regra do `useReason` do seller) e fica vermelho se passar.
+- Motivo pronto (`presets`) mais longo que o limite não é enviado: "Encurte o motivo para até N caracteres."
+- Corridas/Metas e Ferramentas podem passar `maxLength={300}` (limite do servidor). Não mexi nas telas deles.
+
+## 2. Premiações: tabela vazia x nenhuma peça no ar (`use-awards.ts`, `Premiacoes.tsx`)
+- Achado: a política de `award_tiers` só deixa o seller ler as ativas, então "tudo oculto" chega a ele igual a "tabela vazia". Antes, nos dois casos, `mergeTiers([])` mostrava as 7 peças padrão com "Resgatar", e o servidor recusa o resgate (`guard_reward_claims_write` exige peça ativa).
+- Agora `tiersStatus(rows)`: `open`, `empty` (leitura sem linhas), `hidden` (linhas, todas ocultas: só admin vê), `fallback` (leitura falhou/não chegou: usa as padrão e avisa). `mergeTiers(null)` = padrão; `mergeTiers([])` = nenhuma.
+- Tela: `empty` diz "Nenhuma peça aberta agora"; `hidden` diz "Todas as peças estão ocultas" e manda reativar na aba Premiações do admin. Saiu o "em preparação" (não sabíamos disso).
+- Falha ao RELER as peças com dado anterior na tela não diz mais "Mostrando as peças padrão" (era falso): diz "Não foi possível atualizar as peças."
+- O filme de abertura sem peça usa a frase genérica (não diz "7 peças esperando").
+
+## 3. `respond_support` exige `view_support`
+- `staffActionFlags`: `viewSupport = view_support`; `respondSupport = view_support E respond_support`. É a regra do servidor (`admin_support.sql`, `can_support`). Antes só "responder" abria o Suporte no menu e a tela falhava.
+- Editor de permissões (`PermissionsEditor`, `StaffFields.tsx`) liga as duas: ligar "Responder" liga "Ver"; desligar "Ver" desliga "Responder" (`togglePermission` + `PERMISSION_REQUIRES` em `staffPolicy.ts`). Escolhi ligar (e não recusar) porque o editor é só interruptores, sem erro de formulário; a linha diz "Liga junto ...". Conta salva antes com só "Responder" mostra em vermelho "Não vale sem ... Ligue as duas ou desligue esta." (nada é mudado sozinho).
+
+## 4. Painel da equipe e do sócio na casca do kit
+- `StaffPanel.tsx` usa `AdminShell` (etiqueta "equipe", seção "Equipe") + `AdminShellContext` (caminho "Equipe / <tela>", período só em Carteira/Sellers/Vendas/Comissão, "Atualizar" = refaz as consultas abertas, "Atualizado às"). Saíram o menu próprio, a barra do topo e o cartão verde de verificações: a contagem fica no item Sellers e em "Avisos" (só para quem pode decidir verificação). Falha de carga vira `Notice` no topo da casca; o aviso do funcionário sem permissão de vendas/suporte também (só na Visão geral).
+- Seções em `AdminPage` com peças do kit: `StatRow/Stat`, `Section boxed`, `EmptyState`, `ErrorState`, `SearchInput`, `Toolbar`, `DataTable` (Sellers e Vendas, viram fichas no celular por `useTableCards`), `Pager`, `StatusBadge`, `AdminButton`. Nenhuma RPC, regra ou permissão mudou. `SupportCenter` já se adapta (`AdminFrame` vê a casca).
+- `PartnerPanel.tsx` (`/socio`): `AdminShell` (etiqueta "sócio") com Métricas e Pedidos ao dono; cada uma é `AdminPage`. O período das métricas fica na barra de filtros (o `FinancialMetricsPanel` usa o próprio quando a casca não oferece). Carregando/sem acesso usam `ShellGate`. O login do sócio não mudou. Título da aba sem " · ".
+- Capturas: `/home/claude/capturas/pend-equipe-1440.png`, `pend-equipe-390.png`, `pend-equipe-escuro-1440.png`, `pend-equipe-sellers-{1440,390}.png`, `pend-equipe-suporte-1440.png`, `pend-equipe-comissao-390.png`, `pend-socio-{1440,390}.png` (antes: `pend-antes-*.png`).
+
+## 5. Aviso antes de sair por inatividade (`src/hooks/useIdleLogout.tsx`)
+- 60 s antes (`IDLE_WARNING_MS`) aparece um toast fixo "Você vai sair do painel em 1 minuto" com "Continuar conectado". Toast porque o admin chama o hook sem renderizar nada e `AdminDashboard.tsx` não podia ser tocado; o `Toaster` já está no `App`.
+- Com o aviso na tela, mouse e rolagem não seguram a sessão (podem ser sem querer); clique, tecla, toque ou o botão seguram. Desmontar limpa timers e o aviso. A contagem é por aba.
+
+## 6. Admin abre link de pagamento como visita da equipe
+- `openLinkWithoutCounting` (`linksModel.ts`, único "Abrir a página do link" do admin: menu da linha e da ficha) abre `staffLinkUrl(slug)` = `withStaffPreview(publicLinkUrl(slug))`, `?equipe=1`. A marca de sessão antiga continua de reserva. "Copiar endereço" e o endereço da ficha continuam limpos.
+
+## Como testar
+`/home/claude/bin/testes src/test/pendencias.test.tsx src/test/staff-panel.test.tsx src/test/staff-actions.test.ts src/test/awards.test.ts src/test/awards-hall.test.tsx src/test/admin-payment-links.test.tsx`

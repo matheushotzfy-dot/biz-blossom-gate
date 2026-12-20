@@ -132,11 +132,13 @@ export default function Premiacoes() {
     <div role="alert" className="gl-note" data-tone="warn">
       <AlertTriangle aria-hidden />
       <p>
-        <b>{errors.revenue ? "Não foi possível conferir seu faturamento." : errors.tiers ? "Mostrando as peças padrão." : "Parte do seu histórico ficou de fora da soma."}</b>{" "}
+        <b>{errors.revenue ? "Não foi possível conferir seu faturamento." : errors.tiers ? (a.tiersState === "fallback" ? "Mostrando as peças padrão." : "Não foi possível atualizar as peças.") : "Parte do seu histórico ficou de fora da soma."}</b>{" "}
         {errors.revenue
           ? "Enquanto isso, os resgates ficam bloqueados para não mostrar um valor errado."
           : errors.tiers
-            ? "Não conseguimos carregar as peças atualizadas agora. O valor e a imagem de alguma peça podem estar diferentes do combinado."
+            ? (a.tiersState === "fallback"
+              ? "Não conseguimos carregar as peças atualizadas agora. O valor e a imagem de alguma peça podem estar diferentes do combinado."
+              : "Você vê as peças da última leitura. Uma mudança feita agora pela equipe pode ainda não aparecer.")
             : "Seu histórico é maior do que conseguimos somar aqui, então o total pode estar abaixo do real. Fale com o suporte para conferir."}
       </p>
       {(errors.revenue || errors.tiers) && <button type="button" className="vw-ghost" onClick={() => { void a.reload(); }}>Tentar de novo</button>}
@@ -195,8 +197,17 @@ export default function Premiacoes() {
             </header>
             <div className="gl-empty">
               <Trophy aria-hidden />
-              <h2>Nenhuma premiação disponível</h2>
-              <p className="vw-dim">As peças estão em preparação. Assim que forem abertas, elas aparecem aqui.</p>
+              {a.tiersState === "hidden" ? (
+                <>
+                  <h2>Todas as peças estão ocultas</h2>
+                  <p className="vw-dim">Nenhum seller vê peça agora. Para abrir alguma, mostre a peça na aba Premiações do admin.</p>
+                </>
+              ) : (
+                <>
+                  <h2>Nenhuma peça aberta agora</h2>
+                  <p className="vw-dim">Não há premiação para conquistar neste momento. Quando a equipe abrir as peças, elas aparecem aqui com a meta de cada uma.</p>
+                </>
+              )}
               {notice}
             </div>
           </div>
@@ -226,7 +237,7 @@ export default function Premiacoes() {
       {intro !== "off" && (
         <OpeningFilm
           awards={awards.length > 0 ? awards : AWARDS}
-          unlocked={loading || errors.revenue ? null : a.unlocked}
+          unlocked={loading || errors.revenue || awards.length === 0 ? null : a.unlocked}
           onReveal={() => setIntro((cur) => (cur === "film" ? "reveal" : cur))}
           onFinish={finishIntro}
         />

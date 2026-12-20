@@ -55,7 +55,11 @@ describe("contratos de segurança", () => {
 
   it("o ranking da corrida só mostra quem é valor fixo para o admin", () => {
     const sql = lastMigrationWith(/race_leaderboard/);
-    expect(sql).toMatch(/has_role\(auth\.uid\(\), ''admin''::public\.app_role\) THEN is_manual ELSE NULL::boolean END AS is_manual/);
+    // a função antiga era escrita dentro de uma string (aspas dobradas, sem alias); a da rodada 7 é escrita direto e lê
+    // `race_board_all ... b`: a mesma regra, com as aspas casando dos dois lados
+    expect(sql).toMatch(/has_role\(auth\.uid\(\), ('{1,2})admin\1::public\.app_role\) THEN (?:b\.)?is_manual ELSE NULL::boolean END AS is_manual/);
+    // se o ranking lê o ranking inteiro sem máscara, quem está logado não pode chamar essa função direto
+    if (/race_board_all/.test(sql)) expect(sql).toMatch(/REVOKE ALL ON FUNCTION app_private\.race_board_all\(uuid\) FROM PUBLIC, anon, authenticated;/);
   });
 
   it("plano de assinatura custa pelo menos R$ 1 e só usa produto do próprio seller", () => {

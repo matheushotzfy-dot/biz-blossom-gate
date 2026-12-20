@@ -50,12 +50,16 @@ export interface ClaimRow {
   id: string; user_id: string; tier_id: string; tier_label: string; tier_value: number; recipient_name: string;
   shipping_city: string; shipping_state: string; status: ClaimStatus; tracking_carrier: string | null; tracking_code: string | null;
   created_at: string; delivered_at: string | null; updated_at: string; has_message: boolean; seller: SellerRef;
+  /** Quando o pedido entrou em preparo; nulo se nunca passou pela etapa ou é antigo sem registro. */
+  preparing_at: string | null;
 }
 export interface ClaimProgram {
   pending: number; pending_since: string | null; in_progress: number; delivered_30d: number;
   median_days_to_deliver: number | null; delivered_sample: number; total: number;
 }
-export interface ClaimsPage { items: ClaimRow[]; total: number; counts: Record<ClaimFilter, number>; program: ClaimProgram }
+/** `search`: as contagens são do que foi buscado (todas as situações); `all`: da base inteira; nulo: servidor antigo, que contava a base inteira mesmo buscando. */
+export type CountsScope = "all" | "search" | null;
+export interface ClaimsPage { items: ClaimRow[]; total: number; counts: Record<ClaimFilter, number>; counts_scope: CountsScope; program: ClaimProgram }
 
 const parseSeller = (raw: unknown): SellerRef => {
   const s = isObj(raw) ? raw : {};
@@ -68,6 +72,7 @@ function parseRow(r: Record<string, unknown>): ClaimRow {
     recipient_name: str(r.recipient_name), shipping_city: str(r.shipping_city), shipping_state: str(r.shipping_state), status: statusOf(r.status),
     tracking_carrier: strOrNull(r.tracking_carrier), tracking_code: strOrNull(r.tracking_code), created_at: str(r.created_at),
     delivered_at: strOrNull(r.delivered_at), updated_at: str(r.updated_at) || str(r.created_at), has_message: r.has_message === true, seller: parseSeller(r.seller),
+    preparing_at: strOrNull(r.preparing_at),
   };
 }
 
@@ -80,6 +85,7 @@ export function parseClaimsPage(raw: unknown): ClaimsPage {
     items: raw.items.filter(isObj).map(parseRow),
     total: num(raw.total),
     counts: { open: num(c.open), pending: num(c.pending), preparing: num(c.preparing), shipped: num(c.shipped), delivered: num(c.delivered), cancelled: num(c.cancelled), all: num(c.all) },
+    counts_scope: raw.counts_scope === "search" ? "search" : raw.counts_scope === "all" ? "all" : null,
     program: {
       pending: num(p.pending), pending_since: strOrNull(p.pending_since), in_progress: num(p.in_progress), delivered_30d: num(p.delivered_30d),
       median_days_to_deliver: median === null || median === undefined ? null : num(median), delivered_sample: num(p.delivered_sample), total: num(p.total),
@@ -94,7 +100,7 @@ export interface SellerContext {
 }
 export interface ClaimDetail {
   id: string; user_id: string; tier_id: string; tier_label: string; tier_value: number; status: ClaimStatus; created_at: string; updated_at: string;
-  delivered_at: string | null; recipient_name: string; phone: string; document: string | null; shipping_street: string; shipping_number: string;
+  delivered_at: string | null; preparing_at: string | null; recipient_name: string; phone: string; document: string | null; shipping_street: string; shipping_number: string;
   shipping_complement: string | null; shipping_neighborhood: string; shipping_city: string; shipping_state: string; shipping_zip: string;
   tracking_carrier: string | null; tracking_code: string | null; tracking_url: string | null; message: string | null;
   seller: SellerContext; other_claims: OtherClaim[]; history: HistoryItem[];
@@ -112,7 +118,7 @@ export function parseClaimDetail(raw: unknown): ClaimDetail {
   return {
     id: str(raw.id), user_id: str(raw.user_id), tier_id: str(raw.tier_id), tier_label: str(raw.tier_label), tier_value: num(raw.tier_value), status: statusOf(raw.status),
     created_at: str(raw.created_at), updated_at: str(raw.updated_at) || str(raw.created_at), delivered_at: strOrNull(raw.delivered_at),
-    recipient_name: str(raw.recipient_name), phone: str(raw.phone), document: strOrNull(raw.document), shipping_street: str(raw.shipping_street),
+    preparing_at: strOrNull(raw.preparing_at), recipient_name: str(raw.recipient_name), phone: str(raw.phone), document: strOrNull(raw.document), shipping_street: str(raw.shipping_street),
     shipping_number: str(raw.shipping_number), shipping_complement: strOrNull(raw.shipping_complement), shipping_neighborhood: str(raw.shipping_neighborhood),
     shipping_city: str(raw.shipping_city), shipping_state: str(raw.shipping_state), shipping_zip: str(raw.shipping_zip),
     tracking_carrier: strOrNull(raw.tracking_carrier), tracking_code: strOrNull(raw.tracking_code), tracking_url: strOrNull(raw.tracking_url), message: strOrNull(raw.message),
@@ -288,7 +294,7 @@ export function historyEntry(h: HistoryItem): { title: string; text: string | nu
   }
 }
 
-/* ───────── marcos ───────── */
+/* ───────── peças ───────── */
 
 export interface TierForm { title: string; tier: string; value: string; description: string; phrase: string; rewards: string; image_url: string }
 
@@ -333,13 +339,14 @@ const shortDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateStrin
 export { shortDate };
 
 /**
- * O que mais importa de cada pedido, conforme a etapa. "Em preparo" conta desde o PEDIDO: o servidor não guarda
- * quando a etapa começou e `updated_at` muda em qualquer correção (endereço, rastreio).
+ * O que mais importa de cada pedido, conforme a etapa. "Em preparo" conta desde `preparing_at` (gravado pelo servidor
+ * quando a etapa começa); sem ele (pedido antigo sem registro) não há tempo para mostrar e a linha fica vazia.
+ * `updated_at` não serve: muda em qualquer correção de endereço ou rastreio.
  */
-export function statusLine(c: Pick<ClaimRow, "status" | "created_at" | "updated_at" | "delivered_at" | "tracking_code" | "tracking_carrier" | "has_message">, now = Date.now()): string {
+export function statusLine(c: Pick<ClaimRow, "status" | "created_at" | "updated_at" | "delivered_at" | "preparing_at" | "tracking_code" | "tracking_carrier" | "has_message">, now = Date.now()): string {
   switch (c.status) {
     case "pending": return `Espera há ${waitLabel(c.created_at, now)}`;
-    case "preparing": return `Pedido há ${waitLabel(c.created_at, now)}`;
+    case "preparing": return c.preparing_at ? `Em preparo há ${waitLabel(c.preparing_at, now)}` : "";
     case "shipped": return c.tracking_code ? `${c.tracking_carrier ? `${c.tracking_carrier} ` : ""}${c.tracking_code}` : "Sem código de rastreio";
     case "delivered": return `Entregue em ${shortDate(c.delivered_at ?? c.updated_at)}`;
     default: return c.has_message ? "Cancelado, com motivo" : "Cancelado";
@@ -354,17 +361,15 @@ export function revenueVsGoal(revenue: number, goal: number): { text: string; be
   return { text: `${f(revenue)} de ${f(goal)}`, below };
 }
 
-/** Código de 8 caracteres colado sem o "#": o servidor só reconhece o código com ele. */
-export function claimSearchTerm(raw: string): string {
-  const t = raw.trim();
-  return /^(?=.*\d)[0-9a-f]{8}$/i.test(t) ? `#${t}` : t;
-}
-
-/** A primeira peça fora da ordem crescente de meta (o seller vê a "próxima peça" pela ordem da lista). */
-export function tierOrderProblem(items: Pick<TierItem, "title" | "value" | "is_active">[]): { piece: string; after: string } | null {
-  const live = items.filter((t) => t.is_active);
-  for (let i = 1; i < live.length; i++) if (live[i].value < live[i - 1].value) return { piece: live[i].title, after: live[i - 1].title };
-  return null;
+/**
+ * Contagem das pílulas de situação. Sem busca, a da base inteira. Buscando, só quando o servidor diz que contou
+ * dentro da busca (`counts_scope: "search"`) e a resposta é deste termo (não a da busca anterior, ainda na tela).
+ * Servidor antigo (sem `counts_scope`) contava a base inteira: buscando, nada de contagem.
+ */
+export function pillCounts(page: Pick<ClaimsPage, "counts" | "counts_scope"> | undefined, searching: boolean, sameTerm: boolean): Record<ClaimFilter, number> | null {
+  if (!page || !sameTerm) return null;
+  if (!searching) return page.counts;
+  return page.counts_scope === "search" ? page.counts : null;
 }
 
 /** As sete peças que acompanham o app (`features/awards/awards-data.ts`): só elas têm texto e frase padrão. */

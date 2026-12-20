@@ -1,6 +1,7 @@
 import type { Tables } from "@/integrations/supabase/types";
 import type { Tone } from "@/features/admin-ui";
 import { adminWriteError } from "@/features/admin-finance/adminWrites";
+import { withStaffPreview } from "@/features/public-checkout/staffPreview";
 
 export type LinkRow = Tables<"payment_links"> & {
   seller_name: string | null;
@@ -90,14 +91,18 @@ export const publicLinkUrl = (slug: string, origin = typeof window !== "undefine
 /** Chave que a página pública usa para contar uma visita por sessão (`PaymentLinkPage`, `useCountClickOnce`). */
 export const clickKey = (slug: string) => `vp-pl-click:${slug}`;
 
+/** Endereço que o admin abre: o público com a marca de visita da equipe (`?equipe=1`), que a página não conta. */
+export const staffLinkUrl = (slug: string, origin?: string) => withStaffPreview(publicLinkUrl(slug, origin));
+
 /**
- * Abre a página do link sem somar visita para o vendedor: marca a visita como já contada nesta sessão e abre sem
- * `noopener`, para o navegador copiar o `sessionStorage` para a aba nova (a página é do próprio site). Logo depois
- * corta o `opener`. Se o navegador não copiar, a página conta uma visita, como antes.
+ * Abre a página do link sem somar visita para o vendedor. O endereço leva a marca da equipe (`withStaffPreview`):
+ * a página não conta a visita e tira a marca da barra de endereço. De reserva, a visita também fica marcada como já
+ * contada nesta sessão e a aba abre sem `noopener`, para o navegador copiar o `sessionStorage` (a página é do próprio
+ * site); logo depois o `opener` é cortado. "Copiar endereço" continua copiando o endereço limpo.
  */
 export function openLinkWithoutCounting(slug: string): boolean {
-  try { window.sessionStorage.setItem(clickKey(slug), "1"); } catch { /* sem armazenamento: conta a visita */ }
-  const w = window.open(publicLinkUrl(slug), "_blank");
+  try { window.sessionStorage.setItem(clickKey(slug), "1"); } catch { /* sem armazenamento: vale a marca do endereço */ }
+  const w = window.open(staffLinkUrl(slug), "_blank");
   if (!w) return false;
   try { w.opener = null; } catch { /* outra origem */ }
   return true;

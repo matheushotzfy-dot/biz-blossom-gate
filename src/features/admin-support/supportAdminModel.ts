@@ -112,6 +112,8 @@ export interface ThreadMessage {
 export interface PreviousTicket { id: string; subject: string; status: string; stage: Stage; created_at: string }
 export interface SellerContext {
   user_id: string; name: string | null; email: string | null; account_status: string | null; joined_at: string | null;
+  /** Falso quando a pessoa não tem `view_transactions`: o servidor manda vendas, total e última venda nulos. */
+  sales_visible: boolean;
   sales: number; gross: number; last_sale: string | null; tickets_total: number; previous: PreviousTicket[];
 }
 export interface TicketDetail {
@@ -143,9 +145,19 @@ export function parseTicketDetail(raw: unknown): TicketDetail {
     unread_by_staff: Math.max(0, num(raw.unread_by_staff)), messages, messages_total: Math.max(messages.length, num(raw.messages_total)), can_reply: raw.can_reply === true,
     user: {
       user_id: str(u.user_id), name: strOrNull(u.name), email: strOrNull(u.email), account_status: strOrNull(u.account_status), joined_at: strOrNull(u.joined_at),
+      // servidor antigo não manda a chave: os números vinham para todos
+      sales_visible: u.sales_visible !== false,
       sales: Math.max(0, num(u.sales)), gross: Math.max(0, num(u.gross)), last_sale: strOrNull(u.last_sale), tickets_total: Math.max(0, num(u.tickets_total)), previous,
     },
   };
+}
+
+/**
+ * `admin_mark_ticket_read` devolve `{ok, marked}`: `marked:false` é quem só lê (nada mudou no servidor, então a tela
+ * não relê nem tira o chamado de "Não lidos"). Servidor antigo devolvia só `{ok:true}`: conta como marcado.
+ */
+export function markedRead(raw: unknown): boolean {
+  return !(isObj(raw) && raw.marked === false);
 }
 
 /* ───────── textos ───────── */

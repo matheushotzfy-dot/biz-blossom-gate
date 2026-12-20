@@ -4,7 +4,7 @@ import {
   type RewardClaim,
 } from "@/features/awards/awardMeta";
 import { AWARDS } from "@/features/awards/awards-data";
-import { mergeTiers, type TierRow } from "@/features/awards/use-awards";
+import { mergeTiers, tiersStatus, type TierRow } from "@/features/awards/use-awards";
 import { claimErrorMessage, EMPTY_CLAIM, isValidPhone, maskCep, normalizeClaim, validateClaim, type ClaimForm } from "@/features/awards/claimForm";
 
 const claim = (o: Partial<RewardClaim>): RewardClaim => ({ id: "c", tier_id: "100k", tier_label: "Placa", status: "pending", created_at: "2026-11-01T10:00:00Z", ...o });
@@ -137,12 +137,19 @@ describe("faturamento paginado", () => {
 
 describe("peças do admin", () => {
   const row = (o: Partial<TierRow>): TierRow => ({ id: "100k", title: "Placa X", tier: "Bronze", value: 100_000, description: "", phrase: "", rewards: [], image_url: null, sort_order: 1, is_active: true, ...o });
-  it("sem linhas usa as padrão", () => {
-    expect(mergeTiers([])).toBe(AWARDS);
+  it("sem leitura (falha) usa as padrão; leitura vazia não inventa peça", () => {
     expect(mergeTiers(null)).toBe(AWARDS);
+    // O seller só lê as ativas: tabela vazia e tudo oculto chegam iguais, e o servidor recusa resgate nos dois casos.
+    expect(mergeTiers([])).toEqual([]);
   });
   it("todas desativadas resulta em nenhuma peça", () => {
     expect(mergeTiers([row({ is_active: false })])).toEqual([]);
+  });
+  it("situação das peças separa leitura vazia, tudo oculto, no ar e reserva", () => {
+    expect(tiersStatus(null)).toBe("fallback");
+    expect(tiersStatus([])).toBe("empty");
+    expect(tiersStatus([row({ is_active: false }), row({ id: "b", is_active: false })])).toBe("hidden");
+    expect(tiersStatus([row({ is_active: false }), row({ id: "b" })])).toBe("open");
   });
   it("mantém a arte padrão e usa o texto do admin", () => {
     const [a] = mergeTiers([row({ title: "Placa 100 MIL especial", description: "Texto do admin" })]);

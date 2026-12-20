@@ -55,6 +55,8 @@ export interface HistoryItem { at: string; action: string; by: string | null; de
 export interface GoalDetail {
   goal: GoalCore; totals: { sellers: number; revenue: number; sales: number };
   ranking: { total: number; items: RankRow[] }; history: HistoryItem[];
+  /** Há alterações além das 40 da ficha. Nulo: servidor antigo (sem como pedir mais). */
+  history_has_more: boolean | null;
 }
 
 const parseStatus = (v: unknown): AwardStatus => (v === "paid" || v === "cancelled" ? v : "pending");
@@ -77,6 +79,7 @@ export function parseGoalDetail(raw: unknown): GoalDetail {
     goal: parseCore(raw.goal), totals: { sellers: num(t.sellers), revenue: num(t.revenue), sales: num(t.sales) },
     ranking: { total: num(rk.total) || items.length, items },
     history: list(raw.history).map((h) => ({ at: str(h.at), action: str(h.action), by: strOrNull(h.by), details: isObj(h.details) ? h.details : {} })),
+    history_has_more: typeof raw.history_has_more === "boolean" ? raw.history_has_more : null,
   };
 }
 

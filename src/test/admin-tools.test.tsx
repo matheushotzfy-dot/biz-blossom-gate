@@ -346,6 +346,18 @@ describe("exportação de dados", () => {
     expect(dl.names[0]).toMatch(/^sellers-\d{4}-\d{2}-\d{2}\.csv$/);
   });
 
+  it("o servidor recusa o recorte acima de 50.000 na página 1 (export_too_big): mostra o erro dele e nada baixa", async () => {
+    const dl = captureDownloads();
+    handlers.admin_export_page = () => ({ data: null, error: { message: "Este recorte tem 70000 linhas e o limite por arquivo é 50.000. Escolha um período menor.", hint: "export_too_big", details: "70000", code: "22023" } });
+    await open();
+    fireEvent.click(exportBtn("Baixar CSV de transações"));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Este recorte tem 70.000 linhas e o limite por arquivo é 50.000. Escolha um período menor.");
+    expect(calls("admin_export_page")).toHaveLength(1);
+    expect(dl.blobs).toHaveLength(0);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it("recorte acima do limite por arquivo não baixa nada e diz o que fazer", async () => {
     const dl = captureDownloads();
     handlers.admin_export_page = () => ({ data: { rows: [tx()], count: 1, total: 60000, next: { at: "2026-11-10T12:00:00Z", id: "t0" } }, error: null });
@@ -434,13 +446,31 @@ describe("notas sobre sellers", () => {
     expect(within(sheet).getByLabelText("Nova nota")).toBeInTheDocument();
   });
 
-  it("mais de 30 notas: carrega mais até o limite do servidor", async () => {
+  it("mais de 30 notas: carrega mais pelo cursor do servidor, além de 100, até acabar", async () => {
+    const pageOf = (k: number, n: number) => Array.from({ length: n }, (_, i) => note({ id: `p${k}-${i}`, content: `Nota ${k}-${i}` }));
+    // 4 páginas de 30 e uma de 5: 125 notas, mais que o antigo teto de 100
+    handlers.get_admin_seller_notes = (a) => {
+      const k = a._before_id ? Number(String(a._before_id).slice(1)) + 1 : 0;
+      const last = k === 4;
+      return { data: { total: 125, items: pageOf(k, last ? 5 : 30), has_more: !last, next: last ? null : { before: `2026-11-${20 - k}T10:00:00Z`, before_id: `c${k}` } }, error: null };
+    };
+    await openNotes();
+    expect(screen.getByText(/Mostrando as 30 mais recentes de 125/)).toBeInTheDocument();
+    expect(calls("get_admin_seller_notes")[0]).toEqual({ _seller_id: null, _limit: 30 });
+    for (let k = 1; k <= 4; k++) {
+      fireEvent.click(screen.getByRole("button", { name: "Carregar mais" }));
+      await waitFor(() => expect(calls("get_admin_seller_notes").at(-1)).toEqual({ _seller_id: null, _limit: 30, _before: `2026-11-${21 - k}T10:00:00Z`, _before_id: `c${k - 1}` }));
+    }
+    expect(await screen.findByText(/Mostrando as 125 mais recentes de 125/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Carregar mais" })).toBeNull();
+  });
+
+  it("servidor sem has_more não oferece carregar mais, mas diz quantas há", async () => {
     const many = Array.from({ length: 30 }, (_, i) => note({ id: `m${i}`, content: `Nota ${i}` }));
-    handlers.get_admin_seller_notes = (a) => ({ data: { total: 45, items: Number(a._limit) > 30 ? [...many, ...many.slice(0, 15).map((n) => ({ ...n, id: `x${n.id}` }))] : many }, error: null });
+    handlers.get_admin_seller_notes = () => ({ data: { total: 45, items: many }, error: null });
     await openNotes();
     expect(screen.getByText(/Mostrando as 30 mais recentes de 45/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Carregar mais" }));
-    await waitFor(() => expect(calls("get_admin_seller_notes").at(-1)).toEqual({ _seller_id: null, _limit: 60 }));
+    expect(screen.queryByRole("button", { name: "Carregar mais" })).toBeNull();
   });
 
   it("nova nota: salva para o seller escolhido e atualiza a lista e os números", async () => {

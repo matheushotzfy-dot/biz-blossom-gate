@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { GalaPopup } from "@/features/awards/GalaPopup";
 import { DIAL_BOX, Hall, dialPoint, shelfX, type HallProps } from "@/features/awards/Hall";
 import { OpeningFilm, cuesOf, filmPlan, filmTagline } from "@/features/awards/OpeningFilm";
 import { rememberSound, soundWanted } from "@/features/awards/filmScore";
-import { AWARDS } from "@/features/awards/awards-data";
+import { AWARDS, type AwardItem } from "@/features/awards/awards-data";
 import { pieceState, type RewardClaim } from "@/features/awards/awardMeta";
 
 // O jsdom não desenha canvas: a poeira e as fagulhas simplesmente não animam no teste.
@@ -385,14 +385,15 @@ describe("abertura", () => {
 });
 
 describe("página das premiações", () => {
-  const awardsState = { revenue: REVENUE, claims: [] as RewardClaim[] };
+  const awardsState = { revenue: REVENUE, claims: [] as RewardClaim[], awards: AWARDS as AwardItem[], tiersState: "open" as string, errors: { revenue: false, tiers: false, claims: false } };
   beforeEach(() => {
+    Object.assign(awardsState, { awards: AWARDS, tiersState: "open", errors: { revenue: false, tiers: false, claims: false } });
     vi.resetModules();
     sessionStorage.setItem("vp-awards-intro", "1");
     vi.doMock("@/features/awards/use-awards", () => ({
       useAwards: () => ({
         user: { id: "u1" }, revenue: awardsState.revenue, revenueCapped: false, claims: awardsState.claims, setClaims: vi.fn(), loading: false,
-        errors: { revenue: false, tiers: false, claims: false }, reload: vi.fn(), awards: AWARDS,
+        errors: awardsState.errors, reload: vi.fn(), awards: awardsState.awards, tiersState: awardsState.tiersState,
         unlocked: AWARDS.filter((x) => awardsState.revenue >= x.value).length, next: AWARDS.find((x) => awardsState.revenue < x.value) ?? null, ready: [],
       }),
     }));
@@ -422,6 +423,26 @@ describe("página das premiações", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Fechar premiações" }));
     expect(screen.getByText("Tela de Vendas")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("sem peça no ar a sala diz a verdade: nenhuma aberta (seller) ou todas ocultas (admin)", async () => {
+    Object.assign(awardsState, { awards: [], tiersState: "empty" });
+    await open(["/premiacoes"]);
+    const dialog = screen.getByRole("dialog", { name: "Premiações" });
+    expect(within(dialog).getByRole("heading", { level: 2 }).textContent).toBe("Nenhuma peça aberta agora");
+    expect(text(dialog)).not.toMatch(/em preparação/);
+    cleanup();
+    Object.assign(awardsState, { tiersState: "hidden" });
+    await open(["/premiacoes"]);
+    expect(within(screen.getByRole("dialog", { name: "Premiações" })).getByRole("heading", { level: 2 }).textContent).toBe("Todas as peças estão ocultas");
+  });
+
+  it("falha ao reler as peças não diz \"peças padrão\" quando a tela mostra as da última leitura", async () => {
+    Object.assign(awardsState, { tiersState: "open", errors: { revenue: false, tiers: true, claims: false } });
+    await open(["/premiacoes"]);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Não foi possível atualizar as peças.");
+    expect(alert.textContent).not.toContain("peças padrão");
   });
 
   it("quem abriu o endereço direto vai para o Início ao fechar", async () => {

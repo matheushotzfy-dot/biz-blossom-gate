@@ -17,6 +17,29 @@ export const STAFF_PERMISSIONS = [
   { key: 'respond_support', label: 'Responder chamados', group: 'Suporte' },
 ];
 /**
+ * Permissão que só vale junto com outra. O servidor só deixa responder chamado quem também pode ver
+ * (`admin_support.sql`: `view_support` E `respond_support`), então a tela liga as duas juntas.
+ */
+export const PERMISSION_REQUIRES: Readonly<Record<string, string>> = { respond_support: 'view_support' };
+
+/**
+ * Liga ou desliga uma permissão mantendo as dependências: ligar "Responder chamados" liga "Ver chamados";
+ * desligar "Ver chamados" desliga "Responder chamados". Devolve a lista nova, sem repetidos.
+ */
+export function togglePermission(current: readonly string[], key: string, on: boolean): string[] {
+  const next = new Set(current);
+  if (on) {
+    next.add(key);
+    const needs = PERMISSION_REQUIRES[key];
+    if (needs) next.add(needs);
+  } else {
+    next.delete(key);
+    for (const [k, needs] of Object.entries(PERMISSION_REQUIRES)) if (needs === key) next.delete(k);
+  }
+  return [...next];
+}
+
+/**
  * Texto de cada permissão conforme o papel. Gerente só alcança a carteira dele; funcionário alcança todos os
  * sellers da plataforma (o servidor decide em `app_private.staff_reach`), então "da carteira" seria mentira para ele.
  */

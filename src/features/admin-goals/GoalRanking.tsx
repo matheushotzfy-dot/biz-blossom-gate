@@ -2,8 +2,9 @@ import { useState } from "react";
 import { Copy } from "lucide-react";
 import { copyText } from "@/components/seller-ui/copy";
 import { AdminButton, RowMenu, Segmented, StatusBadge, count } from "@/features/admin-ui";
-import { HISTORY_LIMIT } from "@/features/admin-corridas/shared";
 import { HistoryLog, List, ListRow, PanelHead, SideValue } from "@/features/admin-corridas/parts";
+import { HistoryHead, HistoryMore } from "@/features/admin-race/historyMore";
+import { useHistoryPages } from "@/features/admin-race/historyPages";
 import { awardSteps, awardTag, brl, dateLabel, historyEntry, pctOf, plural, reachedText, type AwardStep, type GoalDetail, type RankRow } from "./goalsModel";
 
 type Who = "reached" | "all";
@@ -59,11 +60,13 @@ export function GoalRanking({ detail, busy, onStep }: { detail: GoalDetail; busy
 }
 
 export function GoalHistory({ detail }: { detail: GoalDetail }) {
-  const items = detail.history.map((h, i) => ({ key: `${h.at}-${i}`, at: h.at, by: h.by, ...historyEntry(h) }));
+  const h = useHistoryPages({ rpc: "get_admin_goal_history", idArg: "_goal_id", id: detail.goal.id, items: detail.history, hasMore: detail.history_has_more });
+  const items = h.items.map((x, i) => ({ key: `${x.at}-${i}`, at: x.at, by: x.by, ...historyEntry(x) }));
   return (
     <>
-      {items.length >= HISTORY_LIMIT && <PanelHead>Mostrando as {HISTORY_LIMIT} alterações mais recentes.</PanelHead>}
+      <HistoryHead shown={items.length} hasMore={h.hasMore} legacyCut={h.legacyCut} />
       <HistoryLog items={items} label="Histórico da meta" empty="Nenhuma alteração registrada. Criar, editar, ativar ou tratar um prêmio aparece aqui." />
+      <HistoryMore hasMore={h.hasMore} busy={h.busy} error={h.error} onMore={() => void h.loadMore()} />
     </>
   );
 }

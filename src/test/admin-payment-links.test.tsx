@@ -32,8 +32,9 @@ import { toast } from "sonner";
 import AdminPaymentLinksTab from "@/pages/admin/tabs/AdminPaymentLinksTab";
 import {
   billingLabel, blockedByAccount, clickKey, dedupeEvents, linkError, linkSituation, methodsLabel, moderationActions, openLinkWithoutCounting, parseLinksPage,
-  pricingLabel, publicLinkUrl, type LinkEvent,
+  pricingLabel, publicLinkUrl, staffLinkUrl, type LinkEvent,
 } from "@/features/admin-payment-links/linksModel";
+import { isStaffPreview } from "@/features/public-checkout/staffPreview";
 
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 const link = (id: string, over: Record<string, unknown> = {}) => ({
@@ -95,11 +96,17 @@ describe("linksModel", () => {
     expect(linkError({ message: "reason required to block" })).toContain("mínimo 5");
     expect(linkError({ message: "explique o motivo do bloqueio (mínimo 5 caracteres)" })).toBe("Explique o motivo do bloqueio (mínimo 5 caracteres).");
   });
+  it("o endereço do admin leva a marca da equipe; o copiado fica limpo", () => {
+    expect(staffLinkUrl("meu-link", "https://x.com")).toBe("https://x.com/pl/meu-link?equipe=1");
+    expect(isStaffPreview(new URL(staffLinkUrl("meu-link", "https://x.com")).search)).toBe(true);
+    expect(publicLinkUrl("meu-link", "https://x.com")).not.toContain("equipe");
+  });
   it("abrir a página marca a visita como contada e corta o opener", () => {
     const fake = { opener: {} as unknown };
     const open = vi.spyOn(window, "open").mockReturnValue(fake as Window);
     expect(openLinkWithoutCounting("meu-link")).toBe(true);
     expect(window.sessionStorage.getItem(clickKey("meu-link"))).toBe("1");
+    expect(open.mock.calls[0][0]).toBe(`${window.location.origin}/pl/meu-link?equipe=1`);
     expect(open.mock.calls[0][1]).toBe("_blank");
     expect(open.mock.calls[0][2]).toBeUndefined();
     expect(fake.opener).toBeNull();
@@ -163,6 +170,19 @@ describe("AdminPaymentLinksTab", () => {
     expect(within(dlg).getByText("Mentoria de 1 hora")).toBeTruthy();
     expect(within(dlg).getByText("Pix e cartão")).toBeTruthy();
     expect(within(dlg).getByText("Pagamento único")).toBeTruthy();
+  });
+
+  it("\"Abrir a página do link\" da ficha abre como visita da equipe", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue({ opener: {} } as unknown as Window);
+    renderTab();
+    await screen.findByRole("table");
+    const dlg = await openRow("Link a");
+    const trigger = within(dlg).getByRole("button", { name: "Mais ações do link" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Abrir a página do link" }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(String(open.mock.calls[0][0])).toMatch(/\/pl\/link-a\?equipe=1$/);
+    open.mockRestore();
   });
 
   it("bloquear pede motivo e senha, manda o motivo e não grava auditoria pelo navegador", async () => {

@@ -85,7 +85,7 @@ export function typeInfo(type: string): { label: string; tone: Tone } {
 export const AUDIENCES: { value: AudienceKey; label: string; hint: string }[] = [
   { value: "all", label: "Todos os sellers", hint: "Todas as contas de seller, em qualquer situação: aprovadas, pendentes, em análise, reprovadas ou bloqueadas." },
   { value: "approved", label: "Cadastro aprovado", hint: "Só quem já tem o cadastro aprovado." },
-  { value: "pending", label: "Cadastro pendente", hint: "Só quem ainda não mandou os documentos. Contas em análise, reprovadas ou bloqueadas ficam de fora: para elas, use Todos os sellers ou Um seller." },
+  { value: "pending", label: "Cadastro pendente", hint: "Quem ainda não mandou os documentos e quem está com eles em análise. Contas reprovadas ou bloqueadas ficam de fora: para elas, use Todos os sellers ou Um seller." },
   { value: "one", label: "Um seller", hint: "Uma conta só. Não pede a senha de novo." },
 ];
 

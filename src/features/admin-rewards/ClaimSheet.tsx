@@ -14,7 +14,7 @@ import { TrackingDialog } from "./TrackingDialog";
 import { DETAIL_KEY, callRpc, setClaim, useRefreshRewards } from "./rewardsApi";
 import {
   MESSAGE_MAX, STATUS_INFO, STEP_LABEL, accountStatusInfo, claimRef, dateLabel, fullAddress, historyEntry, labelText, mapsUrl, noteProblem,
-  parseClaimDetail, revenueVsGoal, sellerLabel, shortDate, stepsFor, type ClaimDetail, type StepKind,
+  parseClaimDetail, revenueVsGoal, sellerLabel, shortDate, stepsFor, waitLabel, type ClaimDetail, type StepKind,
 } from "./rewardsModel";
 
 /** Ficha do pedido: para onde vai, o rastreio, quem pediu, o que o seller lê e o histórico; a ação da etapa no rodapé. */
@@ -131,6 +131,7 @@ export function ClaimSheet({ id, onClose, onOpen }: { id: string | null; onClose
                 { label: "Telefone", value: c.phone, copy: c.phone },
                 { label: "CPF ou CNPJ", value: c.document, copy: c.document, hidden: !c.document },
                 { label: "Endereço", value: addr, copy: addr },
+                { label: "Em preparo há", value: c.preparing_at ? waitLabel(c.preparing_at) : null, hidden: c.status !== "preparing" || !c.preparing_at },
                 { label: "Entregue em", value: c.delivered_at ? shortDate(c.delivered_at) : null, hidden: !c.delivered_at },
               ]} />
             </SheetSection>

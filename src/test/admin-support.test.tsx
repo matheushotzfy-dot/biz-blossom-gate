@@ -282,6 +282,45 @@ describe("Suporte do admin", () => {
     expect(calls("admin_mark_ticket_read")).toHaveLength(0);
   });
 
+  it("quando o servidor responde marked:false o chamado continua sem ler e não pede de novo", async () => {
+    handlers.admin_mark_ticket_read = () => ({ data: { ok: true, marked: false }, error: null });
+    wrap(<SupportCenter />);
+    await open();
+    await waitFor(() => expect(calls("admin_mark_ticket_read")).toHaveLength(1));
+    const reads = calls("get_admin_support_page").length;
+    // sem marcar, nada para reler: a lista segue com as mensagens novas
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls("get_admin_support_page")).toHaveLength(reads);
+    expect(calls("get_admin_support_ticket")).toHaveLength(1);
+    // chega outra mensagem do seller: o contador muda, mas o servidor já disse que essa pessoa não marca
+    handlers.get_admin_support_ticket = () => ({ data: detail({ unread_by_staff: 3 }), error: null });
+    listeners.filter((l) => l.table === "ticket_messages").forEach((l) => l.fn({ eventType: "INSERT", new: { sender_type: "customer", ticket_id: ID1 } }));
+    await waitFor(() => expect(calls("get_admin_support_ticket").length).toBeGreaterThan(1), { timeout: 3000 });
+    expect(calls("admin_mark_ticket_read")).toHaveLength(1);
+  });
+
+  it("sem permissão de ver vendas a ficha não mostra vendas pagas, total nem última venda", async () => {
+    handlers.get_admin_support_ticket = () => ({ data: detail({ user: { ...detail().user, sales_visible: false, sales: null, gross: null, last_sale: null } }), error: null });
+    wrap(<SupportCenter />);
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Ver dados do seller" }));
+    expect(await screen.findByText("Na plataforma desde")).toBeInTheDocument();
+    expect(screen.queryByText("Vendas pagas")).not.toBeInTheDocument();
+    expect(screen.queryByText("Total vendido")).not.toBeInTheDocument();
+    expect(screen.queryByText("Última venda")).not.toBeInTheDocument();
+    expect(screen.queryByText("Nenhuma ainda")).not.toBeInTheDocument();
+  });
+
+  it("com permissão de ver vendas (ou servidor sem a chave) os números aparecem", async () => {
+    expect(parseTicketDetail(detail()).user.sales_visible).toBe(true);
+    expect(parseTicketDetail(detail({ user: { ...detail().user, sales_visible: false } })).user.sales_visible).toBe(false);
+    wrap(<SupportCenter />);
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Ver dados do seller" }));
+    expect(await screen.findByText("Vendas pagas")).toBeInTheDocument();
+    expect(screen.getByText("Total vendido")).toBeInTheDocument();
+  });
+
   it("o aviso sonoro toca só quando chega mensagem nova do seller no chamado aberto", async () => {
     wrap(<SupportCenter />);
     await open();

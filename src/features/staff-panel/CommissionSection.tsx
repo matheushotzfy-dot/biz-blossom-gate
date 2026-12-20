@@ -1,16 +1,15 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Coins, History, Loader2, Send, Wallet } from "lucide-react";
+import { History, Send, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { ToneTag } from "@/features/admin-disputes/parts";
-import { ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
-import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
+import { AdminButton, AdminPage, EmptyState, ErrorState, Section, SkeletonRows, Stat, StatRow, StatusBadge, type Tone } from "@/features/admin-ui";
 import {
   PAYOUT_STATUS, availableForPayout, checkPayout, dayTime, ledgerLabel, money, staffError, type LedgerRow, type Payout, type Portfolio,
 } from "./staffPanelModel";
+
+const TONE: Record<string, Tone> = { success: "good", warning: "warn", destructive: "bad", info: "info", neutral: "neutral" };
 
 /** Comissão do gerente: saldo, o que entrou e saiu, e o pedido de pagamento (o dono paga por fora e marca como pago). */
 export default function CommissionSection({ data, range }: { data: Portfolio; range: { from: Date; to: Date } }) {
@@ -64,19 +63,17 @@ export default function CommissionSection({ data, range }: { data: Portfolio; ra
   };
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader title="Comissão"
-        subtitle={data.commissionPct !== null ? `Você recebe ${data.commissionPct.toLocaleString("pt-BR")}% da taxa que cada venda paga da carteira gera. Reembolso e chargeback estornam a comissão daquela venda.` : "O dono ainda não definiu o seu percentual de comissão."} />
+    <AdminPage title="Comissão"
+        description={data.commissionPct !== null ? `Você recebe ${data.commissionPct.toLocaleString("pt-BR")}% da taxa que cada venda paga da carteira gera. Reembolso e chargeback estornam a comissão daquela venda.` : "O dono ainda não definiu o seu percentual de comissão."}>
+      <StatRow cols={4}>
+        <Stat label="Saldo" value={money(m.commissionBalance)} hint="Comissão acumulada menos o já pago" />
+        <Stat label="Pode pedir" value={money(available)} hint={pendingTotal > 0 ? `${money(pendingTotal)} já pedidos` : "Nada pedido em aberto"} />
+        <Stat label="Gerada no período" value={money(m.commissionGenerated)} />
+        <Stat label="Estornada no período" value={money(m.commissionReversed)} tone={m.commissionReversed > 0 ? "warn" : "neutral"} />
+      </StatRow>
 
-      <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={Wallet} label="Saldo" value={money(m.commissionBalance)} sub="comissão acumulada menos o já pago" />
-        <PremiumMetric icon={Send} label="Pode pedir" value={money(available)} tone={available > 0 ? "success" : undefined} sub={pendingTotal > 0 ? `${money(pendingTotal)} já pedidos` : "nada pedido em aberto"} />
-        <PremiumMetric icon={Coins} label="Gerada no período" value={money(m.commissionGenerated)} />
-        <PremiumMetric icon={History} label="Estornada no período" value={money(m.commissionReversed)} tone={m.commissionReversed > 0 ? "warning" : undefined} />
-      </PremiumMetricGrid>
-
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-        <PremiumPanel title="Pedir pagamento" icon={Send} description="O dono recebe o pedido, paga por Pix e marca como pago. O valor sai do seu saldo quando ele marcar.">
+      <div className="au-split" data-even="true">
+        <Section boxed title="Pedir pagamento" description="O dono recebe o pedido, paga por Pix e marca como pago. O valor sai do seu saldo quando ele marcar.">
           <div className="space-y-4">
             <div>
               <label htmlFor="payout-amount" className="text-[13.5px] font-semibold text-foreground">Valor</label>
@@ -84,57 +81,54 @@ export default function CommissionSection({ data, range }: { data: Portfolio; ra
                 <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[14px] text-muted-foreground">R$</span>
                 <input id="payout-amount" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setError(null); }} placeholder="0,00"
                   aria-invalid={(tried && !!check.error) || undefined} aria-describedby="payout-amount-hint"
-                  className="h-12 w-full rounded-[12px] bg-background pr-4 text-[16px] tabular-nums text-foreground focus:outline-none" style={{ paddingLeft: 44, border: `1px solid hsl(var(--${tried && check.error ? "destructive" : "border"}))` }} />
+                  className="au-input tabular-nums" style={{ paddingLeft: 44, fontSize: 16, ...(tried && check.error ? { borderColor: "var(--au-bad)" } : null) }} />
               </div>
               <p id="payout-amount-hint" className={tried && check.error ? "mt-1.5 text-[12.5px] font-medium text-destructive" : "mt-1.5 text-[12.5px] text-muted-foreground"}>
                 {tried && check.error ? check.error : `Até ${money(available)}.`}
-                {available > 0 && <button type="button" className="ml-2 font-semibold text-primary underline-offset-2 hover:underline" onClick={() => setAmount(available.toLocaleString("pt-BR", { minimumFractionDigits: 2 }))}>Pedir tudo</button>}
+                {available > 0 && <button type="button" className="au-link ml-2" onClick={() => setAmount(available.toLocaleString("pt-BR", { minimumFractionDigits: 2 }))}>Pedir tudo</button>}
               </p>
             </div>
             <div>
               <label htmlFor="payout-note" className="text-[13.5px] font-semibold text-foreground">Recado para o dono <span className="font-normal text-muted-foreground">(opcional)</span></label>
-              <input id="payout-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Ex.: chave Pix de sempre"
-                className="mt-2 h-11 w-full rounded-[12px] bg-background px-4 text-[14px] text-foreground focus:outline-none" style={{ border: "1px solid hsl(var(--border))" }} />
+              <div className="mt-2"><input id="payout-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Ex.: chave Pix de sempre" className="au-input" style={{ fontSize: 16 }} /></div>
             </div>
             {error && <p role="alert" className="text-[13px] font-medium text-destructive">{error}</p>}
-            <button type="button" onClick={() => void request()} disabled={busy || available <= 0} className="vp-cta vp-r12 h-11 w-full justify-center px-5 sm:w-auto">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}Enviar pedido
-            </button>
+            <AdminButton variant="primary" icon={Send} busy={busy} onClick={() => void request()} disabled={busy || available <= 0}>Enviar pedido</AdminButton>
           </div>
-        </PremiumPanel>
+        </Section>
 
-        <PremiumPanel title="Pedidos de pagamento" icon={Wallet}>
-          {payouts.isError ? <ErrorBlock title="Não foi possível carregar os pedidos." error={payouts.error} onRetry={() => void payouts.refetch()} />
-            : payouts.isPending ? <p className="py-6 text-[13px] text-muted-foreground">Carregando…</p>
-              : (payouts.data ?? []).length === 0 ? <PremiumEmpty icon={Wallet} title="Nenhum pedido ainda" subtitle="Quando houver saldo, peça o pagamento ao lado." />
+        <Section boxed title="Pedidos de pagamento">
+          {payouts.isError ? <ErrorState title="Não foi possível carregar os pedidos." text={staffError(payouts.error)} onRetry={() => void payouts.refetch()} retrying={payouts.isFetching} />
+            : payouts.isPending ? <SkeletonRows rows={3} label="Carregando os pedidos" />
+              : (payouts.data ?? []).length === 0 ? <EmptyState icon={Wallet} title="Nenhum pedido ainda" text="Quando houver saldo, peça o pagamento ao lado." />
                 : (
-                  <ul className="m-0 space-y-1.5 p-0" style={{ listStyle: "none" }}>
-                    {(payouts.data ?? []).map((p) => {
+                  <ul className="m-0 p-0" style={{ listStyle: "none" }}>
+                    {(payouts.data ?? []).map((p, i) => {
                       const st = PAYOUT_STATUS[p.status] ?? { label: p.status, tone: "neutral" as const };
                       return (
-                        <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] px-3 py-2.5" style={{ border: "1px solid hsl(var(--border) / .7)" }}>
+                        <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-3" style={i > 0 ? { borderTop: "1px solid var(--au-line)" } : undefined}>
                           <span className="min-w-0">
                             <span className="block text-[14px] font-semibold tabular-nums text-foreground">{money(p.amount)}</span>
                             <span className="block text-[12.5px] text-muted-foreground">Pedido em {dayTime(p.createdAt)}{p.processedAt ? `, pago em ${dayTime(p.processedAt)}` : ""}</span>
                             {p.notes && <span className="block truncate text-[12.5px] text-muted-foreground">Recado: {p.notes}</span>}
                           </span>
-                          <ToneTag tone={st.tone}>{st.label}</ToneTag>
+                          <StatusBadge tone={TONE[st.tone] ?? "neutral"}>{st.label}</StatusBadge>
                         </li>
                       );
                     })}
                   </ul>
                 )}
-        </PremiumPanel>
+        </Section>
       </div>
 
-      <PremiumPanel title="Movimentos no período" icon={History} description="Cada comissão, estorno e pagamento, com o saldo depois de cada um.">
-        {ledger.isError ? <ErrorBlock title="Não foi possível carregar os movimentos." error={ledger.error} onRetry={() => void ledger.refetch()} />
-          : ledger.isPending ? <p className="py-6 text-[13px] text-muted-foreground">Carregando…</p>
-            : (ledger.data ?? []).length === 0 ? <PremiumEmpty icon={History} title="Nenhum movimento no período" subtitle="Troque o período no topo para ver outros dias." />
+      <Section boxed title="Movimentos no período" description="Cada comissão, estorno e pagamento, com o saldo depois de cada um.">
+        {ledger.isError ? <ErrorState title="Não foi possível carregar os movimentos." text={staffError(ledger.error)} onRetry={() => void ledger.refetch()} retrying={ledger.isFetching} />
+          : ledger.isPending ? <SkeletonRows rows={4} label="Carregando os movimentos" />
+            : (ledger.data ?? []).length === 0 ? <EmptyState icon={History} title="Nenhum movimento no período" text="Troque o período no topo para ver outros dias." />
               : (
-                <ul className="m-0 space-y-1 p-0" style={{ listStyle: "none" }}>
-                  {(ledger.data ?? []).map((r) => (
-                    <li key={r.id} className="flex items-center justify-between gap-3 rounded-[10px] px-3 py-2.5 hover:bg-muted/40">
+                <ul className="m-0 p-0" style={{ listStyle: "none" }}>
+                  {(ledger.data ?? []).map((r, i) => (
+                    <li key={r.id} className="flex items-center justify-between gap-3 py-3" style={i > 0 ? { borderTop: "1px solid var(--au-line)" } : undefined}>
                       <span className="min-w-0">
                         <span className="block text-[14px] font-medium text-foreground">{ledgerLabel(r.type)}</span>
                         <span className="block truncate text-[12.5px] text-muted-foreground">{dayTime(r.createdAt)}{r.description ? `, ${r.description}` : ""}</span>
@@ -147,7 +141,7 @@ export default function CommissionSection({ data, range }: { data: Portfolio; ra
                   ))}
                 </ul>
               )}
-      </PremiumPanel>
-    </div>
+      </Section>
+    </AdminPage>
   );
 }

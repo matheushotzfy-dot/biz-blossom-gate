@@ -29,7 +29,7 @@ vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
 import { toast } from "sonner";
 import ErrorsCenter from "@/features/admin-errors/ErrorsCenter";
 import {
-  AREAS, DELETE_SCOPES, agoLabel, areaInfo, dayLabel, deviceLabel, firstFrame, kindLabel, oldScopePossible, openAgeLabel, parseErrorDetail, parseErrorsPage, reportText, resolveAllText, sizeLabel, timesLabel, userLabel,
+  AREAS, DELETE_SCOPES, agoLabel, areaInfo, dayLabel, deviceLabel, firstFrame, kindLabel, oldScopeAvailable, oldScopePossible, openAgeLabel, parseErrorDetail, parseErrorsPage, reportText, resolveAllText, sizeLabel, timesLabel, userLabel,
 } from "@/features/admin-errors/errorsModel";
 
 /* ───────── dados ───────── */
@@ -184,6 +184,13 @@ describe("errorsModel", () => {
     expect(oldScopePossible(null, now)).toBe(false);
     expect(oldScopePossible("2026-12-01T12:00:00Z", now)).toBe(false);
     expect(oldScopePossible("2026-11-01T12:00:00Z", now)).toBe(true);
+    // com a contagem do servidor, vale a contagem; sem ela (servidor antigo), a data
+    expect(oldScopeAvailable({ resolved_old: 0, oldest: "2026-01-01T00:00:00Z" }, now)).toBe(false);
+    expect(oldScopeAvailable({ resolved_old: 2, oldest: null }, now)).toBe(true);
+    expect(oldScopeAvailable({ resolved_old: null, oldest: "2026-11-01T12:00:00Z" }, now)).toBe(true);
+    expect(oldScopeAvailable(null, now)).toBe(false);
+    expect(parseErrorsPage(page([], { program: program({ resolved_old: "4" }) })).program.resolved_old).toBe(4);
+    expect(parseErrorsPage(page([])).program.resolved_old).toBeNull();
   });
 
   it("aberto há mais tempo: dias a partir de 2, sem repetir a data do apoio", () => {
@@ -456,6 +463,25 @@ describe("apagar resolvidos", () => {
     const dlg = await openDelete();
     expect(within(dlg).getByRole("radio", { name: /Resolvidos sem ocorrência/ })).toBeDisabled();
     expect(within(dlg).getByRole("radio", { name: /Todos os resolvidos/ })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("com resolved_old zero a opção dos antigos trava, mesmo com registro antigo no site", async () => {
+    handlers.get_admin_error_logs_page = () => ({ data: page(items(), { program: program({ oldest: ago(24 * 90), resolved_old: 0 }) }), error: null });
+    wrap(<ErrorsCenter />);
+    await screen.findAllByText(/TypeError: Cannot read properties/);
+    const dlg = await openDelete();
+    expect(within(dlg).getByRole("radio", { name: /Resolvidos sem ocorrência/ })).toBeDisabled();
+    expect(within(dlg).getByText("Nenhum erro resolvido está sem ocorrência há mais de 30 dias.")).toBeInTheDocument();
+    expect(within(dlg).getByRole("radio", { name: /Todos os resolvidos/ })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("com resolved_old acima de zero a opção dos antigos fica liberada, mesmo que a data diga outra coisa", async () => {
+    handlers.get_admin_error_logs_page = () => ({ data: page(items(), { program: program({ oldest: ago(24 * 5), resolved_old: 3 }) }), error: null });
+    wrap(<ErrorsCenter />);
+    await screen.findAllByText(/TypeError: Cannot read properties/);
+    const dlg = await openDelete();
+    expect(within(dlg).getByRole("radio", { name: /Resolvidos sem ocorrência/ })).not.toBeDisabled();
+    expect(within(dlg).getByRole("radio", { name: /Resolvidos sem ocorrência/ })).toHaveAttribute("aria-checked", "true");
   });
 
   it("erro do servidor fica dentro do diálogo e nada é dado como feito", async () => {

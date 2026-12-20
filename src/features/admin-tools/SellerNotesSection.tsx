@@ -1,31 +1,27 @@
 import { useState } from "react";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { StickyNote } from "lucide-react";
 import { toast } from "sonner";
 import { FieldHint, FieldLabel } from "@/components/seller-ui/form";
 import { AdminButton, EmptyState, ErrorState, Notice, SkeletonRows } from "@/features/admin-ui";
 import "@/features/admin-sistema/sistema.css";
 import { friendlyError } from "@/lib/friendlyError";
-import { NOTES_KEY, callRpc, useRefreshTools } from "./toolsApi";
-import { LIMITS, dateLabel, noteAuthor, parseNotes } from "./toolsModel";
+import { callRpc, useRefreshTools, useSellerNotes } from "./toolsApi";
+import { LIMITS, dateLabel, noteAuthor } from "./toolsModel";
 
 /**
  * Notas internas de UM seller (Sellers 360 e a ficha de Ferramentas, Notas). O seller nunca vê, não se edita nem se
- * apaga, e a equipe com acesso ao seller lê as notas feitas depois do vínculo. Mostra 30 e carrega mais até 100
- * (o limite do servidor, que ainda não pagina).
+ * apaga, e a equipe com acesso ao seller lê as notas feitas depois do vínculo. Mostra 30 e carrega mais, de 30 em 30,
+ * pelo cursor do servidor (`has_more`/`next`).
  */
 export function SellerNotesSection({ userId }: { userId: string }) {
   const refresh = useRefreshTools();
   const [text, setText] = useState("");
-  const [limit, setLimit] = useState<number>(LIMITS.notesStep);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const field = `seller-note-${userId}`;
 
-  const list = useQuery({
-    queryKey: [...NOTES_KEY, userId, limit],
-    queryFn: async () => parseNotes(await callRpc("get_admin_seller_notes", { _seller_id: userId, _limit: limit })),
-    placeholderData: keepPreviousData,
-  });
+  const notes = useSellerNotes(userId);
+  const list = notes.q;
 
   const save = useMutation({
     mutationFn: (content: string) => callRpc("admin_add_seller_note", { _seller_id: userId, _content: content }),
@@ -46,9 +42,8 @@ export function SellerNotesSection({ userId }: { userId: string }) {
     save.mutate(clean);
   };
 
-  const items = list.data?.items ?? [];
-  const total = list.data?.total ?? 0;
-  const more = total > items.length;
+  const { items, total } = notes;
+  const more = notes.hasMore;
 
   return (
     <div className="space-y-4">
@@ -84,12 +79,10 @@ export function SellerNotesSection({ userId }: { userId: string }) {
           ))}
         </ul>
       )}
-      {list.data && items.length > 0 && (more || items.length > LIMITS.notesStep) && (
+      {list.data && items.length > 0 && (more || items.length > LIMITS.notesStep || total > items.length) && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[12.5px] text-muted-foreground">Mostrando as {items.length.toLocaleString("pt-BR")} mais recentes de {total.toLocaleString("pt-BR")}.{more && limit >= LIMITS.notesMax ? ` A tela mostra no máximo ${LIMITS.notesMax}.` : ""}</p>
-          {more && limit < LIMITS.notesMax && (
-            <AdminButton size="sm" busy={list.isFetching} onClick={() => setLimit((l) => Math.min(LIMITS.notesMax, l + LIMITS.notesStep))}>Carregar mais</AdminButton>
-          )}
+          <p className="text-[12.5px] text-muted-foreground">Mostrando as {items.length.toLocaleString("pt-BR")} mais recentes de {total.toLocaleString("pt-BR")}.</p>
+          {more && <AdminButton size="sm" busy={list.isFetchingNextPage} onClick={notes.loadMore}>Carregar mais</AdminButton>}
         </div>
       )}
     </div>

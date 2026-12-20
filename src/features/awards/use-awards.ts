@@ -20,11 +20,28 @@ const compact = (v: number) =>
   v >= 1_000_000 ? `R$ ${+(v / 1_000_000).toFixed(1)}M` : v >= 1000 ? `R$ ${+(v / 1000).toFixed(0)}K` : `R$ ${v}`;
 
 /**
+ * O que a leitura de `award_tiers` disse sobre as peças:
+ * - `open`: há peça no ar;
+ * - `empty`: a leitura voltou sem nenhuma linha. Para o seller isso cobre "tabela vazia" e "todas ocultas", porque a
+ *   política só deixa ele ler as ativas (`is_active OR admin`). Nos dois casos o servidor recusa qualquer resgate
+ *   (`guard_reward_claims_write` exige a peça ativa), então a tela NÃO mostra as peças padrão: diz que não há peça aberta;
+ * - `hidden`: vieram linhas e todas estão ocultas (só quem é admin lê as ocultas);
+ * - `fallback`: a leitura falhou ou ainda não chegou; a tela usa as peças padrão e avisa.
+ */
+export type TiersStatus = "open" | "empty" | "hidden" | "fallback";
+
+export function tiersStatus(rows: TierRow[] | null | undefined): TiersStatus {
+  if (!rows) return "fallback";
+  if (rows.length === 0) return "empty";
+  return rows.some((r) => r.is_active) ? "open" : "hidden";
+}
+
+/**
  * Peças definidas no admin sobre as que acompanham o app (a arte e o texto padrão servem de reserva).
- * Tabela vazia = usa as padrão; todas desativadas = nenhuma peça (a tela explica).
+ * Sem leitura (falha) = usa as padrão; leitura sem peça ativa (tabela vazia ou tudo oculto) = nenhuma peça.
  */
 export function mergeTiers(rows: TierRow[] | null | undefined): AwardItem[] {
-  if (!rows || rows.length === 0) return AWARDS;
+  if (!rows) return AWARDS;
   return rows
     .filter((r) => r.is_active)
     .sort((a, b) => a.sort_order - b.sort_order || Number(a.value) - Number(b.value))
@@ -162,6 +179,7 @@ export function useAwards() {
   }, [userId, load, reloadClaims, reloadTiers, reloadRevenue]);
 
   const awards = useMemo(() => mergeTiers(tiers), [tiers]);
+  const tiersState = useMemo(() => tiersStatus(tiers), [tiers]);
 
   const journey = useMemo(() => {
     const unlocked = awards.filter((a) => revenue >= a.value).length;
@@ -170,5 +188,5 @@ export function useAwards() {
     return { unlocked, next, ready };
   }, [awards, revenue, claims]);
 
-  return { user, revenue, revenueCapped, recent, claims, setClaims, loading, errors, reload: load, awards, ...journey };
+  return { user, revenue, revenueCapped, recent, claims, setClaims, loading, errors, reload: load, awards, tiersState, ...journey };
 }

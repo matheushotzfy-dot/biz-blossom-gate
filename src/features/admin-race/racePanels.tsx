@@ -1,11 +1,12 @@
 import { Copy, Gift, Pencil, Pin, Plus, Trash2 } from "lucide-react";
 import { copyText } from "@/components/seller-ui/copy";
 import { AdminButton, EmptyState, Notice, RowMenu, StatusBadge, count } from "@/features/admin-ui";
-import { HISTORY_LIMIT } from "@/features/admin-corridas/shared";
 import { HistoryLog, Lede, List, ListRow, PanelHead, SideValue } from "@/features/admin-corridas/parts";
 import { AssetThumb } from "./AssetField";
+import { HistoryHead, HistoryMore } from "./historyMore";
+import { useHistoryPages } from "./historyPages";
 import {
-  boardCut, brl2, historyEntry, holdersFor, phaseOf, plural, prizeHolders, prizeLabel, shortDate, winnersText,
+  boardCut, brl2, historyEntry, phaseOf, plural, prizeHolders, prizeHoldersOf, prizeLabel, shortDate, winnersText,
   type BoardRow, type EntryItem, type PrizeItem, type RaceDetail,
 } from "./raceModel";
 
@@ -26,7 +27,7 @@ export function RankingPanel({ detail, onFix, onEdit, onRemove }: {
   }
   return (
     <>
-      <PanelHead>Valores exatos. Os sellers veem o valor dos outros arredondado de mil em mil.{boardCut(board) && " Mostrando os 100 primeiros."}</PanelHead>
+      <PanelHead>Valores exatos. Os sellers veem o valor dos outros arredondado de mil em mil.{boardCut(board) && (detail.board_total && detail.board_total > board.length ? ` Mostrando os ${count(board.length)} primeiros de ${count(detail.board_total)}.` : " Mostrando os 100 primeiros.")}</PanelHead>
       <List ordered label="Ranking da corrida">
         {board.map((b) => {
           const e = entryOf(b, entries);
@@ -88,10 +89,10 @@ export function PrizesPanel({ detail, busy, onNew, onEdit, onMove, onDelete }: {
       {prizes.length === 0 ? <p className="co-none">Nenhum prêmio cadastrado.</p> : (
         <List label="Prêmios da corrida">
           {prizes.map((p, i) => {
-            const holders = holdersFor(p, board);
+            const { holders, total } = prizeHoldersOf(p, board, detail.goal_winners);
             const today = p.kind === "place"
               ? (holders[0] ? `Hoje: ${holders[0].name}` : "Ninguém nesta posição ainda")
-              : (holders.length === 0 ? "Ninguém bateu a meta ainda" : `${count(holders.length)} ${holders.length === 1 ? "participante bateu" : "participantes bateram"}`);
+              : (total === 0 ? "Ninguém bateu a meta ainda" : `${count(total)} ${total === 1 ? "participante bateu" : "participantes bateram"}`);
             return (
               <ListRow key={p.id} media={<AssetThumb url={p.image_url} alt="" className="co-thumb" icon={<Gift aria-hidden />} />}
                 title={p.title} tags={<StatusBadge tone="neutral">{prizeLabel(p)}</StatusBadge>} sub={p.description || undefined} note={today}
@@ -117,23 +118,26 @@ const SHOWN = 8;
 
 export function WinnersPanel({ detail, now }: { detail: RaceDetail; now: number }) {
   const { race, prizes, board } = detail;
-  const rows = prizeHolders(prizes, board);
+  // prêmio por meta vem de `goal_winners` (ranking inteiro); só o servidor antigo deixa a conta no ranking de 100
+  const rows = prizeHolders(prizes, board, detail.goal_winners);
   const ended = phaseOf(race, now) === "ended";
   const orphan = rows.filter((r) => r.holders.some((h) => !h.has_account)).length;
-  const cut = boardCut(board) && prizes.some((p) => p.kind === "goal");
+  const cut = rows.some((r) => r.partial);
+  const capped = rows.filter((r) => r.total > r.holders.length);
   if (prizes.length === 0) return <EmptyState icon={Gift} title="Nenhum prêmio cadastrado" text="Crie os prêmios na aba Prêmios para ver quem leva cada um." />;
   return (
     <>
       <PanelHead action={<AdminButton size="sm" icon={Copy} onClick={() => void copyText(winnersText(race.title, rows, cut), "Lista copiada.")}>Copiar lista</AdminButton>}>
         {ended ? `Resultado pelo ranking de agora; a corrida terminou em ${shortDate(race.ends_at)}.` : `Resultado parcial. A corrida vai até ${shortDate(race.ends_at)}.`}
       </PanelHead>
-      {(orphan > 0 || cut) && (
+      {(orphan > 0 || cut || capped.length > 0) && (
         <div className="co-stack">
           {orphan > 0 && <Notice tone="warn">{orphan === 1 ? "Um prêmio está" : `${orphan} prêmios estão`} com alguém sem conta: não há para quem entregar. Ajuste em Valores fixos.</Notice>}
           {cut && <Notice tone="info" details="O ranking chega ao painel cortado nos 100 primeiros. Prêmio por meta vale para todo mundo que bateu, então quem bateu e está abaixo do 100º não aparece aqui nem na lista copiada.">Quem bateu uma meta fora dos 100 primeiros não aparece aqui.</Notice>}
+          {capped.length > 0 && <Notice tone="info">{capped.length === 1 ? `“${capped[0].prize.title}” tem` : `${capped.length} prêmios têm`} mais de {count(capped[0].holders.length)} pessoas que bateram a meta: a lista traz as {count(capped[0].holders.length)} primeiras do ranking.</Notice>}
         </div>
       )}
-      {rows.map(({ prize, holders }) => (
+      {rows.map(({ prize, holders, total }) => (
         <section key={prize.id} className="co-prize" aria-label={prize.title}>
           <div className="co-prize-head"><b>{prize.title}</b><StatusBadge tone="neutral">{prizeLabel(prize)}</StatusBadge></div>
           {holders.length === 0 ? <Lede>{prize.kind === "place" ? "Ninguém nesta posição ainda." : "Ninguém bateu a meta ainda."}</Lede> : (
@@ -145,7 +149,7 @@ export function WinnersPanel({ detail, now }: { detail: RaceDetail; now: number 
                     sub={h.email ?? undefined} side={<SideValue value={brl2(h.revenue_cents)} />} />
                 ))}
               </List>
-              {holders.length > SHOWN && <p className="co-more">E mais {count(holders.length - SHOWN)}; a lista copiada traz os {count(holders.length)}.</p>}
+              {total > SHOWN && <p className="co-more">E mais {count(total - SHOWN)}; a lista copiada traz {total > holders.length ? `os ${count(holders.length)} primeiros` : `os ${count(holders.length)}`}.</p>}
             </>
           )}
         </section>
@@ -157,11 +161,13 @@ export function WinnersPanel({ detail, now }: { detail: RaceDetail; now: number 
 /* ───────── Histórico ───────── */
 
 export function RaceHistory({ detail }: { detail: RaceDetail }) {
-  const items = detail.history.map((h, i) => ({ key: `${h.at}-${i}`, at: h.at, by: h.by, ...historyEntry(h) }));
+  const h = useHistoryPages({ rpc: "get_admin_race_history", idArg: "_race_id", id: detail.race.id, items: detail.history, hasMore: detail.history_has_more });
+  const items = h.items.map((x, i) => ({ key: `${x.at}-${i}`, at: x.at, by: x.by, ...historyEntry(x) }));
   return (
     <>
-      {items.length >= HISTORY_LIMIT && <PanelHead>Mostrando as {HISTORY_LIMIT} alterações mais recentes.</PanelHead>}
+      <HistoryHead shown={items.length} hasMore={h.hasMore} legacyCut={h.legacyCut} />
       <HistoryLog items={items} label="Histórico da corrida" empty="Nenhuma alteração registrada. Criar, editar, colocar no ar ou mexer no ranking aparece aqui." />
+      <HistoryMore hasMore={h.hasMore} busy={h.busy} error={h.error} onMore={() => void h.loadMore()} />
     </>
   );
 }

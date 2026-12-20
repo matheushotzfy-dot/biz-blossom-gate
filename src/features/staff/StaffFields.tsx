@@ -1,7 +1,7 @@
 import "./staffAdmin.css";
 import { Switch } from "@/components/ui/switch";
 import { parseAmount, parsePercent } from "@/features/admin-withdrawals/withdrawalsModel";
-import { STAFF_LIMIT_MAX, STAFF_PERMISSIONS, staffPermissionGroup, staffPermissionLabel, type StaffFeeLimits } from "./staffPolicy";
+import { PERMISSION_REQUIRES, STAFF_LIMIT_MAX, STAFF_PERMISSIONS, staffPermissionGroup, staffPermissionLabel, togglePermission, type StaffFeeLimits } from "./staffPolicy";
 import type { StaffRole } from "./staffModel";
 
 export type LimitsDraft = Record<keyof StaffFeeLimits, string>;
@@ -62,7 +62,8 @@ const GROUPS = [...new Set(STAFF_PERMISSIONS.map((p) => p.group))];
 /** As 11 permissões, por grupo, com interruptor. Para funcionário os textos dizem "de qualquer seller". */
 export function PermissionsEditor({ role, value, onChange, disabled, heading = true }: { role: "employee" | "manager" | StaffRole; value: string[]; onChange: (v: string[]) => void; disabled?: boolean; heading?: boolean }) {
   const r = role === "manager" ? "manager" : "employee";
-  const toggle = (key: string, on: boolean) => onChange(on ? [...new Set([...value, key])] : value.filter((k) => k !== key));
+  // Responder chamado só vale com "Ver chamados" (regra do servidor): ligar uma liga a outra, desligar "ver" desliga "responder".
+  const toggle = (key: string, on: boolean) => onChange(togglePermission(value, key, on));
   return (
     <div className="ae-perms" role="group" aria-label="Permissões">
       {heading && <p className="ae-label">Permissões <span className="ae-hint" style={{ display: "inline", fontWeight: 500 }}>({value.length} de {STAFF_PERMISSIONS.length} ligadas)</span></p>}
@@ -72,10 +73,22 @@ export function PermissionsEditor({ role, value, onChange, disabled, heading = t
           {STAFF_PERMISSIONS.filter((p) => p.group === g).map((p) => {
             const on = value.includes(p.key);
             const label = staffPermissionLabel(p, r);
+            const needs = PERMISSION_REQUIRES[p.key];
+            const needsLabel = needs ? STAFF_PERMISSIONS.find((x) => x.key === needs)?.label ?? needs : null;
+            // Conta salva antes da regra: "responder" ligado sem "ver" não vale no servidor, e a tela diz isso.
+            const broken = on && !!needs && !value.includes(needs);
+            const hintId = needs ? `perm-hint-${p.key}` : undefined;
             return (
               <label key={p.key} className="ae-perm" data-on={on}>
-                <span>{label}</span>
-                <Switch checked={on} disabled={disabled} aria-label={label} onCheckedChange={(v) => toggle(p.key, v)} />
+                <span>
+                  <span style={{ display: "block" }}>{label}</span>
+                  {needsLabel && (
+                    <span id={hintId} className="ae-hint" style={{ display: "block", color: broken ? "var(--au-bad)" : undefined }}>
+                      {broken ? `Não vale sem "${needsLabel}". Ligue as duas ou desligue esta.` : `Liga junto "${needsLabel}".`}
+                    </span>
+                  )}
+                </span>
+                <Switch checked={on} disabled={disabled} aria-label={label} aria-describedby={hintId} onCheckedChange={(v) => toggle(p.key, v)} />
               </label>
             );
           })}

@@ -1,39 +1,77 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
+/** Quanto antes de sair a pessoa é avisada. */
+export const IDLE_WARNING_MS = 60_000;
+
+/** Movimento de mouse e rolagem não confirmam presença enquanto o aviso está na tela (podem ser sem querer). */
+const PASSIVE = new Set(["mousemove", "scroll"]);
+const EVENTS = ["mousemove", "mousedown", "keydown", "scroll", "touchstart"] as const;
+
 /**
- * Auto sign-out after a period of user inactivity.
- * Resets timer on any pointer/keyboard/scroll activity.
- * Used to protect privileged admin sessions.
+ * Sai sozinho depois de `minutes` sem uso (protege as sessões do admin e da equipe). Qualquer clique, tecla, toque,
+ * rolagem ou movimento do mouse recomeça a contagem. Um minuto antes de sair aparece um aviso com
+ * "Continuar conectado"; enquanto ele está na tela, só clique, tecla ou toque (ou o próprio botão) seguram a sessão.
+ * A contagem é desta aba: outra aba aberta não segura esta.
  */
 export function useIdleLogout(minutes = 15, redirectTo = "/admin-matheus") {
-  const timerRef = useRef<number | null>(null);
-
   useEffect(() => {
-    const ms = minutes * 60 * 1000;
+    const total = minutes * 60_000;
+    const warnAfter = Math.max(total - IDLE_WARNING_MS, 0);
+    const toastId = `idle-logout:${redirectTo}`;
+    let warnTimer: number | undefined;
+    let outTimer: number | undefined;
+    let warning = false;
+    let done = false;
+
+    const clear = () => { window.clearTimeout(warnTimer); window.clearTimeout(outTimer); };
 
     const logout = async () => {
+      if (done) return;
+      done = true;
+      clear();
+      toast.dismiss(toastId);
       try {
         await supabase.auth.signOut();
       } finally {
-        toast.warning(`Sessão encerrada por inatividade (${minutes} min).`);
+        toast.warning(`Sessão encerrada depois de ${minutes} min sem uso.`);
         window.location.replace(redirectTo);
       }
     };
 
-    const reset = () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(logout, ms);
+    const restart = () => {
+      if (done) return;
+      if (warning) { warning = false; toast.dismiss(toastId); }
+      clear();
+      warnTimer = window.setTimeout(warn, warnAfter);
+      outTimer = window.setTimeout(() => { void logout(); }, total);
     };
 
-    const events = ["mousemove", "mousedown", "keydown", "scroll", "touchstart"] as const;
-    events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
-    reset();
+    function warn() {
+      if (done) return;
+      warning = true;
+      toast.warning("Você vai sair do painel em 1 minuto", {
+        id: toastId,
+        description: `Por segurança, a sessão fecha depois de ${minutes} min sem uso.`,
+        duration: Infinity,
+        action: { label: "Continuar conectado", onClick: () => restart() },
+      });
+    }
+
+    const onActivity = (e: Event) => {
+      if (warning && PASSIVE.has(e.type)) return;
+      restart();
+    };
+
+    EVENTS.forEach((e) => window.addEventListener(e, onActivity, { passive: true }));
+    restart();
 
     return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
-      events.forEach((e) => window.removeEventListener(e, reset));
+      done = true;
+      clear();
+      if (warning) toast.dismiss(toastId);
+      EVENTS.forEach((e) => window.removeEventListener(e, onActivity));
     };
   }, [minutes, redirectTo]);
 }

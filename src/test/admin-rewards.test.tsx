@@ -28,7 +28,7 @@ import RewardsCenter from "@/features/admin-rewards/RewardsCenter";
 import {
   accountStatusLabel, daysLabel, emptyCopy, fullAddress, historyEntry, labelText, mapsUrl, noteProblem, parseClaimDetail, parseClaimsPage, parseTiers,
   reasonProblem, rewardsFromText, rewardsToText, statusOf, stepsFor, tierErrors, tierImpact, tierNeedsPassword, trackingErrors, waitLabel, claimRef, type TierItem,
-  claimSearchTerm, hasDefaultText, revenueVsGoal, statusLine, tierOrderProblem,
+  hasDefaultText, pillCounts, revenueVsGoal, statusLine,
 } from "@/features/admin-rewards/rewardsModel";
 
 /* ───────── dados ───────── */
@@ -114,7 +114,7 @@ describe("modelo das premiações do admin", () => {
     expect(statusOf("qualquer")).toBe("pending");
   });
 
-  it("lê o detalhe e os marcos", () => {
+  it("lê o detalhe e as peças", () => {
     const d = parseClaimDetail(detail({ seller: { user_id: "u1", revenue: -5 }, history: [{ at: ago(1), action: "x", details: "texto" }, "lixo"] }));
     expect(d.seller.revenue).toBe(0);
     expect(d.history).toHaveLength(1);
@@ -190,10 +190,14 @@ describe("modelo das premiações do admin", () => {
     expect(emptyCopy("cancelled", false, true).title).toBe("Nenhum pedido cancelado");
   });
 
-  it("'em preparo' conta desde o pedido, não desde a última correção", () => {
+  it("'em preparo' conta desde preparing_at; sem registro, não mostra tempo nenhum", () => {
     const now = Date.now();
-    const c = { status: "preparing" as const, created_at: new Date(now - 5 * 86_400_000).toISOString(), updated_at: new Date(now - 60_000).toISOString(), delivered_at: null, tracking_code: null, tracking_carrier: null, has_message: false };
-    expect(statusLine(c, now)).toBe("Pedido há 5 dias");
+    const c = { status: "preparing" as const, created_at: new Date(now - 5 * 86_400_000).toISOString(), updated_at: new Date(now - 60_000).toISOString(), preparing_at: new Date(now - 2 * 86_400_000).toISOString(), delivered_at: null, tracking_code: null, tracking_carrier: null, has_message: false };
+    expect(statusLine(c, now)).toBe("Em preparo há 2 dias");
+    expect(statusLine({ ...c, preparing_at: null }, now)).toBe("");
+    expect(parseClaimsPage(page([claim({ preparing_at: "2026-12-19T10:00:00Z" })])).items[0].preparing_at).toBe("2026-12-19T10:00:00Z");
+    expect(parseClaimsPage(page()).items[0].preparing_at).toBeNull();
+    expect(parseClaimDetail(detail({ preparing_at: "2026-12-20T10:00:00Z" })).preparing_at).toBe("2026-12-20T10:00:00Z");
   });
 
   it("faturamento quase na meta mostra os centavos, para não parecer igual", () => {
@@ -202,17 +206,21 @@ describe("modelo das premiações do admin", () => {
     expect(revenueVsGoal(50000, 100000).text).toMatch(/R\$\s50\.000 de/);
   });
 
-  it("código colado sem '#' vira busca por código; o resto vai como veio", () => {
-    expect(claimSearchTerm(" A1B2C3D4 ")).toBe("#A1B2C3D4");
-    expect(claimSearchTerm("#a1b2")).toBe("#a1b2");
-    expect(claimSearchTerm("cafebabe")).toBe("cafebabe");
-    expect(claimSearchTerm("marina")).toBe("marina");
+  it("contagem das pílulas: base inteira sem busca; buscando, só a contada dentro da busca e do mesmo termo", () => {
+    const all = parseClaimsPage(page(rows(), { counts_scope: "all" }));
+    const inSearch = parseClaimsPage(page(rows(), { counts_scope: "search" }));
+    const old = parseClaimsPage(page());
+    expect(old.counts_scope).toBeNull();
+    expect(pillCounts(all, false, true)?.cancelled).toBe(1);
+    expect(pillCounts(old, false, true)?.cancelled).toBe(1);
+    expect(pillCounts(inSearch, true, true)?.open).toBe(2);
+    expect(pillCounts(all, true, true)).toBeNull();
+    expect(pillCounts(old, true, true)).toBeNull();
+    expect(pillCounts(inSearch, true, false)).toBeNull();
+    expect(pillCounts(undefined, false, true)).toBeNull();
   });
 
-  it("acha a peça fora da ordem de meta e sabe quais têm texto padrão", () => {
-    const t = (title: string, value: number, is_active = true) => ({ title, value, is_active });
-    expect(tierOrderProblem([t("A", 10), t("B", 100), t("C", 50)])).toEqual({ piece: "C", after: "B" });
-    expect(tierOrderProblem([t("A", 10), t("X", 1, false), t("B", 100)])).toBeNull();
+  it("sabe quais peças têm texto padrão", () => {
     expect(hasDefaultText("100k")).toBe(true);
     expect(hasDefaultText("m1a2b3c4")).toBe(false);
     expect(hasDefaultText(null)).toBe(false);
@@ -242,16 +250,44 @@ describe("lista de pedidos", () => {
     await waitFor(() => expect(calls("get_admin_reward_claims_page").some((c) => c._status === "cancelled")).toBe(true));
     fireEvent.change(screen.getByLabelText("Buscar pedidos"), { target: { value: "  caio " } });
     await waitFor(() => expect(calls("get_admin_reward_claims_page").some((c) => c._search === "caio")).toBe(true));
+    // o servidor aceita o código com ou sem "#": vai como foi digitado
     fireEvent.change(screen.getByLabelText("Buscar pedidos"), { target: { value: "1111AAAA" } });
-    await waitFor(() => expect(calls("get_admin_reward_claims_page").some((c) => c._search === "#1111AAAA")).toBe(true));
+    await waitFor(() => expect(calls("get_admin_reward_claims_page").some((c) => c._search === "1111AAAA")).toBe(true));
+    expect(calls("get_admin_reward_claims_page").some((c) => c._search === "#1111AAAA")).toBe(false);
   });
 
-  it("buscando, a situação não mostra contagem (o servidor conta a base inteira)", async () => {
+  it("buscando, as pílulas mostram a contagem que o servidor fez dentro da busca", async () => {
+    handlers.get_admin_reward_claims_page = (a) => ({
+      data: a._search
+        ? page([rows()[1]], { counts_scope: "search", counts: { open: 1, pending: 0, preparing: 0, shipped: 1, delivered: 0, cancelled: 0, all: 1 } })
+        : page(rows(), { counts_scope: "all" }),
+      error: null,
+    });
+    wrap(<RewardsCenter />);
+    await table("Pedidos de premiação");
+    expect(screen.getByRole("button", { name: "Cancelados 1" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Buscar pedidos"), { target: { value: "caio" } });
+    expect(await screen.findByRole("button", { name: "Cancelados 0" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Em andamento 1" })).toBeInTheDocument();
+  });
+
+  it("buscando com servidor que conta a base inteira, a situação não mostra contagem", async () => {
     wrap(<RewardsCenter />);
     await table("Pedidos de premiação");
     expect(screen.getByRole("button", { name: "Cancelados 1" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Buscar pedidos"), { target: { value: "caio" } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Cancelados" })).toBeInTheDocument());
+  });
+
+  it("pedido em preparo mostra há quanto tempo está na etapa; sem registro, nenhum tempo", async () => {
+    handlers.get_admin_reward_claims_page = () => ({ data: page([claim({ status: "preparing", created_at: ago(24 * 9), preparing_at: ago(24 * 2) }), claim({ id: ID2, status: "preparing", tier_label: "Kit Pulseiras VENXPAY", created_at: ago(24 * 9), preparing_at: null })]), error: null });
+    wrap(<RewardsCenter />);
+    const list = await table("Pedidos de premiação");
+    expect(within(list).getAllByText("Em preparo há 2 dias").length).toBeGreaterThan(0);
+    expect(within(list).queryByText(/Pedido há/)).toBeNull();
+    const noRecord = screen.getByRole("button", { name: /Kit Pulseiras VENXPAY de Marina Duarte/ }).closest("tr") as HTMLElement;
+    expect(noRecord.textContent).not.toMatch(/Em preparo há/);
+    expect(noRecord.textContent).toMatch(/Em preparo/);
   });
 
   it("explica a lista vazia e oferece limpar o filtro", async () => {
@@ -487,6 +523,23 @@ describe("correção de endereço", () => {
     expect(await within(adr).findByRole("alert")).toHaveTextContent("nada mudou no endereço");
   });
 
+  it("a ficha do pedido em preparo diz desde quando, só com o registro do servidor", async () => {
+    handlers.get_admin_reward_claims_page = () => ({ data: page([claim({ status: "preparing", preparing_at: ago(5) })]), error: null });
+    handlers.get_admin_reward_claim_detail = () => ({ data: detail({ status: "preparing", preparing_at: ago(5) }), error: null });
+    wrap(<RewardsCenter />);
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte/);
+    expect(within(dlg).getByText("Em preparo há")).toBeInTheDocument();
+    expect(within(dlg).getByText("5 horas")).toBeInTheDocument();
+  });
+
+  it("ficha de pedido em preparo sem registro não inventa o tempo", async () => {
+    handlers.get_admin_reward_claims_page = () => ({ data: page([claim({ status: "preparing" })]), error: null });
+    handlers.get_admin_reward_claim_detail = () => ({ data: detail({ status: "preparing", preparing_at: null }), error: null });
+    wrap(<RewardsCenter />);
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte/);
+    expect(within(dlg).queryByText("Em preparo há")).toBeNull();
+  });
+
   it("pedido já postado não oferece correção de endereço", async () => {
     wrap(<RewardsCenter />);
     const dlg = await openClaim(/Kit Pulseiras VENXPAY de Loja do Caio/);
@@ -515,19 +568,15 @@ describe("peças de premiação", () => {
     expect(within(list).getByText("6")).toHaveAttribute("data-tone", "warn");
     expect(within(list).getByText("3, 1 em andamento")).toBeInTheDocument();
     expect(within(list).getAllByText("Oculta").length).toBeGreaterThan(0);
-    expect(await tierMenu("Kit Pulseiras VENXPAY", "Subir na ordem")).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("muda a ordem pelo servidor", async () => {
-    await openTiers();
-    fireEvent.click(await tierMenu("Placa 100 MIL", "Subir na ordem"));
-    await waitFor(() => expect(calls("admin_move_award_tier")).toEqual([{ _id: "100k", _dir: "up" }]));
-  });
-
-  it("avisa quando uma peça no ar tem meta menor que a anterior", async () => {
+  it("a ordem segue a meta: o menu não tem Subir nem Descer e não há aviso de ordem", async () => {
     handlers.get_admin_award_tiers = () => ({ data: { items: [tier({ id: "100k", title: "Placa 100 MIL", value: 100000 }), tier()] }, error: null });
     await openTiers();
-    expect(screen.getByText(/“Kit Pulseiras VENXPAY” tem meta menor que “Placa 100 MIL”/)).toBeInTheDocument();
+    expect(screen.queryByText(/tem meta menor que/)).toBeNull();
+    await tierMenu("Kit Pulseiras VENXPAY", "Editar peça");
+    expect(screen.queryByRole("menuitem", { name: /Subir na ordem|Descer na ordem/ })).toBeNull();
+    expect(calls("admin_move_award_tier")).toHaveLength(0);
   });
 
   it("ocultar pede confirmação e manda a peça inteira com is_active falso", async () => {
@@ -571,10 +620,10 @@ describe("peças de premiação", () => {
     await waitFor(() => expect(calls("admin_delete_award_tier")).toEqual([{ _id: "100k" }]));
   });
 
-  it("mostra o erro do servidor ao mudar a ordem, sem fingir que deu certo", async () => {
-    handlers.admin_move_award_tier = () => ({ data: null, error: { message: "peça não encontrada" } });
+  it("mostra o erro do servidor ao apagar, sem fingir que deu certo", async () => {
+    handlers.admin_delete_award_tier = () => ({ data: null, error: { message: "peça não encontrada" } });
     await openTiers();
-    fireEvent.click(await tierMenu("Kit Pulseiras VENXPAY", "Descer na ordem"));
+    fireEvent.click(await tierMenu("Placa 100 MIL", "Apagar peça"));
     expect(await screen.findByText("peça não encontrada")).toBeInTheDocument();
   });
 

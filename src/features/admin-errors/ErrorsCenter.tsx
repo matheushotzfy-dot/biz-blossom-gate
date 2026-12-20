@@ -17,7 +17,7 @@ import { ERRORS_KEY, callRpc, useRefreshErrors, useSetResolved } from "./errorsA
 import { errorCardMeta, errorColumns, errorRowLabel, errorRowTone } from "./ErrorsList";
 import { ErrorSheet } from "./ErrorSheet";
 import {
-  AREAS, PAGE_SIZE, STATUS_PILLS, dayLabel, oldScopePossible, openAgeLabel, parseErrorsPage, resolveAllText, sizeLabel,
+  AREAS, PAGE_SIZE, STATUS_PILLS, dayLabel, oldScopeAvailable, openAgeLabel, parseErrorsPage, resolveAllText, sizeLabel,
   type AreaFilter, type ErrItem, type StatusFilter,
 } from "./errorsModel";
 
@@ -174,7 +174,7 @@ export default function ErrorsCenter(_props: { isAdmin?: boolean }) {
       </div>
 
       <ErrorSheet id={openId} seed={seed} onClose={() => setOpenId(null)} />
-      <DeleteDialog open={deleting} onClose={() => setDeleting(false)} resolved={prog?.resolved ?? 0} oldPossible={oldScopePossible(prog?.oldest ?? null)} />
+      <DeleteDialog open={deleting} onClose={() => setDeleting(false)} resolved={prog?.resolved ?? 0} oldPossible={oldScopeAvailable(prog)} />
       {confirm.dialog}
     </AdminPage>
   );

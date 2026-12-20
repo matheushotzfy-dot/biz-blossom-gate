@@ -15,7 +15,7 @@ import { ClaimSheet } from "./ClaimSheet";
 import { TierDialog } from "./TierDialog";
 import { TiersPanel } from "./TiersPanel";
 import { LIST_KEY, callRpc, useRefreshRewards, useTiers } from "./rewardsApi";
-import { FILTER_PILLS, PAGE_SIZE, claimSearchTerm, daysLabel, emptyCopy, parseClaimsPage, type ClaimFilter, type ClaimRow, type TierItem } from "./rewardsModel";
+import { FILTER_PILLS, PAGE_SIZE, daysLabel, emptyCopy, parseClaimsPage, pillCounts, type ClaimFilter, type ClaimRow, type TierItem } from "./rewardsModel";
 import "@/features/admin-support/adminSupport.css";
 import "./adminRewards.css";
 
@@ -38,7 +38,8 @@ function Center() {
   const [view, setView] = useState<View>("pedidos");
   const [filter, setFilter] = useState<ClaimFilter>("open");
   const [search, setSearch] = useState("");
-  const debounced = useDebouncedValue(claimSearchTerm(search));
+  // o servidor aceita o código com ou sem "#" (e o mesmo termo também busca nome, cidade, rastreio)
+  const debounced = useDebouncedValue(search.trim());
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tierOpen, setTierOpen] = useState(false);
@@ -47,7 +48,7 @@ function Center() {
 
   const q = useQuery({
     queryKey: [...LIST_KEY, filter, debounced, page],
-    queryFn: async () => parseClaimsPage(await callRpc("get_admin_reward_claims_page", { _status: filter, _search: debounced || null, _page: page, _page_size: PAGE_SIZE })),
+    queryFn: async () => ({ ...parseClaimsPage(await callRpc("get_admin_reward_claims_page", { _status: filter, _search: debounced || null, _page: page, _page_size: PAGE_SIZE })), term: debounced }),
     placeholderData: keepPreviousData,
   });
   const tiers = useTiers(view === "pecas");
@@ -68,7 +69,6 @@ function Center() {
   const prog = data?.program ?? null;
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
-  const counts = data?.counts;
 
   useEffect(() => { if (data && rows.length === 0 && page > 1) setPage(1); }, [data, rows.length, page]);
 
@@ -76,8 +76,9 @@ function Center() {
   const choose = (f: ClaimFilter) => { setFilter(f); setPage(1); };
   const dash = q.isError && !prog ? "Indisponível" : "Carregando";
   const empty = emptyCopy(filter, searching, (prog?.total ?? 0) > 0);
-  // o servidor conta a base inteira, sem a busca: buscando, a contagem de cada situação enganaria
-  const options = useMemo(() => FILTER_PILLS.map((p) => ({ value: p.value, label: p.label, count: counts && !searching ? count(counts[p.value]) : null })), [counts, searching]);
+  // buscando, a contagem só aparece quando o servidor contou dentro da busca, e para este termo
+  const pills = pillCounts(data, searching, data?.term === debounced);
+  const options = useMemo(() => FILTER_PILLS.map((p) => ({ value: p.value, label: p.label, count: pills ? count(pills[p.value]) : null })), [pills]);
   const columns = useMemo(() => claimColumns(), []);
 
   const items = tiers.data ?? [];
@@ -89,7 +90,7 @@ function Center() {
   return (
     <AdminFrame
       title="Premiações"
-      description={view === "pedidos" ? "Pedidos de peça dos sellers que bateram uma meta." : "As peças que o seller vê em Premiações, na ordem desta lista."}
+      description={view === "pedidos" ? "Pedidos de peça dos sellers que bateram uma meta." : "As peças que o seller vê em Premiações, da menor meta para a maior."}
       actions={view === "pecas" ? <AdminButton variant="primary" icon={Plus} onClick={() => openTier(null)}>Nova peça</AdminButton> : undefined}
     >
       {view === "pedidos" ? (

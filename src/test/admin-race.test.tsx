@@ -30,6 +30,7 @@ vi.mock("@/components/seller-ui/copy", () => ({ copyText: (...a: unknown[]) => c
 
 import { toast } from "sonner";
 import RaceCenter from "@/features/admin-race/RaceCenter";
+import { parseHistoryPage } from "@/features/admin-race/historyPages";
 import {
   assetPath, entryErrors, raceDates, timeLeft, matchesView, fromSpInput, heroStatus, historyEntry, holdersFor, imageProblem, parseRaceDetail, parseRaces, phaseLine, phaseOf, prizeErrors, prizeHolders,
   prizeNeedsPassword, raceErrors, raceNeedsPassword, raceTag, toSpInput, winnersText, type BoardRow, type PrizeItem, type RaceForm,
@@ -225,6 +226,27 @@ describe("modelo das corridas do admin", () => {
     expect(text).toContain("marina@exemplo.com");
     expect(text).not.toContain("100 primeiros");
     expect(winnersText("Corrida", prizeHolders([p3], b), true)).toContain("fora deles não está nesta lista");
+  });
+
+  it("lê goal_winners, board_total e history_has_more; sem as chaves, fica nulo", () => {
+    const d = parseRaceDetail(detail({ board_total: "250", history_has_more: true, goal_winners: [{ prize_id: "pz3", total: 1, truncated: false, winners: [board()[2]] }, { total: 3 }, "x"] }));
+    expect(d.board_total).toBe(250);
+    expect(d.history_has_more).toBe(true);
+    expect(Object.keys(d.goal_winners ?? {})).toEqual(["pz3"]);
+    const goal = d.prizes.find((p) => p.id === "pz3") as PrizeItem;
+    const r = prizeHolders([goal], d.board, d.goal_winners)[0];
+    expect(r.holders.map((h) => h.name)).toEqual(["Loja do Caio"]);
+    expect(r.partial).toBe(false);
+    const old = parseRaceDetail(detail());
+    expect(old.goal_winners).toBeNull();
+    expect(old.board_total).toBeNull();
+    expect(old.history_has_more).toBeNull();
+  });
+
+  it("página do histórico sem cursor não promete mais", () => {
+    expect(parseHistoryPage({ items: [{ at: ago(1), action: "race_activate" }], has_more: true, next: null }).has_more).toBe(false);
+    expect(parseHistoryPage({ items: [], has_more: true, next: { before: ago(1), before_id: "h1" } })).toMatchObject({ has_more: true, next: { before_id: "h1" } });
+    expect(() => parseHistoryPage({ has_more: true })).toThrow("Resposta inesperada");
   });
 
   it("conta o histórico em português", () => {
@@ -649,6 +671,69 @@ describe("Corridas do admin", () => {
     tab(sheet, /^Quem leva/);
     expect(within(sheet).getByText(/Quem bateu uma meta fora dos 100 primeiros não aparece aqui/)).toBeInTheDocument();
     expect(within(sheet).getByText(/a lista copiada traz os 100/)).toBeInTheDocument();
+  });
+
+  it("quem leva e a lista copiada dos prêmios por meta usam goal_winners, com o total real", async () => {
+    const many = Array.from({ length: 100 }, (_, i) => ({ rank: i + 1, seller_id: `x${i}`, name: `Seller ${i + 1}`, revenue_cents: 1_000_000 - i, sales_count: 1, is_manual: false, has_account: true, email: null }));
+    const winners = Array.from({ length: 12 }, (_, i) => ({ rank: i + 1, seller_id: `w${i}`, name: `Premiado ${i + 1}`, revenue_cents: 900_000 - i, sales_count: 3, is_manual: false, has_account: true, email: `p${i}@exemplo.com` }));
+    handlers.get_admin_race_detail = () => ({ data: detail({ board: many, entries: [], board_total: 2600, goal_winners: [{ prize_id: "pz3", total: 2500, truncated: true, winners }] }), error: null });
+    await open();
+    const sheet = await openRace("Corrida Hotzfy");
+    expect(within(sheet).getByText(/Mostrando os 100 primeiros de 2\.600/)).toBeInTheDocument();
+    tab(sheet, /^Prêmios/);
+    expect(within(sheet).getByText("2.500 participantes bateram")).toBeInTheDocument();
+    tab(sheet, /^Quem leva/);
+    // o servidor contou o ranking inteiro: o aviso do corte de 100 não vale mais
+    expect(within(sheet).queryByText(/fora dos 100 primeiros/)).toBeNull();
+    const kit = within(sheet).getByRole("region", { name: "Kit de boas-vindas" });
+    expect(within(kit).getByText("Premiado 1")).toBeInTheDocument();
+    expect(within(kit).queryByText("Seller 1")).toBeNull();
+    expect(within(kit).getByText(/E mais 2\.492; a lista copiada traz os 12 primeiros/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/mais de 12 pessoas que bateram a meta/)).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Copiar lista" }));
+    const text = copySpy.mock.calls[0][0] as string;
+    expect(text).toContain("2.500 bateram a meta; esta lista traz os 12 primeiros do ranking.");
+    expect(text).toContain("Premiado 12 <p11@exemplo.com>");
+    expect(text).not.toContain("fora deles não está nesta lista");
+  });
+
+  it("histórico com mais de 40 alterações carrega mais pelo servidor, seguindo o cursor", async () => {
+    const page1 = { items: Array.from({ length: 4 }, (_, i) => ({ id: `h${i}`, at: ago(24 * (i + 1)), action: "race_activate", by: "Admin", details: {} })), has_more: true, next: { before: ago(24 * 4), before_id: "h3" } };
+    const page2 = { items: [{ id: "h9", at: ago(24 * 300), action: "race_create", by: "Admin", details: { title: "Corrida Hotzfy" } }], has_more: false, next: null };
+    handlers.get_admin_race_detail = () => ({ data: detail({ history_has_more: true }), error: null });
+    handlers.get_admin_race_history = (a) => ({ data: a._before ? page2 : page1, error: null });
+    await open();
+    const sheet = await openRace("Corrida Hotzfy");
+    tab(sheet, /^Histórico/);
+    expect(within(sheet).getByText("Mostrando as 2 alterações mais recentes.")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Carregar mais" }));
+    await waitFor(() => expect(calls("get_admin_race_history")).toHaveLength(1));
+    expect(calls("get_admin_race_history")[0]).toEqual({ _race_id: R1, _before: null, _before_id: null, _limit: 42 });
+    expect(await within(sheet).findByText("Mostrando as 4 alterações mais recentes.")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Carregar mais" }));
+    expect(await within(sheet).findByText("Corrida criada")).toBeInTheDocument();
+    expect(calls("get_admin_race_history")[1]).toEqual({ _race_id: R1, _before: page1.next.before, _before_id: "h3", _limit: 40 });
+    expect(within(sheet).queryByRole("button", { name: "Carregar mais" })).toBeNull();
+    expect(within(sheet).queryByText(/alterações mais recentes/)).toBeNull();
+  });
+
+  it("falha ao carregar mais histórico avisa e deixa tentar de novo", async () => {
+    handlers.get_admin_race_detail = () => ({ data: detail({ history_has_more: true }), error: null });
+    handlers.get_admin_race_history = () => ({ data: null, error: { message: "falhou" } });
+    await open();
+    const sheet = await openRace("Corrida Hotzfy");
+    tab(sheet, /^Histórico/);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Carregar mais" }));
+    expect(await within(sheet).findByText("Falhou.")).toBeInTheDocument();
+    expect(within(sheet).getByText("Colocada no ar")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Carregar mais" })).toBeInTheDocument();
+  });
+
+  it("sem history_has_more (servidor antigo) não oferece carregar mais", async () => {
+    await open();
+    const sheet = await openRace("Corrida Hotzfy");
+    tab(sheet, /^Histórico/);
+    expect(within(sheet).queryByRole("button", { name: "Carregar mais" })).toBeNull();
   });
 
   it("mostra o histórico da corrida", async () => {

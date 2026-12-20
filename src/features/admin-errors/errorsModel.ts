@@ -45,6 +45,8 @@ export interface ErrSummary { all: number; open: number; resolved: number }
 export interface ErrProgram {
   open: number; resolved: number; total: number; seen_last_hour: number; seen_today: number; occurrences_open: number;
   affected_users: number; oldest_open: string | null; oldest: string | null; size_bytes: number;
+  /** Resolvidos com a última ocorrência há mais de 30 dias (o mesmo critério da limpeza). Nulo: servidor antigo, sem a contagem. */
+  resolved_old: number | null;
 }
 export interface ErrPage { items: ErrItem[]; total: number; summary: ErrSummary; areas: Record<string, number>; program: ErrProgram }
 
@@ -71,6 +73,7 @@ export function parseErrorsPage(raw: unknown): ErrPage {
       open: num(p.open), resolved: num(p.resolved), total: num(p.total), seen_last_hour: num(p.seen_last_hour), seen_today: num(p.seen_today),
       occurrences_open: num(p.occurrences_open), affected_users: num(p.affected_users), oldest_open: strOrNull(p.oldest_open), oldest: strOrNull(p.oldest),
       size_bytes: num(p.size_bytes),
+      resolved_old: p.resolved_old === undefined || p.resolved_old === null ? null : num(p.resolved_old),
     },
   };
 }
@@ -183,13 +186,19 @@ export const DELETE_SCOPES: { value: DeleteScope; label: string; effect: string 
 export const DELETE_PRESETS = ["Limpeza de registros antigos", "Registros de teste"] as const;
 
 /**
- * "Sem ocorrência há mais de 30 dias" só pode ter algum erro se o registro mais antigo do site tiver mais de 30 dias.
- * O servidor não conta essa opção; isto evita pedir motivo e senha para receber "nenhum registro para apagar".
+ * Servidor antigo (sem `program.resolved_old`): "sem ocorrência há mais de 30 dias" só pode ter algum erro se o
+ * registro mais antigo do site tiver mais de 30 dias. Evita pedir motivo e senha para receber "nenhum registro para apagar".
  */
 export function oldScopePossible(oldest: string | null, now = Date.now()): boolean {
   if (!oldest) return false;
   const t = new Date(oldest).getTime();
   return Number.isFinite(t) && now - t > 30 * 86_400_000;
+}
+
+/** A opção dos antigos vale a pena? Pela contagem do servidor quando ela vem; senão, pela data do registro mais antigo. */
+export function oldScopeAvailable(p: Pick<ErrProgram, "resolved_old" | "oldest"> | null, now = Date.now()): boolean {
+  if (!p) return false;
+  return p.resolved_old !== null ? p.resolved_old > 0 : oldScopePossible(p.oldest, now);
 }
 
 /** Frase da confirmação de "Resolver abertos": quantos e de onde. `open` nulo = ainda não sabe. */
