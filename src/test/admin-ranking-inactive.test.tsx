@@ -28,7 +28,7 @@ const zero = { registered_sellers: 14, active_sellers: 11, selling_sellers: 2, s
 beforeEach(() => {
   rpc.mockReset();
   rpc.mockImplementation((name: string) => {
-    if (name === "get_admin_inactive_sellers_page") return answer({ as_of: iso, page: 0, page_size: 25, totals: { count: 1, over30: 0, volume: 0, fees: 0 }, sellers: [inactive()] });
+    if (name === "get_admin_inactive_sellers_page") return answer({ as_of: iso, page: 0, page_size: 25, totals: { count: 1, over30: 0, volume: 0, fees: 0, status_counts: { all: 4, approved: 2, pending: 1, rejected: 0, blocked: 1 } }, sellers: [inactive()] });
     if (name === "get_admin_analytics_detail") return answer({ summary: zero, operations: { pending_refunds: 0, refunds_reserved: 0, pending_withdrawals: 0, withdrawal_amount: 0, open_med: 0, kyc_pending: 0, frozen_sellers: 0 }, daily: [], sellers: [ranked], seller_count: 1, page: 0, page_size: 25, checked_at: iso });
     if (name === "get_admin_overview_metrics") return answer({ summary: { gross: 18420.5, fees: 1289.4, acquirer: 0, profit: 1289.4, sales: 52, attempts: 80 }, daily: [], hourly: [], methods: [], risk: { chargebacks: 0, chargeback_amount: 0, med_count: 0, med_amount: 0, med_open: 0 }, new_users: 0, kyc_pending: 0, from: "2026-12-01", to: "2026-12-01", timezone: "America/Sao_Paulo" });
     return answer(null);
@@ -51,6 +51,17 @@ describe("Sellers inativos", () => {
     await screen.findByText("Paulo Ribeiro");
     fireEvent.change(screen.getByRole("searchbox", { name: "Buscar seller inativo" }), { target: { value: "paulo" } });
     await waitFor(() => expect(args("get_admin_inactive_sellers_page").at(-1)).toMatchObject({ _search: "paulo", _days: 7, _page: 0 }), { timeout: 2000 });
+  });
+
+  it("filtra pela situação da conta no servidor, com as contagens de cada situação nas abas", async () => {
+    wrap(<AdminInactiveSellersTab />);
+    await screen.findByText("Paulo Ribeiro");
+    expect(args("get_admin_inactive_sellers_page")[0]).toEqual({ _days: 7, _page: 0, _search: "", _sort: "days", _status: "all" });
+    expect(screen.getByRole("tab", { name: "Todas 4" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Aprovadas 2" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Bloqueadas 1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Bloqueadas 1" }));
+    await waitFor(() => expect(args("get_admin_inactive_sellers_page").at(-1)).toEqual({ _days: 7, _page: 0, _search: "", _sort: "days", _status: "blocked" }));
   });
 });
 

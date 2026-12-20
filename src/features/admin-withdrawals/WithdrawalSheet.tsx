@@ -1,13 +1,13 @@
-import { Copy, Repeat, Users } from "lucide-react";
+import { Copy, Hash, Repeat, Users } from "lucide-react";
 import type { Tables } from "@/integrations/supabase/types";
 import { copyText } from "@/components/seller-ui/copy";
 import { AdminButton, DetailSheet, InfoList, Notice, RowMenu, SheetSection, money, useLastValue, type InfoItem, type RowMenuItem } from "@/features/admin-ui";
 import { PayoutDestination } from "./PayoutTarget";
 import { autoWithdrawLabel, type AutoConfig } from "./AutoApprovalDialog";
 import { waitingText } from "./WithdrawalRows";
-import { TYPE_LABEL, fmtDateTime, statusOf, typeOf, waitingLabel, type Alert, type SellerState } from "./withdrawalsModel";
+import { TYPE_LABEL, fmtDateTime, statusOf, typeOf, waitingLabel, type Alert, type SellerState, type WdExtra } from "./withdrawalsModel";
 
-type Withdrawal = Tables<"withdrawals">;
+type Withdrawal = Tables<"withdrawals"> & WdExtra;
 
 const ACCOUNT_LABEL: Record<string, string> = {
   approved: "Aprovado", active: "Ativo", pending: "Documentos pendentes", pending_review: "Em análise", rejected: "Reprovado",
@@ -27,6 +27,9 @@ export interface WithdrawalSheetProps {
   busy: boolean;
   onReject: (w: Withdrawal) => void;
   onCryptoSend: (w: Withdrawal) => void;
+  onFixHash: (w: Withdrawal) => void;
+  /** A linha inteira do pedido não carregou: mostra o aviso com "Tentar de novo". */
+  rowError?: () => void;
   onPickProof: (w: Withdrawal) => void;
   onViewProof: (path: string) => void;
   onAuto: (userId: string) => void;
@@ -48,7 +51,6 @@ export function WithdrawalSheet(p: WithdrawalSheetProps) {
     { label: "Cadastro", value: st ? ACCOUNT_LABEL[st.accountStatus ?? ""] ?? st.accountStatus : st === null ? "Não carregou" : "Carregando",
       tone: st?.accountStatus && !["approved", "active"].includes(st.accountStatus) ? "warn" : undefined, hidden: !!st && !st.accountStatus },
     { label: "Bloqueio de saque", value: st?.block ? `${st.block.reason}${st.block.since ? `, desde ${fmtDateTime(st.block.since)}` : ""}` : "Nenhum", tone: st?.block ? "bad" : undefined, hidden: !st },
-    { label: "Conta congelada", value: "Sim", tone: "bad", hidden: !st?.frozen },
     { label: "Saldo congelado", value: "Sim", tone: "bad", hidden: !st?.balanceFrozen },
     { label: "Conta criada", value: st?.createdAt ? `${fmtDateTime(st.createdAt)}, ${waitingLabel(st.createdAt)}` : null, hidden: !st?.createdAt },
     { label: "Saque automático", value: autoWithdrawLabel(p.auto) ? `${autoWithdrawLabel(p.auto)}, ligado pelo seller` : null, hidden: !autoWithdrawLabel(p.auto) },
@@ -74,6 +76,7 @@ export function WithdrawalSheet(p: WithdrawalSheetProps) {
     { label: "Copiar código do saque", icon: Copy, onSelect: () => { void copyText(w.id, "Código do saque copiado"); } },
     ...(p.seller.email && p.onOpenSellers ? [{ label: "Abrir o seller em Sellers", icon: Users, onSelect: () => p.onOpenSellers?.(p.seller.email) }] : []),
     ...(autoWithdrawLabel(p.auto) ? [{ label: "Ver saque automático do seller", icon: Repeat, onSelect: () => p.onAuto(w.user_id) }] : []),
+    ...(crypto && w.status === "approved" && w.crypto_tx_hash ? [{ label: "Corrigir hash", icon: Hash, separatorBefore: true, disabled: p.busy, onSelect: () => p.onFixHash(w) }] : []),
   ];
 
   const footer = pending ? (
@@ -107,6 +110,7 @@ export function WithdrawalSheet(p: WithdrawalSheetProps) {
         </div>
       )}
       {pending && crypto && <div style={{ marginTop: 8 }}><Notice tone="info">Recusar devolve o valor ao seller. Só recuse se você ainda não enviou o USDT.</Notice></div>}
+      {p.rowError && <div style={{ marginTop: 8 }}><Notice tone="warn" action={{ label: "Tentar de novo", onClick: p.rowError }}>Parte do pedido não carregou (código copia e cola, comprovante). O resto da ficha está certo.</Notice></div>}
       <SheetSection title="Seller"><InfoList items={sellerItems} /></SheetSection>
       <SheetSection title="Destino"><PayoutDestination withdrawal={w} /></SheetSection>
       <SheetSection title="Valores"><InfoList items={values} /></SheetSection>

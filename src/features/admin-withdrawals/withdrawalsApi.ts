@@ -1,89 +1,102 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import type { AutoConfig } from "./AutoApprovalDialog";
-import type { Adjustment, PixKeyRow, SellerState } from "./withdrawalsModel";
+import { parseCryptoCheck, parseRevealedKey, parseWdPage, type Adjustment, type CryptoCheck, type RevealedKey, type WdPage } from "./withdrawalsModel";
 
 type Withdrawal = Tables<"withdrawals">;
 
 /** Tudo o que a tela de Saques lê fica sob esta chave: a casca relê, a tela invalida depois de decidir. */
 export const WD_KEY = ["admin-wd"] as const;
-export const PENDING_CAP = 2000;
-export const DECIDED_CAP = 2000;
-const CHUNK = 150;
+const PAGE_MAX = 100;
+/** No modo de varredura (filtro que só a tela sabe aplicar) a tela lê no máximo isto e avisa se houver mais. */
+export const SCAN_CAP = 2000;
 
-export interface ListResult { rows: Withdrawal[]; total: number }
+export type WdStatusParam = "pending" | "approved" | "rejected" | "all";
+export type WdTypeParam = "all" | "pix" | "crypto" | "pix_copy_paste" | "bank";
+export interface WdPageParams {
+  status: WdStatusParam;
+  type: WdTypeParam;
+  search: string;
+  /** Período dos DECIDIDOS (data da decisão). Pendentes entram sempre, de qualquer data. */
+  from: string | null;
+  to: string | null;
+  page: number;
+  pageSize: number;
+}
+
+/** Uma página da fila, montada no servidor (`get_admin_withdrawals_page`), com o resumo por situação e a fila inteira. */
+export async function fetchWithdrawalsPage(p: WdPageParams): Promise<WdPage> {
+  const { data, error } = await supabase.rpc("get_admin_withdrawals_page" as never, {
+    _status: p.status, _type: p.type, _search: p.search.trim() ? p.search.trim().slice(0, 120) : null,
+    _from: p.from, _to: p.to, _page: p.page, _page_size: Math.min(p.pageSize, PAGE_MAX),
+  } as never);
+  if (error) throw error;
+  return parseWdPage(data);
+}
+
+export interface WdList extends WdPage { scanned: boolean; capped: boolean }
 
 /**
- * Pendentes de QUALQUER data, do mais antigo para o mais novo, com a contagem exata do servidor.
- * (A carga da casca corta em 5.000 linhas misturando decididos, e cortava justamente os pendentes mais antigos.)
+ * A lista da tela. Sem filtro local: uma página do servidor. Com filtro que o servidor não tem (alerta, origem): lê
+ * as páginas de 100 em 100 até o fim (no máximo `SCAN_CAP`) e quem pagina é a tela; `capped` avisa se cortou.
  */
-export function usePendingWithdrawals() {
+export function useWithdrawalsList(params: WdPageParams, scan: boolean) {
+  const key = scan ? { ...params, page: 0, pageSize: PAGE_MAX } : params;
   return useQuery({
-    queryKey: [...WD_KEY, "pending"],
+    queryKey: [...WD_KEY, scan ? "scan" : "page", key],
     refetchOnWindowFocus: true,
-    queryFn: async (): Promise<ListResult> => {
-      const { data, error, count } = await supabase.from("withdrawals").select("*", { count: "exact" })
-        .eq("status", "pending").order("created_at", { ascending: true }).limit(PENDING_CAP);
-      if (error) throw error;
-      const rows = (data ?? []) as Withdrawal[];
-      return { rows, total: count ?? rows.length };
+    placeholderData: keepPreviousData,
+    queryFn: async (): Promise<WdList> => {
+      if (!scan) return { ...(await fetchWithdrawalsPage(params)), scanned: false, capped: false };
+      const first = await fetchWithdrawalsPage({ ...params, page: 1, pageSize: PAGE_MAX });
+      const items = [...first.items];
+      let page = 1;
+      while (items.length < first.total && items.length < SCAN_CAP) {
+        page += 1;
+        const next = await fetchWithdrawalsPage({ ...params, page, pageSize: PAGE_MAX });
+        if (next.items.length === 0) break;
+        items.push(...next.items);
+      }
+      return { ...first, items: items.slice(0, SCAN_CAP), scanned: true, capped: first.total > SCAN_CAP };
     },
   });
 }
 
-/** Decididos (aprovados e recusados) pela data da DECISÃO dentro do período, mais novos primeiro. */
-export function useDecidedWithdrawals(range: { from: Date; to: Date }) {
-  const from = range.from.toISOString();
-  const to = range.to.toISOString();
+/** Números do topo: a fila inteira e os decididos do período, sem os filtros da lista (uma linha só). */
+export function useWithdrawalsOverview(from: string | null, to: string | null) {
   return useQuery({
-    queryKey: [...WD_KEY, "decided", from, to],
+    queryKey: [...WD_KEY, "overview", from, to],
     refetchOnWindowFocus: true,
-    queryFn: async (): Promise<ListResult> => {
-      const { data, error, count } = await supabase.from("withdrawals").select("*", { count: "exact" })
-        .in("status", ["approved", "rejected"]).gte("processed_at", from).lte("processed_at", to)
-        .order("processed_at", { ascending: false }).limit(DECIDED_CAP);
+    queryFn: () => fetchWithdrawalsPage({ status: "pending", type: "all", search: "", from, to, page: 1, pageSize: 1 }),
+  });
+}
+
+/** O pedido inteiro (copia e cola, cotação, comprovante), lido ao abrir a ficha. */
+export function useWithdrawalRow(id: string | null) {
+  return useQuery({
+    queryKey: [...WD_KEY, "row", id],
+    enabled: !!id,
+    queryFn: async (): Promise<Withdrawal | null> => {
+      const { data, error } = await supabase.from("withdrawals").select("*").eq("id", id as string).maybeSingle();
       if (error) throw error;
-      const rows = (data ?? []) as Withdrawal[];
-      return { rows, total: count ?? rows.length };
+      return (data as Withdrawal | null) ?? null;
     },
   });
 }
 
-const chunks = <T,>(list: T[]) => Array.from({ length: Math.ceil(list.length / CHUNK) }, (_, i) => list.slice(i * CHUNK, (i + 1) * CHUNK));
-
-/** Bloqueio de saque e situação da conta de cada seller (o admin lê as duas tabelas). */
-export async function fetchSellerStates(ids: string[]): Promise<Map<string, SellerState>> {
-  const out = new Map<string, SellerState>();
-  for (const part of chunks([...new Set(ids)].sort())) {
-    const [blocks, people] = await Promise.all([
-      supabase.from("seller_withdrawal_blocks").select("seller_user_id, reason, updated_at, active").in("seller_user_id", part).eq("active", true),
-      supabase.from("profiles").select("user_id, account_status, frozen, balance_frozen, created_at").in("user_id", part),
-    ]);
-    if (blocks.error) throw blocks.error;
-    if (people.error) throw people.error;
-    const blockOf = new Map(((blocks.data ?? []) as { seller_user_id: string; reason: string; updated_at: string | null; active: boolean }[])
-      .filter((b) => b.active).map((b) => [b.seller_user_id, b]));
-    for (const id of part) {
-      const p = ((people.data ?? []) as { user_id: string; account_status: string | null; frozen: boolean | null; balance_frozen: boolean | null; created_at: string | null }[]).find((x) => x.user_id === id);
-      const b = blockOf.get(id);
-      out.set(id, {
-        block: b ? { reason: b.reason, since: b.updated_at } : null,
-        accountStatus: p?.account_status ?? null, frozen: !!p?.frozen, balanceFrozen: !!p?.balance_frozen, createdAt: p?.created_at ?? null,
-      });
-    }
-  }
-  return out;
+/** O que impede pagar este saque em cripto agora. Só leitura; o servidor repete a conferência no fechamento. */
+export async function checkCryptoWithdrawal(id: string): Promise<CryptoCheck> {
+  const { data, error } = await supabase.rpc("admin_crypto_withdrawal_check" as never, { _id: id } as never);
+  if (error) throw error;
+  return parseCryptoCheck(data);
 }
 
-export function useSellerStates(ids: string[]) {
-  const key = [...new Set(ids)].sort();
-  return useQuery({
-    queryKey: [...WD_KEY, "sellers", key.join(",")],
-    enabled: key.length > 0,
-    refetchOnWindowFocus: true,
-    queryFn: () => fetchSellerStates(key),
-  });
+/** A chave Pix GRAVADA NO PEDIDO (senha recente, 60 por 10 minutos, auditada no servidor). */
+export async function revealWithdrawalPixKey(id: string): Promise<RevealedKey> {
+  const { data, error } = await supabase.rpc("admin_reveal_withdrawal_pix_key" as never, { _id: id } as never);
+  if (error) throw error;
+  return parseRevealedKey(data);
 }
 
 export function useAutoWithdraw() {
@@ -110,11 +123,4 @@ export function useAdjustments() {
       return (data ?? []) as Adjustment[];
     },
   });
-}
-
-/** Todas as chaves Pix do seller (o servidor conta cada chamada no limite de 30 a cada 10 minutos e audita). */
-export async function revealPixKeys(userId: string): Promise<PixKeyRow[]> {
-  const { data, error } = await supabase.rpc("admin_reveal_pix_keys", { _user_id: userId });
-  if (error) throw error;
-  return (data as PixKeyRow[] | null) ?? [];
 }

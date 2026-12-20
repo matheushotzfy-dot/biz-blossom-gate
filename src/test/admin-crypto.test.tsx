@@ -27,14 +27,18 @@ const wrap = (ui: React.ReactNode) => render(<QueryClientProvider client={new Qu
 const calls = (name: string) => rpc.mock.calls.filter((c) => c[0] === name).map((c) => c[1]);
 
 beforeEach(() => { rpc.mockReset(); confirmSpy.mockReset(); });
+/** A conferência do servidor (`admin_crypto_withdrawal_check`) responde `check`; o resto responde `other`. */
+const answer = (other: { data: unknown; error: unknown }, check: unknown = { ok: true, blockers: [] }) =>
+  rpc.mockImplementation(async (name: string) => (name === "admin_crypto_withdrawal_check" ? { data: check, error: null } : other));
 
 describe("admin: informar o envio de um saque em cripto", () => {
   it("mostra o USDT e o endereço exatos, só aceita hash de 64 caracteres e fecha o pedido com ele", async () => {
-    rpc.mockResolvedValue({ data: { id: "w1" }, error: null });
+    answer({ data: { id: "w1" }, error: null });
     const onDone = vi.fn(), onClose = vi.fn();
     wrap(<CryptoSendDialog withdrawal={withdrawal()} sellerName="Ana Ribeiro" onClose={onClose} onDone={onDone} />);
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("69,34 USDT");
+    expect(await within(dialog).findByText("69,34 USDT")).toBeInTheDocument();
+    expect(calls("admin_crypto_withdrawal_check")).toEqual([{ _id: "w1" }]);
     expect(dialog.textContent).toContain(ADDRESS);
     expect(dialog.textContent).toMatch(/cotação travada em R\$ 5,48 por USDT/);
 
@@ -42,7 +46,7 @@ describe("admin: informar o envio de um saque em cripto", () => {
     expect(await within(dialog).findByText("Cole o hash da transação.")).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("Hash da transação"), { target: { value: "abc123" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Marcar como enviado" }));
-    expect(rpc).not.toHaveBeenCalled();
+    expect(calls("admin_complete_crypto_withdrawal")).toEqual([]);
 
     fireEvent.change(within(dialog).getByLabelText("Hash da transação"), { target: { value: ` 0x${HASH.toUpperCase()} ` } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Marcar como enviado" }));
@@ -53,19 +57,39 @@ describe("admin: informar o envio de um saque em cripto", () => {
   });
 
   it("pedido sem cotação travada não pode ser marcado como enviado", async () => {
+    answer({ data: null, error: null }, { ok: false, blockers: [{ code: "no_quote", message: "Pedido sem cotação travada: recuse e peça ao seller para refazer." }] });
     wrap(<CryptoSendDialog withdrawal={withdrawal({ crypto_amount: null, crypto_rate: null })} sellerName="Ana" onClose={() => {}} onDone={() => {}} />);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("Hash da transação")).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Marcar como enviado" }));
-    expect(await within(dialog).findByText(/não tem cotação travada/)).toBeInTheDocument();
-    expect(rpc).not.toHaveBeenCalled();
+    expect((await within(dialog).findAllByText(/sem cotação travada/)).length).toBeGreaterThan(0);
+    expect(calls("admin_complete_crypto_withdrawal")).toEqual([]);
   });
 
-  it("erro do servidor (hash repetido) aparece no diálogo e nada fecha", async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: "esse hash já fechou outro saque" } });
+  it("o servidor recusa no fechamento (bloqueio novo): mostra o motivo de novo e nada fecha", async () => {
+    let n = 0;
+    rpc.mockImplementation(async (name: string) => {
+      if (name === "admin_crypto_withdrawal_check") return { data: n++ === 0 ? { ok: true, blockers: [] } : { ok: false, blockers: [{ code: "withdrawal_block", message: "A equipe bloqueou os saques deste seller para análise: documento do titular. Não envie." }] }, error: null };
+      return { data: null, error: { message: "A equipe bloqueou os saques deste seller para análise: documento do titular. Não envie.", hint: "withdrawal_block" } };
+    });
     const onDone = vi.fn(), onClose = vi.fn();
     wrap(<CryptoSendDialog withdrawal={withdrawal()} sellerName="Ana" onClose={onClose} onDone={onDone} />);
     const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("69,34 USDT");
+    fireEvent.change(within(dialog).getByLabelText("Hash da transação"), { target: { value: HASH } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Marcar como enviado" }));
+    expect(await within(dialog).findByText("O servidor recusou o envio. O motivo está no aviso acima.")).toBeInTheDocument();
+    expect((await within(dialog).findAllByText(/documento do titular\. Não envie\./)).length).toBeGreaterThan(0);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("erro do servidor (hash repetido) aparece no diálogo e nada fecha", async () => {
+    answer({ data: null, error: { message: "esse hash já fechou outro saque" } });
+    const onDone = vi.fn(), onClose = vi.fn();
+    wrap(<CryptoSendDialog withdrawal={withdrawal()} sellerName="Ana" onClose={onClose} onDone={onDone} />);
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("69,34 USDT");
     fireEvent.change(within(dialog).getByLabelText("Hash da transação"), { target: { value: HASH } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Marcar como enviado" }));
     expect(await within(dialog).findByText(/esse hash já fechou outro saque/i)).toBeInTheDocument();

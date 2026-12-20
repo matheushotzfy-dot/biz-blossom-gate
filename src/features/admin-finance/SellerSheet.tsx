@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { UserCheck } from "lucide-react";
+import { UserCheck, Unlock } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useConfirm, useReason, type ConfirmOptions, type ReasonOptions } from "@/components/seller-ui/confirm";
 import { copyText } from "@/components/seller-ui/copy";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { DialogBody, DialogFoot, DialogHead, FieldHint, FieldLabel, dialogBox } from "@/components/seller-ui/form";
+import { DialogBody, DialogError, DialogFoot, DialogHead, FieldHint, FieldLabel, dialogBox } from "@/components/seller-ui/form";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  AdminButton, DetailSheet, ErrorState, Notice, RowMenu, SkeletonRows, Stat, StatRow, ViewTabs, count, money, useAdminShell, useLastValue,
+  AdminButton, DetailSheet, ErrorState, InfoList, Notice, RowMenu, SkeletonRows, Stat, StatRow, ViewTabs, count, money, useAdminShell, useLastValue,
   type RowMenuItem,
 } from "@/features/admin-ui";
 import { functionErrorMessage } from "@/lib/functionError";
@@ -43,8 +44,9 @@ export function SellerSheet({ userId, onClose, context }: SellerSheetProps) {
   const [view, setView] = useState<View>("account");
   const [revealed, setRevealed] = useState<{ doc: string | null; pixKeys: { id: string; key_type: string; key_value: string; created_at?: string }[] } | null>(null);
   const [approving, setApproving] = useState(false);
+  const [unbanning, setUnbanning] = useState(false);
   const [impersonating, setImpersonating] = useState(false);
-  useEffect(() => { if (userId) { setView("account"); setRevealed(null); setApproving(false); } }, [userId]);
+  useEffect(() => { if (userId) { setView("account"); setRevealed(null); setApproving(false); setUnbanning(false); } }, [userId]);
 
   const profile = useSellerProfile(id);
   const s360 = useSeller360(id);
@@ -204,7 +206,10 @@ export function SellerSheet({ userId, onClose, context }: SellerSheetProps) {
     ...(p.account_status !== "blocked" ? [{ label: "Banir a conta", danger: true, separatorBefore: true, onSelect: () => void ban() }] : []),
   ];
 
-  const footer = !p ? null : approved ? (
+  const isBlocked = p?.account_status === "blocked";
+  const footer = !p ? null : isBlocked ? (
+    <AdminButton variant="primary" icon={Unlock} onClick={() => setUnbanning(true)}>Desbloquear conta</AdminButton>
+  ) : approved ? (
     <>
       <AdminButton onClick={() => void freeze(!frozen)}>{frozen ? "Descongelar saldo" : "Congelar saldo"}</AdminButton>
       <AdminButton variant="primary" busy={impersonating} onClick={impersonate}>Entrar como o seller</AdminButton>
@@ -212,7 +217,7 @@ export function SellerSheet({ userId, onClose, context }: SellerSheetProps) {
   ) : (
     <>
       {pendingReview && <AdminButton variant="danger" disabled={kyc.busy} onClick={() => void reject()}>Recusar cadastro</AdminButton>}
-      <AdminButton variant="primary" busy={kyc.busy} onClick={() => setApproving(true)}>{p.account_status === "blocked" ? "Aprovar de novo" : "Aprovar cadastro"}</AdminButton>
+      <AdminButton variant="primary" busy={kyc.busy} onClick={() => setApproving(true)}>Aprovar cadastro</AdminButton>
     </>
   );
 
@@ -236,7 +241,7 @@ export function SellerSheet({ userId, onClose, context }: SellerSheetProps) {
               {p.account_status === "pending_review" && <Notice tone="warn">Cadastro esperando decisão: os documentos foram enviados para análise.</Notice>}
               {p.account_status === "pending" && <Notice tone="info">O seller ainda não enviou todos os documentos. Aprovar agora libera a conta sem a análise.</Notice>}
               {p.account_status === "rejected" && <Notice tone="bad">Cadastro recusado{p.kyc_rejection_reason ? `: ${p.kyc_rejection_reason}` : "."}</Notice>}
-              {p.account_status === "blocked" && <Notice tone="bad">Conta bloqueada. O login está barrado e os produtos e links saíram do ar.</Notice>}
+              {p.account_status === "blocked" && <Notice tone="bad" action={{ label: "Desbloquear", onClick: () => setUnbanning(true) }}>Conta bloqueada. O login está barrado, o saldo congelado e os produtos e links saíram do ar.</Notice>}
               {frozen && <Notice tone="warn" action={{ label: "Descongelar", onClick: () => void freeze(false) }}>Saldo congelado: os saques estão parados.</Notice>}
               {blocked && <Notice tone="warn" action={{ label: "Liberar saques", onClick: () => void setBlock(false) }}>Saques bloqueados para análise{block.data?.reason ? `: ${block.data.reason}` : "."}</Notice>}
               {block.isError && <Notice tone="bad" action={{ label: "Tentar de novo", onClick: () => void block.refetch() }}>Não foi possível conferir o bloqueio de saques.</Notice>}
@@ -273,10 +278,116 @@ export function SellerSheet({ userId, onClose, context }: SellerSheetProps) {
             async () => { await kyc.approve(id, choice.kind === "manager" ? choice.id : choice.kind, defaultName); },
           )} />
       )}
+      {p && <UnbanDialog open={unbanning} onClose={() => setUnbanning(false)} profile={p} sensitive={sensitive} onDone={done} />}
       {reasonDialog}
       {confirmDialog}
       {sensitiveDialog}
     </>
+  );
+}
+
+/* ───────────── Desbloquear a conta (desfaz o banimento) ───────────── */
+
+interface UnbanResult { account_status: string; balance_frozen: boolean; products_active: number; products_review: number; products_inactive: number; payment_links: number }
+const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/**
+ * `admin_unban_seller`: a conta volta à situação de antes do bloqueio, o login é liberado, os produtos e links tirados
+ * do ar PELO bloqueio voltam e o saldo é descongelado (menos se já estava congelado antes, ou se a pessoa escolher
+ * manter). Motivo + senha recente; o resultado mostra o que voltou.
+ */
+function UnbanDialog({ open, onClose, profile, sensitive, onDone }: {
+  open: boolean; onClose: () => void; profile: SellerProfile;
+  sensitive: (description: string, action: () => Promise<void>, onCancel?: () => void) => void;
+  onDone: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [keepFrozen, setKeepFrozen] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<UnbanResult | null>(null);
+  useEffect(() => { if (open) { setReason(""); setKeepFrozen(false); setTouched(false); setBusy(false); setError(null); setResult(null); } }, [open]);
+  const name = profile.full_name || profile.email || "este seller";
+  const problem = reason.trim().length < 5 ? "Explique o motivo em pelo menos 5 caracteres." : null;
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTouched(true); setError(null);
+    if (problem || busy) return;
+    sensitive(`Desbloquear a conta de ${name}${keepFrozen ? ", com o saldo ainda congelado" : ""}.`, async () => {
+      setBusy(true);
+      try {
+        const { data, error: err } = await supabase.rpc("admin_unban_seller" as never, { _target: profile.user_id, _reason: reason.trim(), _keep_frozen: keepFrozen } as never);
+        if (err) { setError(sentence(friendlyError(err, "Não foi possível desbloquear a conta. Nada mudou."))); return; }
+        const r = (data ?? {}) as Record<string, unknown>;
+        setResult({
+          account_status: String(r.account_status ?? ""), balance_frozen: r.balance_frozen === true,
+          products_active: n(r.products_active), products_review: n(r.products_review), products_inactive: n(r.products_inactive), payment_links: n(r.payment_links),
+        });
+        toast.success(`Conta de ${name} desbloqueada.`);
+        onDone();
+      } finally { setBusy(false); }
+    });
+  };
+
+  const st = result ? accountStatus(result.account_status) : null;
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
+      <DialogContent className={dialogBox("md")}>
+        <DialogHead icon={<Unlock className="h-5 w-5" />} title={result ? "Conta desbloqueada" : "Desbloquear a conta?"}
+          subtitle={result ? `${name} foi avisado e já pode entrar.` : `${name} volta a entrar no painel e a vender.`} />
+        {result ? (
+          <>
+            <DialogBody>
+              <InfoList items={[
+                { label: "Situação da conta", value: st?.label ?? "Sem situação" },
+                { label: "Saldo", value: result.balance_frozen ? "Continua congelado" : "Liberado para saque", tone: result.balance_frozen ? "warn" : undefined },
+                { label: "Produtos de volta no ar", value: count(result.products_active) },
+                { label: "Produtos de volta para análise", value: count(result.products_review), hidden: result.products_review === 0 },
+                { label: "Produtos que o seller reativa", value: count(result.products_inactive), hidden: result.products_inactive === 0 },
+                { label: "Links de pagamento liberados", value: count(result.payment_links) },
+              ]} />
+              {result.products_inactive > 0 && <div className="mt-3"><Notice tone="info">Bloqueio antigo, sem registro de quais produtos estavam no ar: esses ficam desativados e o seller reativa os que já tinham sido aprovados.</Notice></div>}
+            </DialogBody>
+            <DialogFoot>
+              <button type="button" className="vp-cta !h-12 justify-center sm:min-w-[190px]" onClick={onClose}>Fechar</button>
+            </DialogFoot>
+          </>
+        ) : (
+          <form noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
+            <DialogBody>
+              <div className="space-y-5">
+                <ul className="ss-unban-list">
+                  <li>A conta volta à situação de antes do bloqueio e o login é liberado.</li>
+                  <li>Produtos e links de pagamento tirados do ar pelo bloqueio voltam como estavam.</li>
+                  <li>O saldo é descongelado, a não ser que já estivesse congelado antes do bloqueio.</li>
+                </ul>
+                <div>
+                  <FieldLabel htmlFor="ss-unban-reason" hint="Fica na auditoria.">Motivo</FieldLabel>
+                  <textarea id="ss-unban-reason" className="vp-field resize-none" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)}
+                    placeholder="Ex.: análise concluída, vendas conferidas" aria-invalid={touched && !!problem} aria-describedby={touched && problem ? "ss-unban-reason-error" : undefined} />
+                  {touched && problem && <p id="ss-unban-reason-error" role="alert" className="mt-1.5 text-[12.5px] font-medium text-destructive">{problem}</p>}
+                </div>
+                <div className="flex items-start justify-between gap-4">
+                  <label htmlFor="ss-unban-keep" className="cursor-pointer">
+                    <span className="block text-[14px] font-semibold text-foreground">Manter o saldo congelado</span>
+                    <span className="block text-[12.5px] leading-relaxed text-muted-foreground">A conta volta a vender, mas os saques continuam parados até você descongelar.</span>
+                  </label>
+                  <Switch id="ss-unban-keep" checked={keepFrozen} onCheckedChange={setKeepFrozen} aria-label="Manter o saldo congelado" className="mt-0.5 shrink-0" />
+                </div>
+              </div>
+            </DialogBody>
+            {error && <DialogError>{error}</DialogError>}
+            <DialogFoot>
+              <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose} disabled={busy}>Voltar</button>
+              <button type="submit" className="vp-cta !h-12 justify-center sm:min-w-[190px]" disabled={busy}>{busy ? "Desbloqueando" : "Desbloquear conta"}</button>
+            </DialogFoot>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -291,12 +402,11 @@ function ApproveDialog({ open, onClose, profile, managers, busy, onApprove }: {
   useEffect(() => { if (open) setValue("default"); }, [open]);
   const m = managers.data;
   const choice: ManagerChoice = value === "default" ? { kind: "default" } : value === "none" ? { kind: "none" } : { kind: "manager", id: value };
-  const blocked = profile.account_status === "blocked";
   const name = profile.full_name || profile.email || "este seller";
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
       <DialogContent className={dialogBox("md")}>
-        <DialogHead icon={<UserCheck className="h-5 w-5" />} title={blocked ? "Aprovar a conta bloqueada?" : "Aprovar o cadastro?"} subtitle={`${name} é avisado e passa a operar.`} />
+        <DialogHead icon={<UserCheck className="h-5 w-5" />} title="Aprovar o cadastro?" subtitle={`${name} é avisado e passa a operar.`} />
         <form noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); onApprove(choice, m?.defaultName ?? null); }}>
           <DialogBody>
             <div className="space-y-5">
@@ -317,14 +427,11 @@ function ApproveDialog({ open, onClose, profile, managers, busy, onApprove }: {
                         "A conta entra na carteira deste gerente."}
                 </FieldHint>
               </div>
-              {blocked && (
-                <Notice tone="warn">Aprovar libera o login, mas não desfaz o banimento: o saldo continua congelado e os produtos e links continuam fora do ar até você liberar.</Notice>
-              )}
             </div>
           </DialogBody>
           <DialogFoot>
             <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose} disabled={busy}>Voltar</button>
-            <button type="submit" className="vp-cta !h-12 justify-center sm:min-w-[190px]" disabled={busy}>{blocked ? "Aprovar de novo" : "Aprovar cadastro"}</button>
+            <button type="submit" className="vp-cta !h-12 justify-center sm:min-w-[190px]" disabled={busy}>Aprovar cadastro</button>
           </DialogFoot>
         </form>
       </DialogContent>

@@ -1,12 +1,12 @@
-import { Copy, FileText, Paperclip, XCircle } from "lucide-react";
+import { Copy, FileText, Hash, Paperclip, XCircle } from "lucide-react";
 import type { Tables } from "@/integrations/supabase/types";
 import { Checkbox } from "@/components/ui/checkbox";
 import { copyText } from "@/components/seller-ui/copy";
 import { AdminButton, IdentityCell, MoneyCell, RowActions, RowMenu, StatusBadge, money, type Column, type RowMenuItem } from "@/features/admin-ui";
 import { destinationSummary } from "./PayoutTarget";
-import { fmtDateTime, statusOf, waitingLabel, type Alert } from "./withdrawalsModel";
+import { fmtDateTime, statusOf, waitingLabel, type Alert, type WdExtra } from "./withdrawalsModel";
 
-type Withdrawal = Tables<"withdrawals">;
+type Withdrawal = Tables<"withdrawals"> & WdExtra;
 
 export interface RowContext {
   nameOf: (userId: string) => string;
@@ -23,6 +23,8 @@ export interface RowContext {
   /** Saques sendo gravados agora: a linha não aceita outra ação até a resposta. */
   busy: Set<string>;
   onCryptoSend: (w: Withdrawal) => void;
+  /** Saque cripto já enviado: trocar o hash colado errado. */
+  onFixHash?: (w: Withdrawal) => void;
   onReject: (w: Withdrawal) => void;
   onPickProof: (w: Withdrawal) => void;
   onViewProof: (path: string) => void;
@@ -39,6 +41,7 @@ export function rowMenuItems(w: Withdrawal, ctx: RowContext): RowMenuItem[] {
   if (w.status === "approved") {
     items.push({ label: w.payment_proof_url ? "Trocar comprovante" : "Anexar comprovante", icon: Paperclip, disabled: busy, onSelect: () => ctx.onPickProof(w) });
     if (w.payment_proof_url) items.push({ label: "Ver comprovante", icon: FileText, onSelect: () => ctx.onViewProof(w.payment_proof_url as string) });
+    if (w.withdrawal_type === "crypto" && w.crypto_tx_hash && ctx.onFixHash) items.push({ label: "Corrigir hash", icon: Hash, disabled: busy, onSelect: () => ctx.onFixHash?.(w) });
   }
   items.push({ label: "Copiar código do saque", icon: Copy, onSelect: () => { void copyText(w.id, "Código do saque copiado"); } });
   if (w.status === "pending") items.push({ label: "Recusar saque", icon: XCircle, danger: true, separatorBefore: true, disabled: busy, onSelect: () => ctx.onReject(w) });

@@ -90,44 +90,94 @@ export function payBlockReason(alerts: Alert[], seller: SellerState | undefined)
   return null;
 }
 
-/* ───────────── Números da tela ───────────── */
+/* ───────────── Fila paginada no servidor (get_admin_withdrawals_page) ───────────── */
 
-export interface WithdrawalTotals {
-  pendingCount: number; pendingAmount: number; oldestPending: string | null; flagged: number;
-  paidCount: number; paidAmount: number; rejectedCount: number; fees: number;
+/** O que o servidor manda a mais em cada saque da fila: seller, situação da conta e a chave guardada no pedido. */
+export interface WdExtra {
+  group?: "pending" | "approved" | "rejected" | "other";
+  seller_name?: string | null;
+  seller_email?: string | null;
+  seller_created_at?: string | null;
+  account_status?: string | null;
+  balance_frozen?: boolean | null;
+  withdrawal_blocked?: boolean | null;
+  withdrawal_block_reason?: string | null;
+  pix_key_type?: string | null;
+  pix_key_masked?: string | null;
+  /** O pedido guardou a chave cifrada (dá para revelar). */
+  pix_key_snapshot?: boolean | null;
+}
+export type WdItem = Withdrawal & WdExtra;
+
+export interface WdGroupSum { count: number; amount: number; fees: number; net: number }
+export type WdGroup = "pending" | "approved" | "rejected" | "other";
+export interface WdQueue { count: number; amount: number; oldestAt: string | null; blocked: number }
+export interface WdPage { items: WdItem[]; total: number; summary: Record<WdGroup, WdGroupSum>; queue: WdQueue; generatedAt: string | null }
+
+const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+const EMPTY_SUM: WdGroupSum = { count: 0, amount: 0, fees: 0, net: 0 };
+
+/** Lê a resposta da função sem confiar no formato: número que não veio vira 0 só nos totais, nunca inventa linha. */
+export function parseWdPage(raw: unknown): WdPage {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(r.items)) throw new Error("A fila de saques veio num formato inesperado. Tente de novo.");
+  const sum = (r.summary ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const group = (g: WdGroup): WdGroupSum => (sum[g] ? { count: num(sum[g]!.count), amount: num(sum[g]!.amount), fees: num(sum[g]!.fees), net: num(sum[g]!.net) } : { ...EMPTY_SUM });
+  const q = (r.queue ?? {}) as Record<string, unknown>;
+  return {
+    items: r.items as WdItem[],
+    total: num(r.total),
+    summary: { pending: group("pending"), approved: group("approved"), rejected: group("rejected"), other: group("other") },
+    queue: { count: num(q.count), amount: num(q.amount), oldestAt: typeof q.oldest_at === "string" ? q.oldest_at : null, blocked: num(q.blocked) },
+    generatedAt: typeof r.generated_at === "string" ? r.generated_at : null,
+  };
 }
 
-/** Totais. "Taxas" = só saques aprovados (a taxa de um saque recusado volta ao seller). */
-export function summarizeWithdrawals(rows: Pick<Withdrawal, "status" | "amount" | "fee_amount" | "created_at">[], flaggedOf: (row: number) => boolean = () => false): WithdrawalTotals {
-  const t: WithdrawalTotals = { pendingCount: 0, pendingAmount: 0, oldestPending: null, flagged: 0, paidCount: 0, paidAmount: 0, rejectedCount: 0, fees: 0 };
-  rows.forEach((w, i) => {
-    const amount = Number(w.amount) || 0;
-    if (w.status === "pending") {
-      t.pendingCount += 1; t.pendingAmount += amount;
-      if (!t.oldestPending || w.created_at < t.oldestPending) t.oldestPending = w.created_at;
-      if (flaggedOf(i)) t.flagged += 1;
-    } else if (w.status === "approved") {
-      t.paidCount += 1; t.paidAmount += amount; t.fees += Number(w.fee_amount) || 0;
-    } else if (w.status === "rejected") {
-      t.rejectedCount += 1;
-    }
-  });
-  return t;
+/** Situação da conta do seller como o servidor mandou junto com o saque. */
+export function stateOfItem(w: WdExtra): SellerState {
+  return {
+    block: w.withdrawal_blocked ? { reason: w.withdrawal_block_reason || "sem motivo", since: null } : null,
+    accountStatus: w.account_status ?? null, frozen: false, balanceFrozen: !!w.balance_frozen, createdAt: w.seller_created_at ?? null,
+  };
 }
 
-/** Pendentes de qualquer data + decididos do período, sem repetir o mesmo saque. */
-export function mergeById<T extends { id: string }>(...lists: T[][]): T[] {
-  const seen = new Map<string, T>();
-  for (const list of lists) for (const row of list) seen.set(row.id, row);
-  return [...seen.values()];
+/** Grupo de situação do saque (o mesmo do servidor). */
+export function groupOf(status: string): WdGroup {
+  if (status === "pending" || status === "processing") return "pending";
+  if (["approved", "completed", "paid"].includes(status)) return "approved";
+  if (["rejected", "failed", "cancelled", "canceled"].includes(status)) return "rejected";
+  return "other";
 }
 
-/** Fila: pendentes do mais antigo para o mais novo (quem espera há mais tempo sai primeiro); o resto, do mais novo. */
-export function sortQueue<T extends { created_at: string; status?: string; processed_at?: string | null }>(rows: T[], oldestFirst: boolean): T[] {
-  const dir = oldestFirst ? 1 : -1;
-  const at = (r: T) => (oldestFirst || r.status === "pending" ? r.created_at : r.processed_at || r.created_at);
-  return [...rows].sort((a, b) => dir * (new Date(at(a)).getTime() - new Date(at(b)).getTime()));
+/** Bloqueios que o servidor devolve em `admin_crypto_withdrawal_check` (e na recusa do fechamento, como `hint`). */
+export const CRYPTO_BLOCKER_CODES = ["balance_frozen", "withdrawal_block", "account_status", "not_pending", "no_quote"] as const;
+export interface CryptoBlocker { code: string; message: string }
+export interface CryptoCheck { ok: boolean; blockers: CryptoBlocker[] }
+export function parseCryptoCheck(raw: unknown): CryptoCheck {
+  const r = (raw ?? {}) as { ok?: unknown; blockers?: unknown };
+  const blockers = Array.isArray(r.blockers)
+    ? r.blockers.filter((b): b is CryptoBlocker => !!b && typeof (b as CryptoBlocker).message === "string").map((b) => ({ code: String(b.code ?? ""), message: b.message }))
+    : [];
+  // Sem `ok: true` explícito não libera o envio (falha fechada).
+  return { ok: r.ok === true && blockers.length === 0, blockers };
 }
+
+/**
+ * Mensagem de um erro do servidor. As funções novas respondem em português, frase pronta para quem usa: mostra como
+ * veio. Texto técnico (tabela, coluna, função que não existe) vira a frase de reserva.
+ */
+export function serverMessage(error: unknown, fallback: string): string {
+  const raw = String((error as { message?: unknown } | null)?.message ?? "").trim();
+  if (!raw) return fallback;
+  if (/relation|column|constraint|pg_|postgres|PGRST|schema cache|function .* does not exist|violates|syntax/i.test(raw)) return fallback;
+  if (/permission denied|not authorized|access denied|admin only/i.test(raw)) return "Você não tem permissão para esta ação.";
+  if (/failed to fetch|network|timeout/i.test(raw)) return "Sem conexão com o servidor. Confira a internet e tente de novo.";
+  const text = raw.slice(0, 400);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** O servidor pediu a senha de novo (`assert_recent_auth`). */
+export const isRecentAuthError = (error: unknown) => /reautentica|recent auth|recent_auth/i.test(String((error as { message?: unknown } | null)?.message ?? ""));
 
 export interface Adjustment { id: string; user_id: string; amount: number; type: string; reason: string; admin_user_id: string; created_at: string }
 
@@ -144,18 +194,25 @@ export function proofProblem(file: Pick<File, "type" | "size">): string | null {
 
 /* ───────────── Chave Pix do pedido ───────────── */
 
-export interface PixKeyRow { id: string; key_type: string; key_value: string }
+/** Resposta de `admin_reveal_withdrawal_pix_key`: a chave gravada NO PEDIDO, nunca outra do seller. */
+export interface RevealedKey { available: boolean; reason: string | null; keyType: string | null; keyValue: string | null; masked: string | null }
+export function parseRevealedKey(raw: unknown): RevealedKey {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const value = str(r.key_value);
+  return { available: r.available === true && !!value, reason: str(r.reason), keyType: str(r.key_type), keyValue: value, masked: str(r.masked) };
+}
 
-/** Só a chave do pedido. Sem ela (o seller apagou a chave depois de pedir) não oferece outra no lugar. */
-export function keyOfWithdrawal(rows: PixKeyRow[], pixKeyId: string | null | undefined): PixKeyRow | null {
-  if (!pixKeyId) return null;
-  return rows.find((r) => r.id === pixKeyId) ?? null;
+/** Texto quando o pedido não tem a chave para revelar. */
+export function unavailableKeyText(reason: string | null): string {
+  if (reason === "not_pix") return "Este pedido não é por chave Pix. O destino é o que aparece acima.";
+  return "A chave deste pedido foi removida pelo seller. Não pague em outra chave: recuse e peça um pedido novo.";
 }
 
 /** Mensagem do erro de revelar a chave: o limite do servidor tem nome próprio; o resto diz o que houve. */
 export function revealErrorMessage(error: unknown, fallback: (e: unknown) => string): string {
   const msg = String((error as { message?: unknown })?.message ?? "").toLowerCase();
-  if (msg.includes("rate limit")) return "Você revelou muitas chaves em pouco tempo (até 30 a cada 10 minutos). Espere alguns minutos e tente de novo.";
+  if (msg.includes("muitas chaves") || msg.includes("rate limit")) return "Você revelou muitas chaves em pouco tempo (até 60 a cada 10 minutos). Espere alguns minutos e tente de novo.";
   if (msg.includes("admin only")) return "Só o administrador revela a chave Pix.";
   return fallback(error);
 }

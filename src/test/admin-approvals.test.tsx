@@ -19,6 +19,9 @@ vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
   useSensitiveConfirm: () => ({ confirm: (desc: string, action: () => Promise<void>) => { confirmSpy(desc); void action(); }, dialog: null }),
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
+// o motivo é testado no kit: aqui ele responde na hora
+const askReason = vi.fn(async (_o?: unknown): Promise<string | null> => "Adquirente nova avisa o MED");
+vi.mock("@/components/seller-ui/confirm", async (orig) => ({ ...(await orig<typeof import("@/components/seller-ui/confirm")>()), useReason: () => ({ ask: askReason, dialog: null }) }));
 
 import RefundApprovalsTab from "@/features/admin-finance/RefundApprovalsTab";
 import { ManualApprovalSettings } from "@/features/admin-finance/ManualApprovalSettings";
@@ -34,7 +37,7 @@ const wrap = (ui: React.ReactElement) => {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 };
 
-beforeEach(() => { rpc.mockReset(); confirmSpy.mockReset(); tableResult = () => ({ data: null, error: null }); });
+beforeEach(() => { rpc.mockReset(); confirmSpy.mockReset(); askReason.mockClear(); tableResult = () => ({ data: null, error: null }); });
 
 describe("Reembolsos a confirmar", () => {
   const listReply = (rows: unknown[], total = rows.length) => rpc.mockImplementation((name: string) => {
@@ -165,16 +168,36 @@ describe("Aprovação manual (regra do MED automático)", () => {
     expect((await screen.findAllByRole("switch")).length).toBe(1);
   });
 
-  it("só a regra que o servidor lê aparece; ao gravar relê o valor atual para não desfazer outra sessão", async () => {
+  it("só a regra que o servidor lê aparece; grava UMA regra, com motivo e senha", async () => {
     tableResult = () => ({ data: { value: { refunds: true, med: true, withdrawals: true, acquirer_auto_intake: false } }, error: null });
     rpc.mockResolvedValue({ data: { refunds: false, med: true, withdrawals: true, acquirer_auto_intake: true }, error: null });
     wrap(<ManualApprovalSettings />);
     const sw = await screen.findByRole("switch", { name: "Abrir MED automático pela adquirente" });
     expect(screen.queryByRole("switch", { name: "Reembolsos manuais" })).toBeNull();
-    tableResult = () => ({ data: { value: { refunds: false, med: true, withdrawals: true, acquirer_auto_intake: false } }, error: null });
     fireEvent.click(sw);
-    expect(confirmSpy).toHaveBeenCalledWith('Ligar "Abrir MED automático pela adquirente". O MED passa a ser aberto sozinho quando a adquirente avisar.');
-    await waitFor(() => expect(rpc).toHaveBeenCalledWith("admin_set_manual_approval", { _value: { refunds: false, med: true, withdrawals: true, acquirer_auto_intake: true } }));
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalledWith('Ligar "Abrir MED automático pela adquirente". O MED passa a ser aberto sozinho quando a adquirente avisar.'));
+    expect(askReason.mock.calls[0][0]).toMatchObject({ title: "Ligar o MED automático pela adquirente?", minLength: 5 });
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith("admin_set_manual_approval_key", { _key: "acquirer_auto_intake", _value: true, _reason: "Adquirente nova avisa o MED" }));
+    expect(rpc).not.toHaveBeenCalledWith("admin_set_manual_approval", expect.anything());
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Abrir MED automático pela adquirente" })).toBeChecked());
+  });
+
+  it("cancelar o motivo não grava nada", async () => {
+    askReason.mockResolvedValueOnce(null);
+    wrap(<ManualApprovalSettings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Abrir MED automático pela adquirente" }));
+    await waitFor(() => expect(askReason).toHaveBeenCalled());
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("'nada a mudar' (outra sessão já mudou): mostra a mensagem e relê a regra", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "nada a mudar: a regra já está assim" } });
+    wrap(<ManualApprovalSettings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Abrir MED automático pela adquirente" }));
+    tableResult = () => ({ data: { value: { acquirer_auto_intake: true } }, error: null });
+    expect(await screen.findByText("Nada a mudar: a regra já está assim")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Abrir MED automático pela adquirente" })).toBeChecked());
   });
 
   it("erro ao gravar aparece no grupo, não some num aviso", async () => {

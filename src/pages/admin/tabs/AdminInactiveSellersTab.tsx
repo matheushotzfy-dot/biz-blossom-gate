@@ -4,12 +4,12 @@ import { toast } from "sonner";
 import { copyText } from "@/components/seller-ui/copy";
 import {
   AdminButton, AdminPage, DataTable, EmptyState, FilterSelect, IdentityCell, InfoList, MoneyCell, Pager, ResultCount, SearchInput, SheetSection, Stat, StatRow, StatusBadge, Toolbar,
-  count, money, type Column,
+  ViewTabs, count, money, type Column,
 } from "@/features/admin-ui";
 import { SellerSheet } from "@/features/admin-finance/SellerSheet";
 import { accountStatus, plural } from "@/features/admin-finance/sellersModel";
 import { useInactive } from "@/features/admin-inactive/useInactive";
-import { DAY_PRESETS, activityDate, daysLabel, emailLink, inactiveCSV, type InactiveFilters, type InactiveSeller } from "@/features/admin-inactive/model";
+import { DAY_PRESETS, STATUS_TABS, activityDate, daysLabel, emailLink, inactiveCSV, type InactiveFilters, type InactiveSeller, type InactiveStatus } from "@/features/admin-inactive/model";
 import { friendlyError } from "@/lib/friendlyError";
 
 export interface AdminInactiveSellersTabProps { fmtCurrency?: (value: number) => string }
@@ -31,7 +31,7 @@ const columns: Column<InactiveSeller>[] = [
 
 /** Sellers inativos: sem login nem tentativa de venda há N dias ou mais. Não usa o período do cabeçalho. */
 export default function AdminInactiveSellersTab(_: AdminInactiveSellersTabProps) {
-  const [filters, setFilters] = useState<InactiveFilters>({ days: 7, page: 0, search: "", sort: "days" });
+  const [filters, setFilters] = useState<InactiveFilters>({ days: 7, page: 0, search: "", sort: "days", status: "all" });
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<InactiveSeller | null>(null);
   const query = useInactive(filters);
@@ -56,17 +56,22 @@ export default function AdminInactiveSellersTab(_: AdminInactiveSellersTabProps)
   const t = data?.totals;
   const dash = query.isError ? "Indisponível" : "Carregando";
   const filtered = !!filters.search;
+  const counts = query.isPlaceholderData ? undefined : t?.status_counts;
+  const statusLabel = STATUS_TABS.find((x) => x.value === filters.status)?.label.toLowerCase() ?? "";
 
   return (
     <AdminPage title="Sellers inativos" description={`Sem login nem tentativa de venda há ${daysLabel(filters.days)} ou mais. Inatividade não é bloqueio.`} period={false}
       actions={<AdminButton variant="primary" icon={Download} disabled={!data?.sellers.length || query.isError} onClick={exportPage}>Exportar CSV desta página</AdminButton>}>
       <StatRow cols={4} label="Números com os filtros aplicados">
-        <Stat label="Sellers inativos" value={t ? count(t.count) : "—"} hint={t ? `Parados há ${daysLabel(filters.days)} ou mais` : dash} />
+        <Stat label="Sellers inativos" value={t ? count(t.count) : "—"} hint={t ? `${filters.status === "all" ? "" : `Situação: ${statusLabel}. `}Parados há ${daysLabel(filters.days)} ou mais` : dash} />
         <Stat label="Parados há 30 dias ou mais" value={t ? count(t.over30) : "—"} tone={t && t.over30 > 0 ? "warn" : "neutral"} hint={t ? "Dentro destes filtros" : dash}
           onClick={t && filters.days < 30 ? () => change({ days: 30 }) : undefined} actionLabel="Mostrar só quem está parado há 30 dias ou mais" />
         <Stat label="Volume histórico" value={t ? money(t.volume) : "—"} hint={t ? "Vendas aprovadas, sem as simuladas" : dash} />
         <Stat label="Taxas históricas" value={t ? money(t.fees) : "—"} hint={data ? `Atualizado em ${activityDate(data.as_of)}` : dash} />
       </StatRow>
+
+      <ViewTabs<InactiveStatus> label="Situação da conta" value={filters.status} onChange={(status) => change({ status })} panelId="inactive-list"
+        tabs={STATUS_TABS.map((x) => ({ value: x.value, label: x.label, count: counts ? counts[x.value] : null }))} />
 
       <Toolbar end={<>
         {filtered && <AdminButton variant="quiet" size="sm" onClick={() => setSearch("")}>Limpar busca</AdminButton>}
@@ -77,6 +82,7 @@ export default function AdminInactiveSellersTab(_: AdminInactiveSellersTabProps)
         <FilterSelect<Sort> label="Ordenar inativos" value={filters.sort} onChange={(sort) => change({ sort })} options={SORTS} />
       </Toolbar>
 
+      <div id="inactive-list" role="tabpanel" aria-label={`Sellers inativos: ${statusLabel}`}>
       <DataTable<InactiveSeller>
         caption="Sellers inativos"
         columns={columns}
@@ -88,9 +94,13 @@ export default function AdminInactiveSellersTab(_: AdminInactiveSellersTabProps)
         loading={query.isPending}
         stale={query.isPlaceholderData}
         error={query.isError && !query.isFetching ? { title: "Não foi possível carregar os sellers inativos.", text: friendlyError(query.error, "Dado que falta não é zero. Tente de novo."), onRetry: () => void query.refetch() } : null}
-        empty={<EmptyState icon={Moon} title="Nenhum seller parado" text={filtered ? "Nenhuma conta inativa bate com essa busca." : `Todas as contas tiveram atividade nos últimos ${daysLabel(filters.days)}.`} />}
+        empty={<EmptyState icon={Moon} title="Nenhum seller parado" text={filtered ? "Nenhuma conta inativa bate com essa busca."
+          : filters.status !== "all" ? `Nenhuma conta com a situação "${statusLabel}" está parada há ${daysLabel(filters.days)} ou mais.`
+            : `Todas as contas tiveram atividade nos últimos ${daysLabel(filters.days)}.`}
+          action={filters.status !== "all" ? { label: "Ver todas as situações", onClick: () => change({ status: "all" }) } : undefined} />}
         footer={<Pager page={filters.page + 1} pageSize={data?.page_size ?? 25} total={t?.count ?? 0} onPage={(p) => setFilters((f) => ({ ...f, page: p - 1 }))} busy={query.isFetching} noun="sellers" />}
       />
+      </div>
 
       <SellerSheet userId={open?.user_id ?? null} onClose={() => setOpen(null)} context={() => (open ? <InactivityBlock seller={open} /> : null)} />
     </AdminPage>

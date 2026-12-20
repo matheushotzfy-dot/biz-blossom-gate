@@ -88,3 +88,8 @@
 /* Posição no ranking, antes do nome. */
 .ss-rank { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
 .ss-rank > b { flex: none; min-width: 28px; font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--au-soft); }
+
+/* Desbloquear a conta: o que acontece, em lista curta */
+.ss-unban-list { margin: 0; padding: 0 0 0 18px; display: grid; gap: 6px; list-style: disc; font-size: 13.5px; line-height: 1.5; color: hsl(var(--muted-foreground)); }
+/* Formas de pagamento: resultado da última mudança, logo abaixo das linhas */
+.ss-pm-result { margin-top: 12px; }

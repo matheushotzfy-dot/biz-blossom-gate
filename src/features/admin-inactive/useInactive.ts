@@ -7,5 +7,5 @@ export function useInactive(filters: InactiveFilters) {
  return useQuery({ queryKey: ["admin-inactive", user?.id, filters], enabled: Boolean(user), staleTime: 30000, retry: 1,
  // a página anterior fica na tela (esmaecida) até a nova chegar
  placeholderData: keepPreviousData,
- queryFn: async ({ signal }) => { const { data, error } = await supabase.rpc("get_admin_inactive_sellers_page", { _days: filters.days, _page: filters.page, _search: filters.search, _sort: filters.sort }).abortSignal(signal); if (error) throw error; return inactiveSchema.parse(data); } });
+ queryFn: async ({ signal }) => { const { data, error } = await supabase.rpc("get_admin_inactive_sellers_page" as never, { _days: filters.days, _page: filters.page, _search: filters.search, _sort: filters.sort, _status: filters.status } as never).abortSignal(signal); if (error) throw error; return inactiveSchema.parse(data); } });
 }

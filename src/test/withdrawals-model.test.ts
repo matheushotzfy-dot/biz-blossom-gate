@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  fmtDateTime, isHighValue, isNewSeller, keyOfWithdrawal, mergeById, parseAmount, parsePercent, payBlockReason, proofProblem, rejectSummary, revealErrorMessage,
-  sortQueue, statusOf, summarizeWithdrawals, validateAdjustment, waitingLabel, withdrawalAlerts, type SellerState,
+  fmtDateTime, groupOf, isHighValue, isNewSeller, isRecentAuthError, parseAmount, parseCryptoCheck, parsePercent, parseRevealedKey, parseWdPage, payBlockReason,
+  proofProblem, rejectSummary, revealErrorMessage, serverMessage, stateOfItem, statusOf, unavailableKeyText, validateAdjustment, waitingLabel, withdrawalAlerts, type SellerState,
 } from "@/features/admin-withdrawals/withdrawalsModel";
 
 const NOW = new Date("2026-11-25T12:00:00Z").getTime();
-const w = (over: Record<string, unknown>) => ({ id: "w1", status: "pending", user_id: "u1", amount: 100, fee_amount: 5, net_amount: 95, processed_at: null, created_at: "2026-11-24T10:00:00Z", ...over }) as never;
 const seller = (over: Partial<SellerState> = {}): SellerState => ({ block: null, accountStatus: "approved", frozen: false, balanceFrozen: false, createdAt: "2026-01-01T00:00:00Z", ...over });
 const codes = (a: { code: string }[]) => a.map((x) => x.code);
 
@@ -37,31 +36,61 @@ describe("alertas da fila de saques", () => {
   });
 });
 
-describe("summarizeWithdrawals", () => {
-  it("separa pendentes, aprovados e recusados; taxa só dos aprovados; guarda o pendente mais antigo e conta os com alerta", () => {
-    const rows = [w({}), w({ id: "w2", amount: 60_000, user_id: "u2", created_at: "2026-11-20T10:00:00Z" }), w({ id: "w3", status: "approved", amount: 200, fee_amount: 10 }), w({ id: "w4", status: "rejected", amount: 300, fee_amount: 15 })];
-    const t = summarizeWithdrawals(rows, (i) => i === 1);
-    expect(t).toEqual({ pendingCount: 2, pendingAmount: 60_100, oldestPending: "2026-11-20T10:00:00Z", flagged: 1, paidCount: 1, paidAmount: 200, rejectedCount: 1, fees: 10 });
+describe("fila do servidor (get_admin_withdrawals_page)", () => {
+  it("lê itens, total, resumo por situação e a fila inteira; grupo que não veio fica zerado", () => {
+    const page = parseWdPage({
+      items: [{ id: "w1" }], total: 7, generated_at: "2026-12-21T10:00:00Z",
+      summary: { pending: { count: 3, amount: "1500.5", fees: 15, net: 1485.5 }, approved: { count: 2, amount: 900, fees: 10, net: 890 } },
+      queue: { count: 4, amount: 2000, oldest_at: "2026-12-01T10:00:00Z", blocked: 1 },
+    });
+    expect(page.items).toHaveLength(1);
+    expect(page.total).toBe(7);
+    expect(page.summary.pending).toEqual({ count: 3, amount: 1500.5, fees: 15, net: 1485.5 });
+    expect(page.summary.rejected).toEqual({ count: 0, amount: 0, fees: 0, net: 0 });
+    expect(page.queue).toEqual({ count: 4, amount: 2000, oldestAt: "2026-12-01T10:00:00Z", blocked: 1 });
   });
-  it("junta pendentes e decididos sem repetir o mesmo saque", () => {
-    expect(mergeById([{ id: "a" }, { id: "b" }], [{ id: "b" }, { id: "c" }]).map((r) => r.id)).toEqual(["a", "b", "c"]);
+  it("resposta sem lista é erro, nunca fila vazia", () => {
+    expect(() => parseWdPage({ total: 0 })).toThrow(/formato inesperado/);
+    expect(() => parseWdPage(null)).toThrow();
   });
-  it("situação: cripto aprovado aparece como Enviado", () => {
+  it("a situação da conta vem junto do saque e alimenta os alertas", () => {
+    const st = stateOfItem({ withdrawal_blocked: true, withdrawal_block_reason: "Em análise", account_status: "approved", balance_frozen: true, seller_created_at: "2026-01-01T00:00:00Z" });
+    expect(st).toEqual({ block: { reason: "Em análise", since: null }, accountStatus: "approved", frozen: false, balanceFrozen: true, createdAt: "2026-01-01T00:00:00Z" });
+    expect(codes(withdrawalAlerts(10, st, undefined, NOW))).toEqual(["blocked", "balance_frozen"]);
+  });
+  it("grupos de situação iguais aos do servidor; cripto aprovado aparece como Enviado", () => {
+    expect(["pending", "processing"].map(groupOf)).toEqual(["pending", "pending"]);
+    expect(["approved", "completed", "paid"].map(groupOf)).toEqual(["approved", "approved", "approved"]);
+    expect(["rejected", "failed", "cancelled", "canceled"].map(groupOf)).toEqual(["rejected", "rejected", "rejected", "rejected"]);
     expect(statusOf({ status: "approved", withdrawal_type: "crypto" })).toEqual({ label: "Enviado", tone: "good" });
     expect(statusOf({ status: "approved", withdrawal_type: "pix" }).label).toBe("Aprovado");
   });
 });
 
-describe("chave Pix do pedido", () => {
-  const keys = [{ id: "old", key_type: "cpf", key_value: "123" }, { id: "k2", key_type: "email", key_value: "a@b.com" }];
-  it("devolve só a chave do pedido; sem ela, nenhuma (nunca a mais antiga do seller)", () => {
-    expect(keyOfWithdrawal(keys, "k2")?.key_value).toBe("a@b.com");
-    expect(keyOfWithdrawal(keys, "apagada")).toBeNull();
-    expect(keyOfWithdrawal(keys, null)).toBeNull();
+describe("conferência do cripto e chave do pedido", () => {
+  it("só libera o envio com ok explícito e nenhum bloqueio", () => {
+    expect(parseCryptoCheck({ ok: true, blockers: [] })).toEqual({ ok: true, blockers: [] });
+    expect(parseCryptoCheck({ ok: false, blockers: [{ code: "balance_frozen", message: "O saldo desta conta está congelado." }] }).blockers[0].message).toMatch(/congelado/);
+    expect(parseCryptoCheck({ blockers: [] }).ok).toBe(false);
+    expect(parseCryptoCheck(null).ok).toBe(false);
+  });
+  it("chave revelada só vale com valor; sem cópia diz que foi removida ou que não é Pix", () => {
+    expect(parseRevealedKey({ available: true, key_type: "email", key_value: "a@b.com", masked: "a***@b.com" })).toEqual({ available: true, reason: null, keyType: "email", keyValue: "a@b.com", masked: "a***@b.com" });
+    expect(parseRevealedKey({ available: false, reason: "key_removed" }).available).toBe(false);
+    expect(parseRevealedKey({ available: true, key_value: "" }).available).toBe(false);
+    expect(unavailableKeyText("key_removed")).toMatch(/removida pelo seller/);
+    expect(unavailableKeyText("not_pix")).toMatch(/não é por chave Pix/);
   });
   it("o limite de revelações tem mensagem própria; outros erros não viram 'sem permissão'", () => {
-    expect(revealErrorMessage({ message: "rate limit exceeded" }, () => "x")).toMatch(/até 30 a cada 10 minutos/);
+    expect(revealErrorMessage({ message: "muitas chaves reveladas em pouco tempo; espere alguns minutos" }, () => "x")).toMatch(/até 60 a cada 10 minutos/);
     expect(revealErrorMessage({ message: "Failed to fetch" }, () => "Sem conexão. Tente novamente.")).toBe("Sem conexão. Tente novamente.");
+  });
+  it("erro do servidor em português aparece como veio; texto técnico vira a frase de reserva", () => {
+    expect(serverMessage({ message: "esse hash já fechou outro saque" }, "x")).toBe("Esse hash já fechou outro saque");
+    expect(serverMessage({ message: "relation \"withdrawals\" does not exist" }, "Tente de novo.")).toBe("Tente de novo.");
+    expect(serverMessage({ message: "Could not find the function public.x in the schema cache", code: "PGRST202" }, "Tente de novo.")).toBe("Tente de novo.");
+    expect(isRecentAuthError({ message: "reautenticação necessária: confirme sua senha" })).toBe(true);
+    expect(isRecentAuthError({ message: "saque não encontrado" })).toBe(false);
   });
 });
 
@@ -124,14 +153,5 @@ describe("datas e fila", () => {
     expect(waitingLabel("2026-11-25T07:00:00Z", base)).toBe("há 5 h");
     expect(waitingLabel("2026-11-24T10:00:00Z", base)).toBe("há 1 dia");
     expect(waitingLabel("2026-11-20T10:00:00Z", base)).toBe("há 5 dias");
-  });
-  it("decididos se ordenam pela data da decisão", () => {
-    const rows = [{ created_at: "2026-11-01T00:00:00Z", processed_at: "2026-11-05T00:00:00Z", status: "approved", id: "a" }, { created_at: "2026-11-03T00:00:00Z", processed_at: "2026-11-04T00:00:00Z", status: "rejected", id: "b" }];
-    expect(sortQueue(rows, false).map((r) => r.id)).toEqual(["a", "b"]);
-  });
-  it("pendentes: mais antigo primeiro; histórico: mais novo primeiro", () => {
-    const rows = [{ created_at: "2026-11-02T00:00:00Z", id: "b" }, { created_at: "2026-11-01T00:00:00Z", id: "a" }, { created_at: "2026-11-03T00:00:00Z", id: "c" }];
-    expect(sortQueue(rows, true).map((r) => r.id)).toEqual(["a", "b", "c"]);
-    expect(sortQueue(rows, false).map((r) => r.id)).toEqual(["c", "b", "a"]);
   });
 });

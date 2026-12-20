@@ -3,7 +3,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { CalendarClock } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import type { TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
+import type { TablesInsert } from "@/integrations/supabase/types";
 import { useAuth } from "@/hooks/useAuth";
 import type { ConfirmOptions, ReasonOptions } from "@/components/seller-ui/confirm";
 import {
@@ -85,9 +85,20 @@ function useReveal(userId: string, tools: SheetTools) {
 /* ═══════════════ Conta ═══════════════ */
 
 const optionLabel = (options: ReadonlyArray<{ value: string; label: string }>, value: string | null | undefined) => (value ? options.find((o) => o.value === value)?.label ?? value : null);
+/** Formas de pagamento da conta. `fallback` = o que o servidor considera quando a coluna está vazia (boleto nasce desligado). */
 const METHODS = [
-  { key: "pix_enabled", label: "Pix", short: "Pix" }, { key: "boleto_enabled", label: "Boleto", short: "boleto" }, { key: "credit_card_enabled", label: "Cartão de crédito", short: "cartão" },
+  { key: "pix_enabled", method: "pix", label: "Pix", short: "Pix", fallback: true },
+  { key: "boleto_enabled", method: "boleto", label: "Boleto", short: "boleto", fallback: false },
+  { key: "credit_card_enabled", method: "credit_card", label: "Cartão de crédito", short: "cartão", fallback: true },
 ] as const;
+type PaymentMethodResult = { label: string; enabled: boolean; productsOff: number; linksOff: number };
+
+/** Frase do resultado de `admin_set_seller_payment_method`: quantos produtos e links foram desligados. */
+export function paymentMethodResultText(r: PaymentMethodResult): string {
+  if (r.enabled) return `${r.label} liberado. Os produtos e links desligados antes continuam desligados: o seller religa um por um.`;
+  const parts = [plural(r.productsOff, "produto", "produtos"), plural(r.linksOff, "link de pagamento", "links de pagamento")];
+  return r.productsOff + r.linksOff === 0 ? `${r.label} bloqueado. Nenhum produto ou link estava com ${r.label} ligado.` : `${r.label} bloqueado e desligado em ${parts.join(" e ")}.`;
+}
 
 const ipColumns: Column<IpLog>[] = [
   { key: "ip", header: "IP", tabular: true, cell: (h) => <IdentityCell primary={h.ip} secondary={h.user_agent?.split(" ").slice(-2).join(" ") || "Navegador não informado"} /> },
@@ -132,24 +143,30 @@ export function AccountPanel({ profile: p, tools, email, detail, context }: {
     { label: "ID da conta", value: p.user_id, copy: p.user_id },
   ];
 
-  const toggleMethod = async (key: (typeof METHODS)[number]["key"], label: string, enabled: boolean) => {
+  const [pmBusy, setPmBusy] = useState<string | null>(null);
+  const [pmResult, setPmResult] = useState<PaymentMethodResult | null>(null);
+  const toggleMethod = async (m: (typeof METHODS)[number], enabled: boolean) => {
+    if (pmBusy) return;
     const next = !enabled;
     const reason = await tools.askReason({
-      title: next ? `Liberar ${label} para este seller?` : `Bloquear ${label} para este seller?`,
+      title: next ? `Liberar ${m.label} para este seller?` : `Bloquear ${m.label} para este seller?`,
       description: next
-        ? "A forma volta a ser permitida na conta. Os produtos e links desligados pelo bloqueio continuam desligados: o seller religa um por um."
-        : `${label} sai na hora de todos os produtos, links de pagamento e checkouts do seller. Liberar depois não religa os produtos.`,
+        ? "A forma volta a ser permitida na conta. Os produtos e links desligados pelo bloqueio continuam desligados: o seller religa um por um. O seller é avisado."
+        : `${m.label} sai na hora de todos os produtos, links de pagamento e checkouts do seller. Liberar depois não religa os produtos. O seller é avisado.`,
       label: "Motivo (fica na auditoria)", minLength: 5, confirmLabel: next ? "Continuar" : "Continuar e bloquear", tone: next ? "default" : "danger",
     });
     if (!reason) return;
-    tools.sensitive(`${next ? "Liberar" : "Bloquear"} ${label} para este seller.`, async () => {
-      const change: TablesUpdate<"profiles"> = {};
-      change[key] = next;
-      const { error } = await supabase.from("profiles").update(change).eq("user_id", p.user_id);
-      if (error) { toast.error(friendlyError(error, "Não foi possível mudar a forma de pagamento.")); return; }
-      await logAdminAction(next ? "payment_method_enable" : "payment_method_block", "profile", p.user_id, { method: key, reason });
-      toast.success(next ? `${label} liberado para este seller.` : `${label} bloqueado. Os produtos e links do seller foram atualizados.`);
-      tools.reload();
+    tools.sensitive(`${next ? "Liberar" : "Bloquear"} ${m.label} para este seller.`, async () => {
+      setPmBusy(m.method);
+      try {
+        const { data, error } = await supabase.rpc("admin_set_seller_payment_method" as never, { _user_id: p.user_id, _method: m.method, _enabled: next, _reason: reason.trim() } as never);
+        if (error) { const m = friendlyError(error, "Não foi possível mudar a forma de pagamento. Nada mudou."); toast.error(m.charAt(0).toUpperCase() + m.slice(1)); return; }
+        const r = (data ?? {}) as { products_off?: unknown; links_off?: unknown };
+        const result = { label: m.label, enabled: next, productsOff: Number(r.products_off) || 0, linksOff: Number(r.links_off) || 0 };
+        setPmResult(result);
+        toast.success(paymentMethodResultText(result));
+        tools.reload();
+      } finally { setPmBusy(null); }
     });
   };
 
@@ -165,19 +182,20 @@ export function AccountPanel({ profile: p, tools, email, detail, context }: {
           { label: "Como conheceu", value: signupValue(optionLabel(REFERRAL_OPTIONS, signup.data?.referral_source)) },
         ]} />
       </SheetSection>
-      <SheetSection title="Formas de pagamento" description="Bloquear tira a forma de todos os produtos, links e checkouts do seller.">
+      <SheetSection title="Formas de pagamento" description="Bloquear tira a forma de todos os produtos, links e checkouts do seller. Liberar não religa o que foi desligado.">
         <ul className="ss-rows">
           {METHODS.map((m) => {
-            const enabled = p[m.key] !== false;
+            const enabled = p[m.key] ?? m.fallback;
             return (
               <li key={m.key}>
                 <span className="ss-row-name">{m.label}</span>
                 <StatusBadge tone={enabled ? "good" : "bad"}>{enabled ? "Liberado" : "Bloqueado"}</StatusBadge>
-                <AdminButton size="sm" onClick={() => void toggleMethod(m.key, m.label, enabled)}>{enabled ? `Bloquear ${m.short}` : `Liberar ${m.short}`}</AdminButton>
+                <AdminButton size="sm" busy={pmBusy === m.method} disabled={!!pmBusy && pmBusy !== m.method} onClick={() => void toggleMethod(m, enabled)}>{enabled ? `Bloquear ${m.short}` : `Liberar ${m.short}`}</AdminButton>
               </li>
             );
           })}
         </ul>
+        {pmResult && <div className="ss-pm-result"><Notice tone="info">{paymentMethodResultText(pmResult)}</Notice></div>}
       </SheetSection>
       <SheetSection><SellerKycDocs sellerId={p.user_id} /></SheetSection>
       <SheetSection title="Acessos" description="Os últimos acessos registrados, do mais novo para o mais antigo.">

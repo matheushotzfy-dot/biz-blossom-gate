@@ -929,3 +929,76 @@ Arquivos: `src/pages/admin/tabs/AdminRiskComplianceTab.tsx`, `src/pages/admin/ta
 
 ## Como testar
 `/home/claude/bin/testes src/test/admin-antifraud.test.tsx src/test/admin-abuse.test.tsx`; capturas com `?tab=risk-compliance&visao=radar|regras|trilha|achados` e `?tab=abuse-metrics&visao=ips`. Mock do preview: a trilha `f1` agora traz `matched_value: "***8901"` (como o banco devolve desde `20261220130000`).
+
+
+## Admin: telas de Saques e Sellers nas funções da rodada 2 (2026-12-20)
+
+As funções de `supabase/migrations/20261221*.sql` (já aplicadas em produção) agora são chamadas pelas telas.
+Todas por `supabase.rpc("nome" as never, {...} as never)` com tipos locais (`types.ts` não foi regenerado).
+
+## Saques (`AdminWithdrawalsTab.tsx` + `src/features/admin-withdrawals/`)
+
+- **Fila**: `get_admin_withdrawals_page(_status, _type, _search, _from, _to, _page, _page_size)` em
+  `withdrawalsApi.ts` (`fetchWithdrawalsPage`, `useWithdrawalsList`, `useWithdrawalsOverview`). Saíram as leituras
+  diretas de `withdrawals` (pendentes até 2.000 + decididos) e de `seller_withdrawal_blocks`/`profiles`: a situação
+  do seller vem no item (`stateOfItem`). `parseWdPage` recusa resposta sem `items` (erro, nunca "fila vazia").
+  - Abas contam por `summary` da lista (respeita tipo, busca e período). Números do topo e o selo vêm de uma
+    segunda chamada com página de 1 linha e sem filtros (`useWithdrawalsOverview`): "Na fila", "Esperando há mais
+    tempo", "Bloqueados na fila" (`queue.blocked`, clicável: filtra por bloqueio) e "Aprovados no período".
+    "Pedem atenção" (que contava seller novo e valor alto no navegador) virou "Bloqueados na fila".
+  - Busca com espera de 300 ms; tipo, situação e página vão para o servidor (`_search` nulo quando vazio).
+  - **Alerta e origem o servidor não filtra**: com um deles ligado a tela lê as páginas de 100 em 100 (até
+    `SCAN_CAP` = 2.000, aviso se houver mais) e pagina aqui. Sem eles, é uma página do servidor.
+  - A ficha junta o item da lista com a linha inteira do pedido (`useWithdrawalRow`, `select("*")` por id), porque o
+    item não traz `pix_copy_paste_code`. Se essa leitura falhar, a ficha avisa com "Tentar de novo".
+  - Seleção em lote guarda o pedido inteiro (`Map`), então vale entre páginas.
+  - Recusa e comprovante NÃO mudaram (UPDATE direto + `logAdminAction`, como antes): não estavam no pedido desta
+    rodada. Existe `admin_reject_withdrawal`/`admin_set_withdrawal_proof` da rodada 1 para a próxima troca.
+- **Informar envio** (`admin-crypto/CryptoSendDialog.tsx`): o próprio diálogo chama
+  `admin_crypto_withdrawal_check(_id)` ao abrir. Enquanto confere, com erro ou com bloqueio, não mostra o USDT nem o
+  endereço e o campo do hash fica travado; cada `blockers[].message` vira um aviso. Sem `ok: true` explícito não
+  libera (`parseCryptoCheck`). Se o fechamento recusar com `hint` de bloqueio, refaz a conferência e mostra o motivo.
+  A tela não faz mais a leitura própria de bloqueio antes de abrir (prop `blockedReason` saiu).
+- **Corrigir hash** (`admin-withdrawals/HashFixDialog.tsx`): no menu da ficha e da linha de um cripto enviado com
+  hash. `ReasonDialog` (motivo ≥ 5 + senha) → `admin_fix_crypto_withdrawal_hash(_id, _tx_hash, _reason)`; recusa o
+  mesmo hash na tela.
+- **Chave Pix** (`PayoutTarget.tsx`): mostra a máscara gravada no pedido e "Ver chave completa" chama
+  `admin_reveal_withdrawal_pix_key(_id)`. Tenta sem senha; só se o servidor pedir (`reautenticação necessária`) abre
+  `useSensitiveConfirm` e repete uma vez. `available:false` → `unavailableKeyText` (`key_removed` / `not_pix`).
+  Pedido com `pix_key_snapshot:false` já abre dizendo que a chave foi removida. O limite agora é 60 por 10 min.
+  `admin_reveal_pix_keys` + `keyOfWithdrawal` saíram desta tela (a ficha do seller ainda usa `admin_reveal_pix_keys`
+  para as chaves do perfil, de propósito).
+- Mensagens do servidor: `serverMessage` (em `withdrawalsModel.ts`) mostra o texto em português como veio, com a
+  primeira letra maiúscula; texto técnico (tabela, coluna, PGRST) vira a frase de reserva.
+
+## Aprovação manual (`admin-finance/ManualApprovalSettings.tsx`)
+`admin_set_manual_approval_key("acquirer_auto_intake", valor, motivo)`: pede motivo (`useReason`, ≥ 5) e senha.
+Não relê nem manda o objeto inteiro. "Nada a mudar" mostra a mensagem e relê a regra.
+
+## Sellers
+- **Desbloquear conta** (`SellerSheet.tsx`, `UnbanDialog`): conta `blocked` tem só "Desbloquear conta" no rodapé
+  (saiu "Aprovar de novo" e o texto do Aprovar sobre conta bloqueada) e o aviso do topo tem "Desbloquear". Motivo
+  ≥ 5, interruptor "Manter o saldo congelado", senha → `admin_unban_seller(_target, _reason, _keep_frozen)`. O
+  popup troca para o resultado: situação, saldo, produtos de volta no ar / em análise / que o seller reativa e links.
+- **Formas de pagamento** (`SellerSheetPanels.tsx`): `admin_set_seller_payment_method(_user_id, _method, _enabled,
+  _reason)` no lugar do UPDATE em `profiles` + `logAdminAction` (o servidor audita e avisa o seller). Mostra quantos
+  produtos e links foram desligados num aviso embaixo das linhas (`paymentMethodResultText`). Boleto vazio conta como
+  bloqueado, igual ao servidor (antes a tela mostrava "Liberado").
+- **Inativos** (`AdminInactiveSellersTab.tsx`, `admin-inactive/`): abas Todas / Aprovadas / Cadastro pendente /
+  Recusadas / Bloqueadas com `totals.status_counts`; `_status` vai em toda chamada. `status_counts` é opcional no
+  esquema (resposta antiga continua válida, as abas ficam sem número).
+
+## Preview
+Bloco no fim do `mockClient.ts` (só `/admin…`): as funções acima imitadas sobre as tabelas do mock. `?wdcheck=block`
+faz a conferência do cripto achar saldo congelado; `?sf=blocked` deixa a Marina (a1) bloqueada; os decididos de
+exemplo caem sempre no "Hoje". Capturas em `/home/claude/capturas/rodada2-*.png`.
+
+## Testes
+`admin-withdrawals-tab`, `withdrawals-model`, `admin-crypto`, `admin-approvals`, `admin-seller-sheet`,
+`admin-ranking-inactive` (+ `inactive-sellers`, `admin-sellers-directory`, `admin-critical-actions`,
+`crypto-withdraw`, `top-sellers-export`): 150 passam. No teste da tela de Saques o `FilterSelect` vira `<select>`
+nativo (a lista do Radix não abre no jsdom).
+
+## Pendente
+- Recusa e comprovante de saque pelas RPCs da rodada 1.
+- `admin-saques.md` está desatualizado nos itens "Leitura própria", "Informar envio" e "Chave Pix" (esta nota vale).

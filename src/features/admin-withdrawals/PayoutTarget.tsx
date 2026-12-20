@@ -2,14 +2,15 @@ import { useEffect, useState } from "react";
 import { Eye } from "lucide-react";
 import type { Tables } from "@/integrations/supabase/types";
 import { displayPixKey } from "@/lib/financial-input";
-import { friendlyError } from "@/lib/friendlyError";
 import { openExternal } from "@/lib/safeUrl";
-import { AdminButton, InfoList, Notice, type InfoItem } from "@/features/admin-ui";
+import { AdminButton, InfoList, Notice, money, type InfoItem } from "@/features/admin-ui";
 import { fmtRate, fmtUsdt, shortAddress, txUrl } from "@/features/crypto-withdraw/cryptoModel";
-import { revealPixKeys } from "./withdrawalsApi";
-import { PIX_KEY_LABEL, TYPE_LABEL, keyOfWithdrawal, revealErrorMessage, typeOf } from "./withdrawalsModel";
+import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
+import { revealWithdrawalPixKey } from "./withdrawalsApi";
+import { PIX_KEY_LABEL, TYPE_LABEL, isRecentAuthError, revealErrorMessage, serverMessage, typeOf, unavailableKeyText, type WdExtra } from "./withdrawalsModel";
 
-type Withdrawal = Tables<"withdrawals">;
+type Withdrawal = Tables<"withdrawals"> & WdExtra;
+const keyLabel = (type: string | null | undefined) => (type ? PIX_KEY_LABEL[type.toLowerCase()] || type : "Pix");
 
 /** Destino em uma linha, para a tabela: o tipo em cima e um pedaço do destino embaixo. */
 export function destinationSummary(w: Withdrawal): { primary: string; secondary: string } {
@@ -18,20 +19,24 @@ export function destinationSummary(w: Withdrawal): { primary: string; secondary:
     const coin = [w.crypto_currency || "Cripto", w.crypto_network].filter(Boolean).join(", ");
     return { primary: coin, secondary: w.crypto_address ? shortAddress(w.crypto_address) : "Sem endereço" };
   }
-  if (kind === "pix_copy_paste") return { primary: TYPE_LABEL.pix_copy_paste, secondary: w.pix_copy_paste_code ? `${w.pix_copy_paste_code.slice(0, 14)}…` : "Sem código" };
-  return { primary: "Pix", secondary: w.pix_key_id ? "Chave na ficha" : "Chave removida" };
+  if (kind === "pix_copy_paste") return { primary: TYPE_LABEL.pix_copy_paste, secondary: w.pix_copy_paste_code ? `${w.pix_copy_paste_code.slice(0, 14)}…` : "Código na ficha" };
+  if (w.pix_key_snapshot === false) return { primary: "Pix", secondary: "Chave removida" };
+  if (w.pix_key_masked) return { primary: `Pix, ${keyLabel(w.pix_key_type)}`, secondary: w.pix_key_masked };
+  return { primary: "Pix", secondary: w.pix_key_id || w.pix_key_snapshot ? "Chave na ficha" : "Chave removida" };
 }
 
 /**
- * Destino completo, na ficha. Cripto e copia e cola já vêm no pedido. A chave Pix é revelada sob demanda e é SÓ a do
- * pedido: se o seller apagou a chave depois de pedir, a ficha diz isso e não oferece outra no lugar.
+ * Destino completo, na ficha. Cripto e copia e cola já vêm no pedido. A chave Pix é a GRAVADA NO PEDIDO
+ * (`admin_reveal_withdrawal_pix_key`), revelada sob demanda: se o seller apagou a chave antes da cópia existir, a
+ * ficha diz isso e não oferece outra no lugar. O servidor pede a senha recente; a tela só abre a senha quando ele pede.
  */
 export function PayoutDestination({ withdrawal: w }: { withdrawal: Withdrawal }) {
-  const [revealed, setRevealed] = useState<{ type: string; value: string } | null>(null);
-  const [missing, setMissing] = useState(false);
+  const [revealed, setRevealed] = useState<{ type: string | null; value: string } | null>(null);
+  const [missing, setMissing] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  useEffect(() => { setRevealed(null); setMissing(false); setProblem(null); }, [w.id]);
+  const sensitive = useSensitiveConfirm("Confirme sua senha");
+  useEffect(() => { setRevealed(null); setMissing(null); setProblem(null); }, [w.id]);
   const kind = typeOf(w);
 
   if (kind === "crypto") {
@@ -59,32 +64,43 @@ export function PayoutDestination({ withdrawal: w }: { withdrawal: Withdrawal })
     ]} />;
   }
 
-  const reveal = async () => {
-    if (loading) return;
+  const run = async (askedPassword: boolean) => {
     setLoading(true); setProblem(null);
     try {
-      const match = keyOfWithdrawal(await revealPixKeys(w.user_id), w.pix_key_id);
-      if (!match) { setMissing(true); return; }
-      setRevealed({ type: match.key_type, value: match.key_value });
+      const r = await revealWithdrawalPixKey(w.id);
+      if (!r.available) { setMissing(unavailableKeyText(r.reason)); return; }
+      setRevealed({ type: r.keyType, value: r.keyValue as string });
     } catch (e) {
-      setProblem(revealErrorMessage(e, (err) => friendlyError(err, "Não foi possível revelar a chave. Tente de novo.")));
+      if (!askedPassword && isRecentAuthError(e)) {
+        setLoading(false);
+        sensitive.confirm(`Ver a chave Pix completa do saque de ${money(w.amount)}. A consulta fica na auditoria.`, () => run(true));
+        return;
+      }
+      setProblem(revealErrorMessage(e, (err) => serverMessage(err, "Não foi possível revelar a chave. Tente de novo.")));
     } finally { setLoading(false); }
   };
+  const reveal = () => { if (!loading) void run(false); };
 
-  if (!w.pix_key_id || missing) {
-    return <Notice tone="warn">A chave Pix deste pedido foi removida pelo seller. Não pague em outra chave: recuse e peça um pedido novo.</Notice>;
+  if (w.pix_key_snapshot === false || missing) {
+    return <Notice tone="warn">{missing ?? unavailableKeyText("key_removed")}</Notice>;
   }
   if (revealed) {
-    const shown = displayPixKey(revealed.value, revealed.type);
+    const shown = displayPixKey(revealed.value, revealed.type ?? "");
     return <InfoList items={[
-      { label: "Tipo de chave", value: PIX_KEY_LABEL[revealed.type?.toLowerCase()] || revealed.type || "Pix" },
+      { label: "Tipo de chave", value: keyLabel(revealed.type ?? w.pix_key_type) },
       { label: "Chave Pix", value: <span style={{ wordBreak: "break-all" }}>{shown}</span>, copy: revealed.value, strong: true },
     ]} />;
   }
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10, alignItems: "flex-start" }}>
-      <AdminButton size="sm" icon={Eye} busy={loading} onClick={() => void reveal()}>{loading ? "Abrindo" : "Ver chave Pix"}</AdminButton>
-      {problem && <Notice tone="bad" action={{ label: "Tentar de novo", onClick: () => void reveal(), busy: loading }}>{problem}</Notice>}
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
+      {w.pix_key_masked && <InfoList items={[
+        { label: "Tipo de chave", value: keyLabel(w.pix_key_type) },
+        { label: "Chave Pix", value: w.pix_key_masked },
+      ]} />}
+      <div><AdminButton size="sm" icon={Eye} busy={loading} onClick={reveal}>{loading ? "Abrindo" : "Ver chave completa"}</AdminButton></div>
+      <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: "var(--au-soft)" }}>É a chave que o seller escolheu ao pedir este saque. Ver a chave completa pode pedir a sua senha e fica na auditoria.</p>
+      {problem && <Notice tone="bad" action={{ label: "Tentar de novo", onClick: reveal, busy: loading }}>{problem}</Notice>}
+      {sensitive.dialog}
     </div>
   );
 }

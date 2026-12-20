@@ -97,17 +97,84 @@ describe("ficha do seller", () => {
     expect(sensitiveSpy).toHaveBeenCalled();
   });
 
-  it("bloquear uma forma de pagamento pede motivo e senha, e avisa dos produtos e links", async () => {
+  it("bloquear uma forma de pagamento pede motivo e senha, chama o servidor e mostra quantos produtos e links desligou", async () => {
+    rpc.mockImplementation((name: string) => (name === "get_seller_360" ? { data: S360, error: null }
+      : name === "admin_set_seller_payment_method" ? { data: { method: "pix", enabled: false, products_off: 3, links_off: 1 }, error: null } : { data: null, error: null }));
     open();
     await screen.findByRole("heading", { name: "Marina Duarte" });
     fireEvent.click(screen.getByRole("button", { name: "Bloquear Pix" }));
     const dialog = (await screen.findAllByRole("dialog")).find((d) => !d.classList.contains("au-sheet"))!;
     expect(within(dialog).getByText(/sai na hora de todos os produtos, links de pagamento e checkouts/)).toBeInTheDocument();
-    expect(writes).toEqual([]);
     fireEvent.change(within(dialog).getByLabelText(/Motivo/), { target: { value: "Pix com MED em excesso" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Continuar e bloquear" }));
-    await waitFor(() => expect(writes).toContainEqual({ table: "profiles", op: "update", payload: { pix_enabled: false } }));
+    await waitFor(() => expect(calls("admin_set_seller_payment_method")).toEqual([{ _user_id: "s1", _method: "pix", _enabled: false, _reason: "Pix com MED em excesso" }]));
     expect(sensitiveSpy).toHaveBeenCalledWith("Bloquear Pix para este seller.");
+    expect(writes.filter((w) => w.table === "profiles")).toEqual([]);
+    expect(await screen.findByText("Pix bloqueado e desligado em 3 produtos e 1 link de pagamento.")).toBeInTheDocument();
+  });
+
+  it("liberar diz que produtos e links continuam desligados; boleto vazio conta como bloqueado (como no servidor)", async () => {
+    profile = { ...profile, boleto_enabled: null };
+    rpc.mockImplementation((name: string) => (name === "get_seller_360" ? { data: S360, error: null }
+      : name === "admin_set_seller_payment_method" ? { data: { method: "boleto", enabled: true, products_off: 0, links_off: 0 }, error: null } : { data: null, error: null }));
+    open();
+    await screen.findByRole("heading", { name: "Marina Duarte" });
+    fireEvent.click(screen.getByRole("button", { name: "Liberar boleto" }));
+    const dialog = (await screen.findAllByRole("dialog")).find((d) => !d.classList.contains("au-sheet"))!;
+    fireEvent.change(within(dialog).getByLabelText(/Motivo/), { target: { value: "Conta antiga, sem disputas" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
+    await waitFor(() => expect(calls("admin_set_seller_payment_method")).toEqual([{ _user_id: "s1", _method: "boleto", _enabled: true, _reason: "Conta antiga, sem disputas" }]));
+    expect(await screen.findByText(/Boleto liberado\. Os produtos e links desligados antes continuam desligados/)).toBeInTheDocument();
+  });
+
+  it("erro do servidor na forma de pagamento aparece e nada muda", async () => {
+    rpc.mockImplementation((name: string) => (name === "get_seller_360" ? { data: S360, error: null }
+      : name === "admin_set_seller_payment_method" ? { data: null, error: { message: "nada a mudar: a forma de pagamento já está assim" } } : { data: null, error: null }));
+    const { toast } = await import("sonner");
+    open();
+    await screen.findByRole("heading", { name: "Marina Duarte" });
+    fireEvent.click(screen.getByRole("button", { name: "Bloquear Pix" }));
+    const dialog = (await screen.findAllByRole("dialog")).find((d) => !d.classList.contains("au-sheet"))!;
+    fireEvent.change(within(dialog).getByLabelText(/Motivo/), { target: { value: "Pix com MED em excesso" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continuar e bloquear" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Nada a mudar: a forma de pagamento já está assim"));
+  });
+
+  it("conta bloqueada: o rodapé oferece Desbloquear conta (não mais Aprovar de novo) e mostra o que voltou", async () => {
+    profile = { ...profile, account_status: "blocked", balance_frozen: true };
+    rpc.mockImplementation((name: string) => (name === "get_seller_360" ? { data: S360, error: null }
+      : name === "admin_unban_seller" ? { data: { account_status: "approved", balance_frozen: true, products_active: 2, products_review: 1, products_inactive: 0, payment_links: 4 }, error: null } : { data: null, error: null }));
+    open();
+    expect(await screen.findByText(/Conta bloqueada\. O login está barrado/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Aprovar de novo" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Aprovar cadastro" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Desbloquear conta" }));
+    const dialog = await screen.findByRole("dialog", { name: "Desbloquear a conta?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Desbloquear conta" }));
+    expect(await within(dialog).findByText("Explique o motivo em pelo menos 5 caracteres.")).toBeInTheDocument();
+    expect(calls("admin_unban_seller")).toEqual([]);
+    fireEvent.change(within(dialog).getByLabelText(/Motivo/), { target: { value: "Análise concluída, vendas conferidas" } });
+    fireEvent.click(within(dialog).getByRole("switch", { name: /Manter o saldo congelado/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Desbloquear conta" }));
+    await waitFor(() => expect(calls("admin_unban_seller")).toEqual([{ _target: "s1", _reason: "Análise concluída, vendas conferidas", _keep_frozen: true }]));
+    expect(sensitiveSpy).toHaveBeenCalledWith("Desbloquear a conta de Marina Duarte, com o saldo ainda congelado.");
+    const done = await screen.findByRole("dialog", { name: "Conta desbloqueada" });
+    expect(done).toHaveTextContent("Produtos de volta no ar2");
+    expect(done).toHaveTextContent("Produtos de volta para análise1");
+    expect(done).toHaveTextContent("Links de pagamento liberados4");
+    expect(done).toHaveTextContent("Continua congelado");
+  });
+
+  it("desbloquear com erro do servidor mostra a mensagem dentro do popup", async () => {
+    profile = { ...profile, account_status: "blocked" };
+    rpc.mockImplementation((name: string) => (name === "get_seller_360" ? { data: S360, error: null }
+      : name === "admin_unban_seller" ? { data: null, error: { message: "esta conta não está bloqueada" } } : { data: null, error: null }));
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Desbloquear conta" }));
+    const dialog = await screen.findByRole("dialog", { name: "Desbloquear a conta?" });
+    fireEvent.change(within(dialog).getByLabelText(/Motivo/), { target: { value: "Análise concluída" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Desbloquear conta" }));
+    expect(await within(dialog).findByText("Esta conta não está bloqueada")).toBeInTheDocument();
   });
 
   it("aprovar mostra quem é o gerente padrão e manda a escolha", async () => {

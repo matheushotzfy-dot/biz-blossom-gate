@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { endOfDay, startOfDay } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+
+type Withdrawal = Tables<"withdrawals">;
 import { useAuth } from "@/hooks/useAuth";
 import { useReason } from "@/components/seller-ui/confirm";
 import { todayInSaoPaulo } from "@/components/period/periodMeta";
@@ -18,18 +20,18 @@ import { usePeople } from "@/features/admin-finance/usePeople";
 import { AdjustmentDialog } from "@/features/admin-withdrawals/AdjustmentDialog";
 import { AutoApprovalDialog } from "@/features/admin-withdrawals/AutoApprovalDialog";
 import { CryptoSendDialog } from "@/features/admin-crypto/CryptoSendDialog";
+import { HashFixDialog } from "@/features/admin-withdrawals/HashFixDialog";
 import { WithdrawalSheet } from "@/features/admin-withdrawals/WithdrawalSheet";
 import { wdCardMeta, wdColumns, wdRowLabel, wdRowTone, type RowContext } from "@/features/admin-withdrawals/WithdrawalRows";
 import {
-  ADJUSTMENTS_CAP, PENDING_CAP, WD_KEY, fetchSellerStates, useAdjustments, useAutoWithdraw, useDecidedWithdrawals, usePendingWithdrawals, useSellerStates,
+  ADJUSTMENTS_CAP, SCAN_CAP, WD_KEY, useAdjustments, useAutoWithdraw, useWithdrawalRow, useWithdrawalsList, useWithdrawalsOverview, type WdPageParams, type WdStatusParam,
 } from "@/features/admin-withdrawals/withdrawalsApi";
 import {
-  PAYOUTS_AVAILABLE, PROOF_TYPES, fmtDateTime, mergeById, payBlockReason, proofProblem, rejectSummary, sortQueue, summarizeWithdrawals, typeOf,
-  waitingLabel, withdrawalAlerts, type Adjustment, type RejectOutcome,
+  PAYOUTS_AVAILABLE, PROOF_TYPES, fmtDateTime, groupOf, payBlockReason, proofProblem, rejectSummary, serverMessage, stateOfItem,
+  waitingLabel, withdrawalAlerts, type Adjustment, type RejectOutcome, type WdItem,
 } from "@/features/admin-withdrawals/withdrawalsModel";
 
-type Withdrawal = Tables<"withdrawals">;
-type StatusFilter = "pending" | "approved" | "rejected" | "all";
+type StatusFilter = WdStatusParam;
 type View = StatusFilter | "adjustments";
 type TypeFilter = "all" | "pix" | "pix_copy_paste" | "crypto";
 type AlertFilter = "all" | "flagged" | "blocked" | "new_seller" | "high_value";
@@ -56,7 +58,12 @@ const ORIGINS: { value: OriginFilter; label: string }[] = [
   { value: "all", label: "Qualquer origem" }, { value: "manual", label: "Pedido do seller" }, { value: "auto", label: "Saque automático" },
 ];
 
-/** Saques: a fila dos pedidos dos sellers (pendentes de qualquer data e decididos no período) e os ajustes de saldo. */
+/**
+ * Saques: a fila dos pedidos dos sellers e os ajustes de saldo. A fila vem paginada do servidor
+ * (`get_admin_withdrawals_page`): pendentes de qualquer data, decididos pela data da decisão dentro do período, com o
+ * resumo por situação e a fila inteira para os números do topo. Alerta e origem o servidor não filtra: com um deles
+ * ligado a tela lê a lista toda daquela situação (até 2.000) e pagina aqui.
+ */
 export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }: Props) {
   const { user } = useAuth();
   const shell = useAdminShell();
@@ -68,6 +75,8 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
     const t = todayInSaoPaulo();
     return { from: startOfDay(t), to: endOfDay(t) };
   }, [shell.period?.range]);
+  const from = range.from.toISOString();
+  const to = range.to.toISOString();
 
   const [view, setView] = useState<View>("pending");
   const status: StatusFilter = view === "adjustments" ? "pending" : view;
@@ -76,13 +85,15 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
   const [alert, setAlert] = useState<AlertFilter>("all");
   const [origin, setOrigin] = useState<OriginFilter>("all");
   const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [page, setPage] = useState(1);
   const [selecting, setSelecting] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Map<string, WdItem>>(new Map());
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(null);
-  const [cryptoSend, setCryptoSend] = useState<{ w: Withdrawal; blocked: string | null } | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [openSnap, setOpenSnap] = useState<WdItem | null>(null);
+  const [cryptoSend, setCryptoSend] = useState<WdItem | null>(null);
+  const [hashFix, setHashFix] = useState<WdItem | null>(null);
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [autoSeller, setAutoSeller] = useState<string | null>(null);
   const [adjSearch, setAdjSearch] = useState("");
@@ -92,8 +103,16 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
   const proofInput = useRef<HTMLInputElement>(null);
   const proofTarget = useRef<Withdrawal | null>(null);
 
-  const pendingQ = usePendingWithdrawals();
-  const decidedQ = useDecidedWithdrawals(range);
+  useEffect(() => {
+    const t = window.setTimeout(() => { const v = search.trim().slice(0, 120); setTerm((old) => (old === v ? old : v)); }, 300);
+    return () => window.clearTimeout(t);
+  }, [search]);
+
+  const scan = view !== "adjustments" && (alert !== "all" || origin !== "all");
+  const params: WdPageParams = { status, type, search: term, from, to, page: scan ? 1 : page, pageSize: PAGE_SIZE };
+  const listQ = useWithdrawalsList(params, scan);
+  const overviewQ = useWithdrawalsOverview(from, to);
+  const rowQ = useWithdrawalRow(openId);
   const autoQ = useAutoWithdraw();
   const adjQ = useAdjustments();
 
@@ -104,67 +123,63 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
     void queryClient.invalidateQueries({ queryKey: WD_KEY });
   }, [withdrawals, queryClient]);
 
-  const rows = useMemo(() => mergeById(pendingQ.data?.rows ?? [], decidedQ.data?.rows ?? []), [pendingQ.data, decidedQ.data]);
-  const pendingRows = useMemo(() => rows.filter((w) => w.status === "pending"), [rows]);
-  const open = useMemo(() => rows.find((w) => w.id === openId) ?? null, [rows, openId]);
+  const items = useMemo(() => listQ.data?.items ?? [], [listQ.data]);
   const adjustments = useMemo(() => adjQ.data ?? [], [adjQ.data]);
-
-  const stateIds = useMemo(() => [...new Set([...pendingRows.map((w) => w.user_id), ...(open ? [open.user_id] : [])])], [pendingRows, open]);
-  const statesQ = useSellerStates(stateIds);
-  const states = statesQ.data;
-
   const wantedIds = useMemo(() => [
-    ...rows.flatMap((w) => [w.user_id, w.processed_by]),
+    ...items.flatMap((w) => [w.seller_name ? null : w.user_id, w.processed_by]),
     ...adjustments.flatMap((a) => [a.user_id, a.admin_user_id]),
-  ], [rows, adjustments]);
-  const { nameOf, emailOf, createdAtOf, lookupFailed, retry: retryPeople } = usePeople(profiles, wantedIds);
+  ], [items, adjustments]);
+  const { nameOf: personName, emailOf: personEmail, lookupFailed, retry: retryPeople } = usePeople(profiles, wantedIds);
+  const sellerOf = useMemo(() => new Map(items.map((w) => [w.user_id, { name: w.seller_name, email: w.seller_email }])), [items]);
+  const nameOf = useCallback((id: string) => sellerOf.get(id)?.name || personName(id), [sellerOf, personName]);
+  const emailOf = useCallback((id: string) => sellerOf.get(id)?.email || personEmail(id), [sellerOf, personEmail]);
   const autoOf = useCallback((id: string) => (autoQ.data ?? []).find((c) => c.user_id === id), [autoQ.data]);
 
-  const now = useMemo(() => Date.now(), [rows]); // eslint-disable-line react-hooks/exhaustive-deps
-  const alertsOf = useCallback((w: Withdrawal) => withdrawalAlerts(Number(w.amount) || 0, states?.get(w.user_id), createdAtOf(w.user_id), now), [states, createdAtOf, now]);
-  const payBlockOf = useCallback((w: Withdrawal) => payBlockReason(alertsOf(w), states?.get(w.user_id)), [alertsOf, states]);
+  const now = useMemo(() => Date.now(), [listQ.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const alertsOf = useCallback((w: WdItem) => withdrawalAlerts(Number(w.amount) || 0, stateOfItem(w), w.seller_created_at, now), [now]);
+  const payBlockOf = useCallback((w: WdItem) => payBlockReason(alertsOf(w), stateOfItem(w)), [alertsOf]);
 
-  const totals = useMemo(() => summarizeWithdrawals(rows, (i) => rows[i].status === "pending" && alertsOf(rows[i]).length > 0), [rows, alertsOf]);
-  const pendingTotal = pendingQ.data?.total ?? null;
-
-  /* ── Fila filtrada ── */
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = rows.filter((w) => {
-      if (status !== "all" && w.status !== status) return false;
-      if (type !== "all" && typeOf(w) !== type) return false;
+  /* ── Lista da página: do servidor, ou filtrada aqui quando há filtro de alerta ou origem ── */
+  const localRows = useMemo(() => {
+    if (!scan) return items;
+    return items.filter((w) => {
       if (origin !== "all" && (w.origin || "manual") !== origin) return false;
-      if (alert !== "all") {
-        const a = w.status === "pending" ? alertsOf(w) : [];
-        if (alert === "flagged" && a.length === 0) return false;
-        if (alert === "blocked" && !a.some((x) => x.tone === "bad")) return false;
-        if (alert === "new_seller" && !a.some((x) => x.code === "new_seller")) return false;
-        if (alert === "high_value" && !a.some((x) => x.code === "high_value")) return false;
-      }
-      if (!q) return true;
-      return nameOf(w.user_id).toLowerCase().includes(q) || emailOf(w.user_id).toLowerCase().includes(q) || w.id.toLowerCase().includes(q);
+      if (alert === "all") return true;
+      const a = groupOf(w.status) === "pending" ? alertsOf(w) : [];
+      if (alert === "flagged") return a.length > 0;
+      if (alert === "blocked") return a.some((x) => x.tone === "bad");
+      if (alert === "new_seller") return a.some((x) => x.code === "new_seller");
+      return a.some((x) => x.code === "high_value");
     });
-    return sortQueue(list, status === "pending");
-  }, [rows, status, type, origin, alert, search, alertsOf, nameOf, emailOf]);
-  const pageRows = useMemo(() => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [filtered, page]);
+  }, [scan, items, origin, alert, alertsOf]);
+  const total = scan ? localRows.length : listQ.data?.total ?? 0;
+  const pageRows = useMemo(() => (scan ? localRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : localRows), [scan, localRows, page]);
   const filtersActive = type !== "all" || alert !== "all" || origin !== "all" || !!search.trim();
-  const clearFilters = () => { setType("all"); setAlert("all"); setOrigin("all"); setSearch(""); };
+  const clearFilters = () => { setType("all"); setAlert("all"); setOrigin("all"); setSearch(""); setTerm(""); };
 
-  useEffect(() => { setPage(1); }, [status, type, alert, origin, search]);
+  useEffect(() => { setPage(1); }, [status, type, alert, origin, term]);
   useEffect(() => {
-    const last = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    if (!listQ.data) return;
+    const last = Math.max(1, Math.ceil(total / PAGE_SIZE));
     if (page > last) setPage(last);
-  }, [filtered.length, page]);
+  }, [total, page, listQ.data]);
 
-  /* Seleção só vale para pendentes que ainda estão na fila. */
-  const pendingIds = useMemo(() => new Set(pendingRows.map((w) => w.id)), [pendingRows]);
-  const selectedRows = useMemo(() => pendingRows.filter((w) => selected.has(w.id)), [pendingRows, selected]);
-  const pagePending = pageRows.filter((w) => w.status === "pending");
+  /* Ficha: o item da lista (ou o último visto) + a linha inteira do pedido, lida ao abrir. */
+  const openItem = useMemo(() => (openId ? items.find((w) => w.id === openId) ?? openSnap : null), [openId, items, openSnap]);
+  const open: WdItem | null = useMemo(() => (openItem ? { ...openItem, ...(rowQ.data ?? {}) } as WdItem : null), [openItem, rowQ.data]);
+  const openSheet = (w: WdItem) => { setOpenSnap(w); setOpenId(w.id); };
+
+  /* Seleção: só pendentes; guarda o pedido inteiro para valer entre páginas. */
+  const selectedRows = useMemo(() => [...selected.values()], [selected]);
+  const pagePending = pageRows.filter((w) => groupOf(w.status) === "pending");
   const allPageSelected = pagePending.length > 0 && pagePending.every((w) => selected.has(w.id));
-  useEffect(() => { setSelected((prev) => { const n = new Set([...prev].filter((id) => pendingIds.has(id))); return n.size === prev.size ? prev : n; }); }, [pendingIds]);
-  const toggle = (id: string) => setSelected((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const togglePage = () => setSelected((prev) => { const n = new Set(prev); pagePending.forEach((w) => (allPageSelected ? n.delete(w.id) : n.add(w.id))); return n; });
-  const stopSelecting = () => { setSelecting(false); setSelected(new Set()); };
+  const toggle = (id: string) => setSelected((prev) => {
+    const n = new Map(prev);
+    if (n.has(id)) n.delete(id); else { const w = pageRows.find((x) => x.id === id); if (w) n.set(id, w); }
+    return n;
+  });
+  const togglePage = () => setSelected((prev) => { const n = new Map(prev); pagePending.forEach((w) => (allPageSelected ? n.delete(w.id) : n.set(w.id, w))); return n; });
+  const stopSelecting = () => { setSelecting(false); setSelected(new Map()); };
 
   const afterChange = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: WD_KEY });
@@ -173,7 +188,7 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
   }, [queryClient, onReload]);
 
   /* ── Recusar (um ou vários). Uma recusa por vez; a linha fica travada enquanto grava. ── */
-  const rejectMany = async (list: Withdrawal[]) => {
+  const rejectMany = async (list: WdItem[]) => {
     if (list.length === 0 || rejecting.current) return;
     rejecting.current = true;
     try {
@@ -211,7 +226,7 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
       if (sum.kind === "success") toast.success(sum.text); else if (sum.kind === "warning") toast.warning(sum.text); else toast.error(sum.text);
       // Os que falharam continuam marcados para tentar de novo; os outros saem da seleção.
       const failed = new Set(out.failed.map((f) => f.id));
-      setSelected((prev) => new Set([...prev].filter((id) => failed.has(id))));
+      setSelected((prev) => new Map([...prev].filter(([id]) => failed.has(id))));
       if (out.failed.length === 0 && selecting) setSelecting(false);
       if (out.done.length > 0 || out.skipped.length > 0) {
         if (openId && (out.done.includes(openId) || out.skipped.includes(openId))) setOpenId(null);
@@ -220,20 +235,6 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
     } finally {
       rejecting.current = false;
     }
-  };
-
-  /* ── Informar envio: confere bloqueio e congelamento NA HORA, antes de a pessoa mandar o USDT. ── */
-  const openCryptoSend = async (w: Withdrawal) => {
-    if (checking) return;
-    setChecking(true);
-    try {
-      const fresh = await fetchSellerStates([w.user_id]);
-      const st = fresh.get(w.user_id);
-      const blocked = payBlockReason(withdrawalAlerts(Number(w.amount) || 0, st, createdAtOf(w.user_id), Date.now()), st);
-      setCryptoSend({ w, blocked });
-    } catch (e) {
-      toast.error("Não deu para conferir o bloqueio de saque deste seller. Nada foi enviado; tente de novo.", { description: friendlyError(e, "") || undefined });
-    } finally { setChecking(false); }
   };
 
   /* ── Comprovante ── */
@@ -272,10 +273,10 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
   };
 
   const ctx: RowContext = {
-    nameOf: (id) => nameOf(id), emailOf, alertsOf, payBlockOf, onlyPending: status === "pending", selecting, selected, onToggle: toggle, busy,
-    onCryptoSend: (w) => void openCryptoSend(w), onReject: (w) => void rejectMany([w]), onPickProof: pickProof, onViewProof: (p) => void viewProof(p), now,
+    nameOf, emailOf, alertsOf, payBlockOf, onlyPending: status === "pending", selecting, selected: new Set(selected.keys()), onToggle: toggle, busy,
+    onCryptoSend: setCryptoSend, onFixHash: setHashFix, onReject: (w) => void rejectMany([w]), onPickProof: pickProof, onViewProof: (p) => void viewProof(p), now,
   };
-  const columns = useMemo(() => wdColumns(ctx), [ctx.onlyPending, ctx.selecting, ctx.selected, ctx.busy, alertsOf, payBlockOf, nameOf, emailOf, now]); // eslint-disable-line react-hooks/exhaustive-deps
+  const columns = useMemo(() => wdColumns(ctx), [ctx.onlyPending, ctx.selecting, selected, ctx.busy, alertsOf, payBlockOf, nameOf, emailOf, now]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── Ajustes ── */
   const adjFiltered = useMemo(() => {
@@ -292,13 +293,16 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
     { key: "amount", header: "Valor", align: "end", card: "aside", cell: (a) => <MoneyCell value={`${a.type === "credit" ? "+" : "−"}${money(a.amount)}`} sub={a.type === "credit" ? "Crédito" : "Débito"} /> },
   ];
 
-  /* ── Cabeçalho e números ── */
-  const badge: BadgeSpec | null = pendingTotal === null ? null
-    : pendingTotal > 0 ? { tone: "warn", label: `${count(pendingTotal)} ${pendingTotal === 1 ? "saque na fila" : "saques na fila"}`, pulse: true }
+  /* ── Cabeçalho e números (da fila inteira e do período, sem os filtros da lista) ── */
+  const ov = overviewQ.data;
+  const queue = ov?.queue;
+  const badge: BadgeSpec | null = !queue ? null
+    : queue.count > 0 ? { tone: "warn", label: `${count(queue.count)} ${queue.count === 1 ? "saque na fila" : "saques na fila"}`, pulse: true }
       : { tone: "good", label: "Fila zerada" };
-  const loadingHint = pendingQ.isError ? "Indisponível" : "Carregando";
-  const oldestDays = totals.oldestPending ? (now - new Date(totals.oldestPending).getTime()) / 86_400_000 : 0;
-  const capped = pendingTotal !== null && pendingTotal > (pendingQ.data?.rows.length ?? 0);
+  const ovHint = overviewQ.isError ? "Indisponível" : "Carregando";
+  const oldestDays = queue?.oldestAt ? (now - new Date(queue.oldestAt).getTime()) / 86_400_000 : 0;
+  const sum = listQ.data?.summary;
+  const tabCount = (n: number | undefined) => (listQ.isPlaceholderData ? null : n ?? null);
 
   const emptyText = status === "pending" && !filtersActive ? "Nenhum saque esperando decisão. Os decididos no período estão em Todos."
     : filtersActive ? "Nenhum saque bate com esses filtros." : "Nenhum saque decidido neste período.";
@@ -311,15 +315,15 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
       actions={<AdminButton icon={ArrowUpDown} onClick={() => setAdjustOpen(true)}>Ajuste de saldo</AdminButton>}
     >
       <StatRow cols={4} label="Números dos saques">
-        <Stat label="Na fila" value={pendingQ.data ? money(totals.pendingAmount) : "—"}
-          hint={pendingQ.data ? `${count(pendingTotal ?? 0)} ${pendingTotal === 1 ? "pedido" : "pedidos"}${capped ? `, somados os ${count(PENDING_CAP)} mais antigos` : ""}` : loadingHint} />
-        <Stat label="Esperando há mais tempo" value={totals.oldestPending ? waitingLabel(totals.oldestPending, now).replace(/^há /, "") : "—"}
-          hint={totals.oldestPending ? `Pedido em ${fmtDateTime(totals.oldestPending)}` : pendingQ.data ? "Ninguém esperando" : loadingHint} tone={oldestDays >= 1 ? "warn" : "neutral"} />
-        <Stat label="Pedem atenção" value={pendingQ.data ? count(totals.flagged) : "—"} hint="Bloqueio, seller novo ou valor alto"
-          tone={totals.flagged > 0 ? "warn" : "neutral"}
-          onClick={totals.flagged > 0 ? () => { setView("pending"); setAlert("flagged"); } : undefined} actionLabel="Mostrar os saques com alerta" />
-        <Stat label="Aprovados no período" value={decidedQ.data ? money(totals.paidAmount) : "—"}
-          hint={decidedQ.data ? `Taxas de ${money(totals.fees)}, ${count(totals.rejectedCount)} ${totals.rejectedCount === 1 ? "recusado" : "recusados"}` : decidedQ.isError ? "Indisponível" : "Carregando"} />
+        <Stat label="Na fila" value={queue ? money(queue.amount) : "—"}
+          hint={queue ? `${count(queue.count)} ${queue.count === 1 ? "pedido" : "pedidos"}, de qualquer data` : ovHint} />
+        <Stat label="Esperando há mais tempo" value={queue?.oldestAt ? waitingLabel(queue.oldestAt, now).replace(/^há /, "") : "—"}
+          hint={queue?.oldestAt ? `Pedido em ${fmtDateTime(queue.oldestAt)}` : queue ? "Ninguém esperando" : ovHint} tone={oldestDays >= 1 ? "warn" : "neutral"} />
+        <Stat label="Bloqueados na fila" value={queue ? count(queue.blocked) : "—"} hint={queue ? "Bloqueio de saque ou saldo congelado" : ovHint}
+          tone={queue && queue.blocked > 0 ? "bad" : "neutral"}
+          onClick={queue && queue.blocked > 0 ? () => { setView("pending"); stopSelecting(); setAlert("blocked"); } : undefined} actionLabel="Mostrar os saques com bloqueio ou congelamento" />
+        <Stat label="Aprovados no período" value={ov ? money(ov.summary.approved.amount) : "—"}
+          hint={ov ? `Taxas de ${money(ov.summary.approved.fees)}, ${count(ov.summary.rejected.count)} ${ov.summary.rejected.count === 1 ? "recusado" : "recusados"}` : ovHint} />
       </StatRow>
 
       {!PAYOUTS_AVAILABLE && (
@@ -329,10 +333,10 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
       )}
 
       <ViewTabs<View> label="Visões de saques" value={view} onChange={(v) => { setView(v); stopSelecting(); if (v !== "pending") setAlert("all"); }} panelId="wd-painel" tabs={[
-        { value: "pending", label: "Pendentes", count: pendingTotal },
-        { value: "approved", label: "Aprovados", count: decidedQ.data ? totals.paidCount : null },
-        { value: "rejected", label: "Recusados", count: decidedQ.data ? totals.rejectedCount : null },
-        { value: "all", label: "Todos" },
+        { value: "pending", label: "Pendentes", count: tabCount(sum?.pending.count) },
+        { value: "approved", label: "Aprovados", count: tabCount(sum?.approved.count) },
+        { value: "rejected", label: "Recusados", count: tabCount(sum?.rejected.count) },
+        { value: "all", label: "Todos", count: tabCount(sum ? sum.pending.count + sum.approved.count + sum.rejected.count + sum.other.count : undefined) },
         { value: "adjustments", label: "Ajustes de saldo" },
       ]} />
 
@@ -354,8 +358,8 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
             ) : (
               <Toolbar end={<>
                 {filtersActive && <AdminButton variant="quiet" size="sm" onClick={clearFilters}>Limpar filtros</AdminButton>}
-                {status === "pending" && pendingRows.length > 1 && <AdminButton size="sm" icon={ListChecks} onClick={() => setSelecting(true)}>Selecionar</AdminButton>}
-                {pendingQ.data && <ResultCount>{count(filtered.length)} {filtered.length === 1 ? "saque" : "saques"}</ResultCount>}
+                {status === "pending" && pagePending.length > 1 && <AdminButton size="sm" icon={ListChecks} onClick={() => setSelecting(true)}>Selecionar</AdminButton>}
+                {listQ.data && <ResultCount>{count(total)} {total === 1 ? "saque" : "saques"}</ResultCount>}
               </>}>
                 <SearchInput label="Buscar saque" placeholder="Seller, e-mail ou código" value={search} onChange={setSearch} />
                 <FilterSelect<TypeFilter> label="Filtrar por tipo" value={type} onChange={setType} options={TYPES} />
@@ -364,35 +368,28 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
               </Toolbar>
             )}
 
-            {statesQ.isError && (
-              <Notice tone="warn" action={{ label: "Tentar de novo", onClick: () => void statesQ.refetch(), busy: statesQ.isFetching }}>
-                Não deu para conferir bloqueios e congelamentos dos sellers. Informar envio confere de novo antes de abrir.
-              </Notice>
-            )}
-            {decidedQ.isError && status !== "pending" && (
-              <Notice tone="warn" action={{ label: "Tentar de novo", onClick: () => void decidedQ.refetch(), busy: decidedQ.isFetching }}>Os saques decididos no período não carregaram.</Notice>
-            )}
             {(autoQ.isError || lookupFailed) && (
               <Notice tone="warn" action={{ label: "Tentar de novo", onClick: () => { if (autoQ.isError) void autoQ.refetch(); if (lookupFailed) retryPeople(); } }}>
-                {autoQ.isError ? "O saque automático dos sellers não carregou." : "Alguns nomes de seller não carregaram."}
+                {autoQ.isError ? "O saque automático dos sellers não carregou." : "Alguns nomes não carregaram."}
               </Notice>
             )}
-            {capped && status === "pending" && <Notice tone="warn">A fila tem {count(pendingTotal ?? 0)} pedidos; a tela mostra os {count(PENDING_CAP)} mais antigos.</Notice>}
+            {listQ.data?.capped && <Notice tone="warn">Com esse filtro a tela confere os {count(SCAN_CAP)} pedidos mais antigos de {count(listQ.data.total)}. Use a busca para achar os outros.</Notice>}
 
-            <DataTable<Withdrawal>
+            <DataTable<WdItem>
               caption="Pedidos de saque"
               columns={columns}
               rows={pageRows}
               rowKey={(w) => w.id}
-              onRowClick={(w) => setOpenId(w.id)}
+              onRowClick={openSheet}
               rowLabel={wdRowLabel((id) => nameOf(id))}
               rowTone={wdRowTone(ctx)}
               cardMeta={wdCardMeta(ctx)}
-              loading={pendingQ.isPending || (status !== "pending" && decidedQ.isPending)}
-              error={pendingQ.isError ? { title: "Não foi possível carregar os saques.", text: friendlyError(pendingQ.error, "Tente de novo em instantes."), onRetry: () => void pendingQ.refetch(), retrying: pendingQ.isFetching } : null}
+              loading={listQ.isPending}
+              stale={listQ.isPlaceholderData}
+              error={listQ.isError ? { title: "Não foi possível carregar os saques.", text: serverMessage(listQ.error, "Tente de novo em instantes."), onRetry: () => void listQ.refetch(), retrying: listQ.isFetching } : null}
               empty={<EmptyState icon={ArrowDownToLine} title="Nenhum saque aqui" text={emptyText}
                 action={filtersActive ? { label: "Limpar filtros", onClick: clearFilters } : status === "pending" ? { label: "Ver todos", onClick: () => setStatus("all") } : undefined} />}
-              footer={<Pager page={page} pageSize={PAGE_SIZE} total={filtered.length} onPage={setPage} noun="saques" />}
+              footer={<Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} busy={listQ.isFetching} noun="saques" />}
             />
           </>
         ) : (
@@ -422,17 +419,17 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; const w = proofTarget.current; if (f && w) void uploadProof(w, f); }} />
 
       <WithdrawalSheet
-        withdrawal={open} onClose={() => setOpenId(null)}
+        withdrawal={openId ? open : null} onClose={() => setOpenId(null)}
         seller={open ? { name: nameOf(open.user_id), email: emailOf(open.user_id) } : { name: "", email: "" }}
-        state={open ? (statesQ.isError ? null : states?.get(open.user_id)) : undefined}
+        state={open ? stateOfItem(open) : undefined}
         alerts={open ? alertsOf(open) : []} payBlock={open ? payBlockOf(open) : null} auto={open ? autoOf(open.user_id) : undefined}
-        nameOf={(id) => nameOf(id)} busy={!!open && (busy.has(open.id) || checking)}
-        onReject={(w) => void rejectMany([w])} onCryptoSend={(w) => void openCryptoSend(w)} onPickProof={pickProof} onViewProof={(p) => void viewProof(p)}
+        nameOf={(id) => (id ? nameOf(id) : "")} busy={!!open && busy.has(open.id)} rowError={rowQ.isError ? () => void rowQ.refetch() : undefined}
+        onReject={(w) => void rejectMany([w])} onCryptoSend={setCryptoSend} onFixHash={setHashFix} onPickProof={pickProof} onViewProof={(p) => void viewProof(p)}
         onAuto={setAutoSeller} onOpenSellers={shell.navigate ? openSellers : undefined}
       />
       <AdjustmentDialog open={adjustOpen} onOpenChange={setAdjustOpen} onApplied={() => { void queryClient.invalidateQueries({ queryKey: [...WD_KEY, "adjustments"] }); void onReload(); }} />
-      <CryptoSendDialog withdrawal={cryptoSend?.w ?? null} blockedReason={cryptoSend?.blocked} sellerName={cryptoSend ? nameOf(cryptoSend.w.user_id) : ""}
-        onClose={() => setCryptoSend(null)} onDone={afterChange} />
+      <CryptoSendDialog withdrawal={cryptoSend} sellerName={cryptoSend ? nameOf(cryptoSend.user_id) : ""} onClose={() => setCryptoSend(null)} onDone={afterChange} />
+      <HashFixDialog withdrawal={hashFix} sellerName={hashFix ? nameOf(hashFix.user_id) : ""} onClose={() => setHashFix(null)} onDone={afterChange} />
       <AutoApprovalDialog sellerId={autoSeller} sellerName={autoSeller ? nameOf(autoSeller) : ""} config={autoSeller ? autoOf(autoSeller) : undefined}
         onClose={() => setAutoSeller(null)} onSaved={() => void autoQ.refetch()} />
       {reasonDialog}

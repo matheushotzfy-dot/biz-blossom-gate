@@ -5,22 +5,49 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 type Res = { data?: unknown; error?: unknown; count?: number };
 type Row = Record<string, unknown>;
 const state = {
-  pending: [] as Row[],
-  decided: [] as Row[],
-  withdrawalsError: null as unknown,
-  blocks: [] as Row[],
-  profiles: [] as Row[],
+  items: [] as Row[],
+  pageError: null as unknown,
+  check: { ok: true, blockers: [] } as Record<string, unknown>,
+  checkError: null as unknown,
+  reveal: [] as Res[],
   auto: { data: [] } as Res,
   adjustments: { data: [] } as Res,
   rejectResults: {} as Record<string, Res>,
   proofUpdate: { data: [{ id: "x" }], error: null } as Res,
+  rpcOverride: {} as Record<string, Res>,
 };
 const updates: { payload: Record<string, unknown>; id?: string }[] = [];
 const rpc = vi.fn();
 const upload = vi.fn();
 
+const groupOf = (s: string) => (["pending", "processing"].includes(s) ? "pending" : ["approved", "completed", "paid"].includes(s) ? "approved" : ["rejected", "failed"].includes(s) ? "rejected" : "other");
+/** Imita get_admin_withdrawals_page: filtra tipo e busca, separa por situação, pagina e resume. */
+function pageOf(a: Record<string, unknown>) {
+  const q = String(a._search ?? "").toLowerCase();
+  const base = state.items.filter((w) => (a._type === "all" || w.withdrawal_type === a._type)
+    && (!q || String(w.seller_name).toLowerCase().includes(q) || String(w.seller_email).toLowerCase().includes(q) || String(w.id).startsWith(q)));
+  const picked = base.filter((w) => a._status === "all" || groupOf(String(w.status)) === a._status)
+    .sort((x, y) => Number(groupOf(String(y.status)) === "pending") - Number(groupOf(String(x.status)) === "pending") || String(x.created_at).localeCompare(String(y.created_at)));
+  const size = Number(a._page_size), page = Number(a._page);
+  const sum = (g: string) => { const r = base.filter((w) => groupOf(String(w.status)) === g); return { count: r.length, amount: r.reduce((n, w) => n + Number(w.amount), 0), fees: r.reduce((n, w) => n + Number(w.fee_amount), 0), net: 0 }; };
+  const pend = state.items.filter((w) => groupOf(String(w.status)) === "pending");
+  return {
+    items: picked.slice((page - 1) * size, page * size), total: picked.length, page, page_size: size,
+    summary: { pending: sum("pending"), approved: sum("approved"), rejected: sum("rejected"), other: sum("other") },
+    queue: { count: pend.length, amount: pend.reduce((n, w) => n + Number(w.amount), 0), oldest_at: pend.map((w) => String(w.created_at)).sort()[0] ?? null, blocked: pend.filter((w) => w.withdrawal_blocked || w.balance_frozen).length },
+    generated_at: new Date().toISOString(),
+  };
+}
+function rpcAnswer(name: string, a: Record<string, unknown>): Res {
+  if (state.rpcOverride[name]) return state.rpcOverride[name];
+  if (name === "get_admin_withdrawals_page") return state.pageError ? { data: null, error: state.pageError } : { data: pageOf(a), error: null };
+  if (name === "admin_crypto_withdrawal_check") return state.checkError ? { data: null, error: state.checkError } : { data: { id: a._id, ...state.check }, error: null };
+  if (name === "admin_reveal_withdrawal_pix_key") return state.reveal.shift() ?? { data: null, error: { message: "sem resposta" } };
+  return { data: {}, error: null };
+}
+
 function chain(table: string) {
-  const f: { eq: [string, unknown][]; in: [string, unknown[]][]; mode: "select" | "update"; payload?: Record<string, unknown> } = { eq: [], in: [], mode: "select" };
+  const f: { eq: [string, unknown][]; mode: "select" | "update"; payload?: Record<string, unknown> } = { eq: [], mode: "select" };
   const result = (): Res => {
     if (table === "withdrawals" && f.mode === "update") {
       const id = f.eq.find(([c]) => c === "id")?.[1] as string;
@@ -28,29 +55,23 @@ function chain(table: string) {
       if ("payment_proof_url" in (f.payload ?? {})) return state.proofUpdate;
       return state.rejectResults[id] ?? { data: [{ id }], error: null };
     }
-    if (table === "withdrawals") {
-      if (state.withdrawalsError) return { data: null, error: state.withdrawalsError };
-      const pending = f.eq.some(([c, v]) => c === "status" && v === "pending");
-      const rows = pending ? state.pending : state.decided;
-      return { data: rows, error: null, count: rows.length };
-    }
-    if (table === "seller_withdrawal_blocks") { const ids = f.in[0]?.[1] ?? []; return { data: state.blocks.filter((b) => ids.includes(b.seller_user_id)), error: null }; }
-    if (table === "profiles") { const ids = f.in[0]?.[1] ?? []; return { data: state.profiles.filter((p) => ids.includes(p.user_id)), error: null }; }
+    if (table === "withdrawals") { const id = f.eq.find(([c]) => c === "id")?.[1]; return { data: state.items.find((w) => w.id === id) ?? null, error: null }; }
+    if (table === "profiles") return { data: [{ user_id: "adm1", full_name: "Admin Teste", email: "admin@exemplo.com", created_at: ago(900 * 1440) }], error: null };
     if (table === "seller_auto_withdraw") return state.auto;
     if (table === "balance_adjustments") return state.adjustments;
     return { data: [] };
   };
   const c: Record<string, unknown> = {};
-  for (const m of ["select", "order", "limit", "gte", "lte"]) c[m] = () => c;
+  for (const m of ["select", "order", "limit", "gte", "lte", "in"]) c[m] = () => c;
   c.eq = (col: string, v: unknown) => { f.eq.push([col, v]); return c; };
-  c.in = (col: string, v: unknown[]) => { f.in.push([col, v]); return c; };
   c.update = (p: Record<string, unknown>) => { f.mode = "update"; f.payload = p; return c; };
+  c.maybeSingle = () => Promise.resolve(result());
   c.then = (res: (v: Res) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(result()).then(res, rej);
   return c;
 }
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
-    rpc: (...a: unknown[]) => rpc(...a),
+    rpc: (name: string, a: Record<string, unknown>) => { rpc(name, a); return Promise.resolve(rpcAnswer(name, a)); },
     from: (table: string) => chain(table),
     storage: { from: () => ({ upload: (...a: unknown[]) => upload(...a), createSignedUrl: vi.fn() }) },
   },
@@ -72,18 +93,33 @@ vi.mock("@/features/admin-settings/SellerPicker", () => ({
   ),
 }));
 
+// A lista suspensa do Radix não abre no jsdom: aqui ela vira um <select> nativo com o mesmo nome.
+vi.mock("@/features/admin-ui", async (orig) => {
+  const m = await orig<typeof import("@/features/admin-ui")>();
+  return {
+    ...m,
+    FilterSelect: ({ value, onChange, options, label }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; label: string }) => (
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+    ),
+  };
+});
+
 import { toast } from "sonner";
 import AdminWithdrawalsTab from "@/pages/admin/tabs/AdminWithdrawalsTab";
 import type { Tables } from "@/integrations/supabase/types";
 
 const ADDRESS = "TW344ozATzAuPFsjBL31kzummpxpVwvPgY";
+const HASH = "ab12".repeat(16);
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+const SELLERS: Record<string, Row> = {
+  s1: { seller_name: "Marina Duarte", seller_email: "marina@exemplo.com", seller_created_at: ago(200 * 1440) },
+  s2: { seller_name: "Rafael Souza", seller_email: "rafael@exemplo.com", seller_created_at: ago(5 * 1440) },
+};
 const wd = (id: string, user_id: string, status: string, amount: number, minutesAgo: number, extra: Row = {}) =>
   ({ id, user_id, status, amount, fee_amount: 5, net_amount: amount - 5, created_at: ago(minutesAgo), withdrawal_type: "pix", origin: "manual", pix_key_id: "pk-order", pix_copy_paste_code: null,
-    processed_by: null, processed_at: null, payment_proof_url: null, rejection_reason: null, failure_code: null, ...extra });
-const prof = (user_id: string, full_name: string, ageDays: number, extra: Row = {}) =>
-  ({ user_id, full_name, email: `${full_name.split(" ")[0].toLowerCase()}@exemplo.com`, created_at: ago(ageDays * 1440), seller_type: null, account_status: "approved", frozen: false, balance_frozen: false, ...extra });
-const crypto = (over: Row = {}) => wd("w9", "s1", "pending", 1000, 10, { withdrawal_type: "crypto", crypto_currency: "USDT", crypto_network: "TRC20", crypto_address: ADDRESS, crypto_amount: 173.35, crypto_rate: 5.48, crypto_tx_hash: null, pix_key_id: null, ...over });
+    processed_by: null, processed_at: null, payment_proof_url: null, rejection_reason: null, failure_code: null, account_status: "approved", balance_frozen: false, withdrawal_blocked: false,
+    withdrawal_block_reason: null, pix_key_type: "email", pix_key_masked: "ma***@exemplo.com", pix_key_snapshot: true, ...SELLERS[user_id], ...extra });
+const crypto = (over: Row = {}) => wd("w9", "s1", "pending", 1000, 10, { withdrawal_type: "crypto", crypto_currency: "USDT", crypto_network: "TRC20", crypto_address: ADDRESS, crypto_amount: 173.35, crypto_rate: 5.48, crypto_tx_hash: null, pix_key_id: null, pix_key_snapshot: false, pix_key_masked: null, ...over });
 
 const onReload = vi.fn();
 function renderTab() {
@@ -93,32 +129,76 @@ function renderTab() {
 const table = async () => screen.findByRole("table", { name: "Pedidos de saque" });
 const bodyRows = async () => within(await table()).getAllByRole("row").slice(1);
 const openSheet = async (name: RegExp) => { fireEvent.click(await screen.findByRole("button", { name })); return screen.findByRole("dialog", { name: /Saque de/ }); };
+const calls = (name: string) => rpc.mock.calls.filter((c) => c[0] === name).map((c) => c[1] as Record<string, unknown>);
+const pageCalls = () => calls("get_admin_withdrawals_page").filter((a) => a._page_size !== 1);
 
 beforeEach(() => {
   updates.length = 0;
-  state.pending = [wd("w-new", "s1", "pending", 480, 30), wd("w-old", "s2", "pending", 62000, 60 * 50), wd("w-mid", "s1", "pending", 1200, 60 * 6)];
-  state.decided = [wd("w-done", "s1", "approved", 2300, 60 * 72, { processed_by: "adm1", processed_at: ago(60) })];
-  state.withdrawalsError = null;
-  state.blocks = [];
-  state.profiles = [prof("s1", "Marina Duarte", 200), prof("s2", "Rafael Souza", 5), prof("adm1", "Admin Teste", 900)];
+  state.items = [
+    wd("w-new", "s1", "pending", 480, 30), wd("w-old", "s2", "pending", 62000, 60 * 50), wd("w-mid", "s1", "pending", 1200, 60 * 6),
+    wd("w-done", "s1", "approved", 2300, 60 * 72, { processed_by: "adm1", processed_at: ago(60) }),
+  ];
+  state.pageError = null;
+  state.check = { ok: true, blockers: [] };
+  state.checkError = null;
+  state.reveal = [];
   state.auto = { data: [] };
   state.adjustments = { data: [] };
   state.rejectResults = {};
   state.proofUpdate = { data: [{ id: "x" }], error: null };
+  state.rpcOverride = {};
   rpc.mockReset(); upload.mockReset(); confirmSpy.mockReset(); askReason.mockReset(); logAdminAction.mockReset(); onReload.mockReset();
   vi.mocked(toast.error).mockClear(); vi.mocked(toast.success).mockClear(); vi.mocked(toast.warning).mockClear();
 });
 
-describe("fila de saques", () => {
-  it("pendentes de qualquer data, do mais antigo para o mais novo, com os alertas de risco", async () => {
+describe("fila de saques (paginada no servidor)", () => {
+  it("lê a fila pela função do servidor com os parâmetros da tela e mostra os números da fila inteira", async () => {
     renderTab();
     await waitFor(async () => expect(await bodyRows()).toHaveLength(3));
+    const first = pageCalls()[0];
+    expect(Object.keys(first).sort()).toEqual(["_from", "_page", "_page_size", "_search", "_status", "_to", "_type"]);
+    expect(first).toMatchObject({ _status: "pending", _type: "all", _search: null, _page: 1, _page_size: 25 });
+    expect(new Date(String(first._from)).getTime()).toBeLessThan(new Date(String(first._to)).getTime());
+    // os números do topo vêm da mesma função, sem os filtros da lista
+    expect(calls("get_admin_withdrawals_page")).toContainEqual(expect.objectContaining({ _status: "pending", _type: "all", _search: null, _page: 1, _page_size: 1 }));
     const rows = await bodyRows();
     expect(rows[0]).toHaveTextContent("Rafael Souza");
-    await waitFor(() => expect(rows[0]).toHaveTextContent("Valor alto e mais 1"));
+    expect(rows[0]).toHaveTextContent("Valor alto e mais 1");
     expect(rows[1]).toHaveTextContent("Marina Duarte");
-    expect(rows[2]).toHaveTextContent("Marina Duarte");
+    expect(rows[0]).toHaveTextContent("ma***@exemplo.com");
     expect(screen.getByRole("tab", { name: "Pendentes 3" })).toBeInTheDocument();
+    expect(await screen.findByText("R$ 63.680,00")).toBeInTheDocument();
+    expect(screen.getByText("3 pedidos, de qualquer data")).toBeInTheDocument();
+  });
+
+  it("tipo, busca, situação e página vão para o servidor", async () => {
+    renderTab();
+    await table();
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por tipo" }), { target: { value: "crypto" } });
+    await waitFor(() => expect(pageCalls().at(-1)).toMatchObject({ _type: "crypto", _page: 1 }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por tipo" }), { target: { value: "all" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar saque" }), { target: { value: "marina" } });
+    await waitFor(() => expect(pageCalls().at(-1)).toMatchObject({ _search: "marina", _type: "all", _page: 1 }), { timeout: 2000 });
+    fireEvent.click(screen.getByRole("tab", { name: /Aprovados/ }));
+    await waitFor(() => expect(pageCalls().at(-1)).toMatchObject({ _status: "approved", _search: "marina" }));
+  });
+
+  it("vai para a próxima página pelo servidor", async () => {
+    state.items = Array.from({ length: 30 }, (_, i) => wd(`w${String(i).padStart(2, "0")}`, "s1", "pending", 100 + i, 1000 - i));
+    renderTab();
+    await waitFor(async () => expect(await bodyRows()).toHaveLength(25));
+    fireEvent.click(screen.getByRole("button", { name: /Próxima/ }));
+    await waitFor(() => expect(pageCalls().at(-1)).toMatchObject({ _page: 2, _page_size: 25 }));
+    await waitFor(async () => expect(await bodyRows()).toHaveLength(5));
+  });
+
+  it("filtro de alerta lê a lista toda daquela situação e filtra na tela", async () => {
+    renderTab();
+    await table();
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por alerta" }), { target: { value: "high_value" } });
+    await waitFor(() => expect(pageCalls().at(-1)).toMatchObject({ _status: "pending", _page: 1, _page_size: 100 }));
+    await waitFor(async () => expect(await bodyRows()).toHaveLength(1));
+    expect((await bodyRows())[0]).toHaveTextContent("Rafael Souza");
   });
 
   it("avisa que aprovar Pix depende da adquirente e não oferece botão de aprovar", async () => {
@@ -128,89 +208,156 @@ describe("fila de saques", () => {
     expect(screen.queryByRole("button", { name: /aprovar/i })).toBeNull();
   });
 
-  it("decididos aparecem pela data da decisão em Todos; sem pendentes, o vazio leva até eles", async () => {
-    state.pending = [];
+  it("sem pendentes, o vazio leva aos decididos em Todos", async () => {
+    state.items = state.items.filter((w) => w.status !== "pending");
     renderTab();
     expect(await screen.findByText("Nenhum saque esperando decisão. Os decididos no período estão em Todos.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ver todos" }));
-    const rows = await bodyRows();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveTextContent("Aprovado");
+    await waitFor(async () => expect(await bodyRows()).toHaveLength(1));
+    expect((await bodyRows())[0]).toHaveTextContent("Aprovado");
   });
 
-  it("falha ao ler a fila mostra o erro, nunca 'nenhum saque'", async () => {
-    state.withdrawalsError = { message: "boom" };
+  it("falha ao ler a fila mostra a mensagem do servidor, nunca 'nenhum saque'", async () => {
+    state.pageError = { message: "período inválido" };
     renderTab();
     expect(await screen.findByText("Não foi possível carregar os saques.")).toBeInTheDocument();
+    expect(screen.getAllByText("Período inválido").length).toBeGreaterThan(0);
     expect(screen.queryByText(/Nenhum saque/)).toBeNull();
   });
 });
 
-describe("bloqueio de saque e cripto", () => {
+describe("informar envio (cripto)", () => {
   it("seller bloqueado aparece na linha e o Informar envio fica desligado", async () => {
-    state.pending = [crypto()];
-    state.blocks = [{ seller_user_id: "s1", reason: "Suspeita de fraude", active: true, updated_at: ago(100) }];
+    state.items = [crypto({ withdrawal_blocked: true, withdrawal_block_reason: "Suspeita de fraude" })];
     renderTab();
     const [row] = await bodyRows();
-    await waitFor(() => expect(row).toHaveTextContent("Saque bloqueado"));
+    expect(row).toHaveTextContent("Saque bloqueado");
     expect(within(row).getByRole("button", { name: "Informar envio" })).toBeDisabled();
     const sheet = await openSheet(/Abrir saque de Marina Duarte/);
     expect(sheet).toHaveTextContent("Os saques deste seller estão bloqueados para análise (Suspeita de fraude)");
-    expect(within(sheet).getByRole("button", { name: "Informar envio" })).toBeDisabled();
   });
 
-  it("confere o bloqueio de novo ao abrir: se apareceu depois, o popup avisa e não deixa marcar como enviado", async () => {
-    state.pending = [crypto()];
-    renderTab();
-    const [row] = await bodyRows();
-    const send = within(row).getByRole("button", { name: "Informar envio" });
-    await waitFor(() => expect(send).toBeEnabled());
-    state.blocks = [{ seller_user_id: "s1", reason: "Análise do gerente", active: true, updated_at: ago(1) }];
-    fireEvent.click(send);
-    const dialog = await screen.findByRole("dialog", { name: "Informar o envio em USDT" });
-    expect(dialog).toHaveTextContent("bloqueados para análise (Análise do gerente)");
-    expect(within(dialog).getByLabelText("Hash da transação")).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Marcar como enviado" }));
-    expect(rpc).not.toHaveBeenCalledWith("admin_complete_crypto_withdrawal", expect.anything());
-  });
-
-  it("sem bloqueio, o popup mostra o USDT e o endereço exatos", async () => {
-    state.pending = [crypto()];
+  it("ao abrir, pergunta ao servidor; com bloqueio mostra o motivo e não deixa marcar como enviado", async () => {
+    state.items = [crypto()];
+    state.check = { ok: false, blockers: [{ code: "balance_frozen", message: "O saldo desta conta está congelado. Não envie: descongele ou recuse o pedido." }] };
     renderTab();
     const [row] = await bodyRows();
     fireEvent.click(within(row).getByRole("button", { name: "Informar envio" }));
     const dialog = await screen.findByRole("dialog", { name: "Informar o envio em USDT" });
-    expect(dialog).toHaveTextContent("Saque de Marina Duarte");
-    expect(dialog).toHaveTextContent(ADDRESS);
+    expect(await within(dialog).findByText(/O saldo desta conta está congelado/)).toBeInTheDocument();
+    expect(calls("admin_crypto_withdrawal_check")).toEqual([{ _id: "w9" }]);
+    expect(dialog).not.toHaveTextContent(ADDRESS);
+    expect(within(dialog).getByLabelText("Hash da transação")).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Marcar como enviado" }));
+    expect(calls("admin_complete_crypto_withdrawal")).toEqual([]);
+  });
+
+  it("sem bloqueio, mostra o USDT e o endereço exatos e fecha o pedido com o hash", async () => {
+    state.items = [crypto()];
+    renderTab();
+    const [row] = await bodyRows();
+    fireEvent.click(within(row).getByRole("button", { name: "Informar envio" }));
+    const dialog = await screen.findByRole("dialog", { name: "Informar o envio em USDT" });
+    expect(await within(dialog).findByText(ADDRESS)).toBeInTheDocument();
     expect(dialog).toHaveTextContent("173,35 USDT");
+    fireEvent.change(within(dialog).getByLabelText("Hash da transação"), { target: { value: HASH } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Marcar como enviado" }));
+    await waitFor(() => expect(calls("admin_complete_crypto_withdrawal")).toEqual([{ _id: "w9", _tx_hash: HASH }]));
+    await waitFor(() => expect(onReload).toHaveBeenCalled());
+  });
+
+  it("se a conferência falha, não mostra o que enviar e deixa tentar de novo", async () => {
+    state.items = [crypto()];
+    state.checkError = { message: "Failed to fetch" };
+    renderTab();
+    fireEvent.click(within((await bodyRows())[0]).getByRole("button", { name: "Informar envio" }));
+    const dialog = await screen.findByRole("dialog", { name: "Informar o envio em USDT" });
+    expect(await within(dialog).findByText(/Não envie o USDT enquanto a conferência não passar/)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(ADDRESS);
+    state.checkError = null;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Tentar de novo" }));
+    expect(await within(dialog).findByText(ADDRESS)).toBeInTheDocument();
+    expect(calls("admin_crypto_withdrawal_check")).toHaveLength(2);
+  });
+});
+
+describe("corrigir hash", () => {
+  it("na ficha de um cripto enviado: pede o hash certo e o motivo, e chama o servidor", async () => {
+    state.items = [wd("w-sent", "s1", "approved", 900, 600, { withdrawal_type: "crypto", crypto_address: ADDRESS, crypto_amount: 156.02, crypto_rate: 5.48, crypto_tx_hash: HASH, processed_at: ago(30), pix_key_snapshot: false })];
+    renderTab();
+    fireEvent.click(await screen.findByRole("tab", { name: /Aprovados/ }));
+    const sheet = await openSheet(/Abrir saque de Marina Duarte/);
+    fireEvent.keyDown(within(sheet).getByRole("button", { name: "Mais ações do saque" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Corrigir hash" }));
+    const dialog = await screen.findByRole("dialog", { name: "Corrigir o hash do envio" });
+    fireEvent.change(within(dialog).getByLabelText("Hash certo"), { target: { value: HASH } });
+    fireEvent.change(within(dialog).getByLabelText(/Motivo/), { target: { value: "Colei o hash de outro envio" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Trocar hash" }));
+    expect(await within(dialog).findByText("É o mesmo hash que já está no pedido.")).toBeInTheDocument();
+    const fixed = "cd34".repeat(16);
+    fireEvent.change(within(dialog).getByLabelText("Hash certo"), { target: { value: `0x${fixed.toUpperCase()}` } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Trocar hash" }));
+    await waitFor(() => expect(calls("admin_fix_crypto_withdrawal_hash")).toEqual([{ _id: "w-sent", _tx_hash: fixed, _reason: "Colei o hash de outro envio" }]));
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/Trocar o hash do envio de 156,02 USDT do saque de Marina Duarte/));
+  });
+
+  it("erro do servidor aparece no popup", async () => {
+    state.items = [wd("w-sent", "s1", "approved", 900, 600, { withdrawal_type: "crypto", crypto_address: ADDRESS, crypto_amount: 156.02, crypto_rate: 5.48, crypto_tx_hash: HASH, processed_at: ago(30) })];
+    state.rpcOverride.admin_fix_crypto_withdrawal_hash = { data: null, error: { message: "esse hash já fechou outro saque" } };
+    renderTab();
+    fireEvent.click(await screen.findByRole("tab", { name: /Aprovados/ }));
+    const sheet = await openSheet(/Abrir saque de Marina Duarte/);
+    fireEvent.keyDown(within(sheet).getByRole("button", { name: "Mais ações do saque" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Corrigir hash" }));
+    const dialog = await screen.findByRole("dialog", { name: "Corrigir o hash do envio" });
+    fireEvent.change(within(dialog).getByLabelText("Hash certo"), { target: { value: "cd34".repeat(16) } });
+    fireEvent.change(within(dialog).getByLabelText(/Motivo/), { target: { value: "Hash errado" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Trocar hash" }));
+    expect(await within(dialog).findByText("Esse hash já fechou outro saque")).toBeInTheDocument();
   });
 });
 
 describe("chave Pix do pedido", () => {
-  it("mostra a chave do PEDIDO, não a mais antiga do seller", async () => {
-    rpc.mockResolvedValue({ data: [{ id: "pk-old", key_type: "cpf", key_value: "12345678909" }, { id: "pk-order", key_type: "email", key_value: "marina.pix@exemplo.com" }], error: null });
-    renderTab();
-    const sheet = await openSheet(/Abrir saque de Marina Duarte, R\$\s480,00/);
-    fireEvent.click(within(sheet).getByRole("button", { name: "Ver chave Pix" }));
+  const openPix = async () => { renderTab(); return openSheet(/Abrir saque de Marina Duarte, R\$\s480,00/); };
+
+  it("mostra a máscara do pedido e revela a chave GRAVADA no saque", async () => {
+    state.reveal = [{ data: { id: "w-new", available: true, key_type: "email", key_value: "marina.pix@exemplo.com", masked: "ma***@exemplo.com" }, error: null }];
+    const sheet = await openPix();
+    expect(sheet).toHaveTextContent("ma***@exemplo.com");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Ver chave completa" }));
     expect(await within(sheet).findByText("marina.pix@exemplo.com")).toBeInTheDocument();
-    expect(within(sheet).queryByText(/123\.456\.789-09|12345678909/)).toBeNull();
+    expect(calls("admin_reveal_withdrawal_pix_key")).toEqual([{ _id: "w-new" }]);
+    expect(calls("admin_reveal_pix_keys")).toEqual([]);
   });
 
-  it("se a chave do pedido foi apagada, avisa e não oferece outra", async () => {
-    rpc.mockResolvedValue({ data: [{ id: "pk-old", key_type: "cpf", key_value: "12345678909" }], error: null });
-    renderTab();
-    const sheet = await openSheet(/Abrir saque de Marina Duarte, R\$\s480,00/);
-    fireEvent.click(within(sheet).getByRole("button", { name: "Ver chave Pix" }));
-    expect(await within(sheet).findByText(/A chave Pix deste pedido foi removida pelo seller/)).toBeInTheDocument();
-    expect(within(sheet).queryByText(/12345678909/)).toBeNull();
+  it("chave removida: avisa e não oferece outra", async () => {
+    state.reveal = [{ data: { id: "w-new", available: false, reason: "key_removed" }, error: null }];
+    const sheet = await openPix();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Ver chave completa" }));
+    expect(await within(sheet).findByText(/A chave deste pedido foi removida pelo seller/)).toBeInTheDocument();
   });
 
-  it("o limite de revelações aparece com o nome dele, não como 'sem permissão'", async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: "rate limit exceeded" } });
-    renderTab();
-    const sheet = await openSheet(/Abrir saque de Marina Duarte, R\$\s480,00/);
-    fireEvent.click(within(sheet).getByRole("button", { name: "Ver chave Pix" }));
-    expect(await within(sheet).findByText(/até 30 a cada 10 minutos/)).toBeInTheDocument();
+  it("pedido sem cópia da chave já abre dizendo que ela foi removida", async () => {
+    state.items = [wd("w-new", "s1", "pending", 480, 30, { pix_key_snapshot: false, pix_key_masked: null })];
+    const sheet = await openPix();
+    expect(within(sheet).getByText(/A chave deste pedido foi removida pelo seller/)).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Ver chave completa" })).toBeNull();
+  });
+
+  it("o servidor pede a senha: confirma e tenta de novo uma vez", async () => {
+    state.reveal = [{ data: null, error: { message: "reautenticação necessária: confirme sua senha" } }, { data: { available: true, key_type: "cpf", key_value: "12345678909" }, error: null }];
+    const sheet = await openPix();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Ver chave completa" }));
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/Ver a chave Pix completa do saque de R\$\s480,00/)));
+    await waitFor(() => expect(calls("admin_reveal_withdrawal_pix_key")).toHaveLength(2));
+    expect(await within(sheet).findByText("123.456.789-09")).toBeInTheDocument();
+  });
+
+  it("o limite de revelações aparece com o nome dele", async () => {
+    state.reveal = [{ data: null, error: { message: "muitas chaves reveladas em pouco tempo; espere alguns minutos" } }];
+    const sheet = await openPix();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Ver chave completa" }));
+    expect(await within(sheet).findByText(/até 60 a cada 10 minutos/)).toBeInTheDocument();
   });
 });
 
@@ -228,7 +375,7 @@ describe("recusar", () => {
   });
 
   it("no cripto, o pedido de motivo avisa para só recusar se nada foi enviado", async () => {
-    state.pending = [crypto()];
+    state.items = [crypto()];
     askReason.mockResolvedValue(null);
     renderTab();
     const sheet = await openSheet(/Abrir saque de Marina Duarte/);
@@ -293,11 +440,10 @@ describe("ajuste de saldo", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
     expect(within(dialog).getByRole("alert")).toHaveTextContent("pelo menos 5 caracteres");
     expect(confirmSpy).not.toHaveBeenCalled();
-    expect(rpc).not.toHaveBeenCalled();
+    expect(calls("admin_request_balance_adjustment")).toEqual([]);
   });
 
   it("confirma com nome E e-mail do seller, aplica e fecha", async () => {
-    rpc.mockResolvedValue({ data: null, error: null });
     const dialog = await open();
     fireEvent.click(within(dialog).getByRole("button", { name: "Escolher Marina" }));
     fireEvent.change(within(dialog).getByLabelText("Valor (R$)"), { target: { value: "1.234,50" } });
@@ -310,7 +456,7 @@ describe("ajuste de saldo", () => {
   });
 
   it("erro do banco aparece no popup e ele continua aberto", async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: "Saldo insuficiente para este débito" } });
+    state.rpcOverride.admin_request_balance_adjustment = { data: null, error: { message: "Saldo insuficiente para este débito" } };
     const dialog = await open();
     fireEvent.click(within(dialog).getByRole("radio", { name: /Débito/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Escolher Marina" }));
@@ -335,7 +481,7 @@ describe("ajustes de saldo (lista)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     const t = await screen.findByRole("table", { name: "Ajustes de saldo" });
     expect(t).toHaveTextContent("Marina Duarte");
-    expect(t).toHaveTextContent("Admin Teste");
+    await waitFor(() => expect(t).toHaveTextContent("Admin Teste"));
     expect(t).toHaveTextContent(/\+R\$\s50,00/);
   });
 });
