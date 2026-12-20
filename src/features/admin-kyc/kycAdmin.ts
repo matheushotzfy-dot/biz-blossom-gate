@@ -90,15 +90,14 @@ export function nextPending(items: QueueItem[], decidedId: string): QueueItem | 
 }
 
 /**
- * A busca do servidor procura nos números VISÍVEIS do documento mascarado (CPF `123.***.***-45` vira "12345"),
- * com pelo menos 3 dígitos. Número completo ou CNPJ pelo começo não acham ninguém: a tela diz isso em vez de
- * "ninguém com essa busca".
+ * Ajuda quando a busca não acha ninguém. CPF ou CNPJ inteiro (11 ou 14 dígitos) o servidor compara com o documento
+ * de verdade; com menos dígitos, só com os números que ficam à mostra no documento mascarado.
  */
 export function searchHelp(search: string): string {
   const digits = search.replace(/\D/g, "");
   const onlyDigits = digits.length > 0 && /^[\d.\-/\s]+$/.test(search.trim());
-  if (onlyDigits && (digits.length === 11 || digits.length === 14)) return "A busca ainda não acha pelo número completo do documento. Procure pelo nome ou pelo e-mail.";
-  if (onlyDigits) return "Pelo número, a busca só acha os 3 primeiros dígitos do CPF. Procure pelo nome ou pelo e-mail.";
+  if (onlyDigits && (digits.length === 11 || digits.length === 14)) return `Nenhuma conta com esse ${digits.length === 11 ? "CPF" : "CNPJ"}. Confira os números.`;
+  if (onlyDigits) return "Com parte do número, a busca só acha os dígitos que ficam à mostra no cadastro. Digite o CPF ou o CNPJ inteiro.";
   return "Confira o nome ou o e-mail.";
 }
 
@@ -141,10 +140,17 @@ export const dateTime = (iso: string | null) => {
 /** Erro de aprovar ou reprovar, em português e com o que fazer. */
 export function decisionError(err: unknown): string {
   const raw = (err as { message?: string } | null)?.message ?? "";
-  if (/could not find the function|function .* does not exist/i.test(raw)) return "A aprovação com escolha de gerente ainda não está no servidor. A atualização do banco precisa ser aplicada antes.";
+  if (/could not find the function|function .* does not exist/i.test(raw)) return "Esta decisão ainda não está no servidor. A atualização do banco precisa ser aplicada antes.";
+  if (isStaleDecision(err)) return "Esta conta não está mais esperando análise. A fila foi atualizada.";
   if (/^Não foi possível conferir/.test(raw)) return raw;
   return reviewActionError(err);
 }
+
+/** O servidor recusou porque a conta saiu de "em análise" (outra pessoa decidiu): a tela relê a fila. */
+export const isStaleDecision = (err: unknown) => {
+  const e = (err ?? {}) as { message?: string; hint?: string };
+  return e.hint === "not pending" || /não está mais esperando|not pending/i.test(e.message ?? "");
+};
 
 /** O que aconteceu com o gerente, pela resposta do servidor (não pela escolha: o padrão pode não existir). */
 export function managerOutcome(option: ManagerOption | undefined, r: { managerId: string | null; managerChanged: boolean }): string | null {

@@ -381,3 +381,60 @@ describe("o que o navegador guarda entre recargas (2026-12-19)", () => {
     expect(block.slice(0, 260)).toMatch(/event !== "SIGNED_OUT"[\s\S]*queryClient\.clear\(\);[\s\S]*persister\?\.removeClient\(\)/);
   });
 });
+
+/**
+ * Fase 2 do admin (2026-12-20, migration `20261220120000_fase2_sem_escrita_direta_admin.sql`): o admin não escreve
+ * direto em saques, taxas individuais, permissões financeiras nem comissão; tudo passa por função com senha recente e
+ * auditoria. A única escrita direta que sobra nessas tabelas é o gerente pedindo o próprio pagamento (`staff-panel`).
+ */
+describe("fase 2 do admin: sem escrita direta nas tabelas de dinheiro", () => {
+  const TABLES = ["withdrawals", "custom_user_fees", "financial_role_permissions", "staff_commission_config", "staff_commission_overrides", "staff_commission_payouts"];
+  const WRITES = new Set(["update", "insert", "upsert", "delete"]);
+  const FROM = new RegExp(`\\.from\\(\\s*["'\`](${TABLES.join("|")})["'\`](?:\\s*as\\s+\\w+)?\\s*\\)`, "g");
+
+  /** Métodos chamados em sequência depois do `.from(...)`, até a expressão acabar (mesmo quebrando linha). */
+  function chainAfter(text: string, start: number): string[] {
+    const methods: string[] = [];
+    let depth = 0;
+    for (let i = start; i < text.length; i += 1) {
+      const ch = text[i];
+      if ("([{".includes(ch)) depth += 1;
+      else if (")]}".includes(ch)) { depth -= 1; if (depth < 0) break; }
+      else if (depth === 0 && (ch === ";" || ch === ",")) break;
+      else if (depth === 0 && ch === "\n" && !/^\s*\./.test(text.slice(i + 1, i + 200))) break;
+      else if (depth === 0 && ch === ".") {
+        const m = /^\.\s*([A-Za-z_]\w*)\s*\(/.exec(text.slice(i, i + 60));
+        if (m) methods.push(m[1]);
+      }
+    }
+    return methods;
+  }
+  const directWrites = (text: string) => {
+    const hits: string[] = [];
+    for (const m of text.matchAll(FROM)) {
+      const write = chainAfter(text, (m.index ?? 0) + m[0].length).find((x) => WRITES.has(x));
+      if (write) hits.push(`${m[1]}.${write}`);
+    }
+    return hits;
+  };
+
+  it("o detector acha a escrita mesmo quebrando linha e ignora leitura", () => {
+    expect(directWrites(`await supabase.from("withdrawals")\n  .update({ status: "rejected" })\n  .eq("id", id);`)).toEqual(["withdrawals.update"]);
+    expect(directWrites(`supabase.from("custom_user_fees").upsert(payload, { onConflict: "user_id" })`)).toEqual(["custom_user_fees.upsert"]);
+    expect(directWrites(`supabase.from("staff_commission_overrides" as never).delete().eq("id", o.id)`)).toEqual(["staff_commission_overrides.delete"]);
+    expect(directWrites(`supabase.from("withdrawals").select("*").eq("user_id", uid).limit(10);\nconst x = y.update(1);`)).toEqual([]);
+    expect(directWrites(`Promise.all([supabase.from("staff_commission_payouts").select("id"), other.insert(1)])`)).toEqual([]);
+  });
+
+  it("nenhum arquivo de src/ fora do painel da equipe grava direto nessas tabelas", () => {
+    const offenders = source
+      .filter((f) => !/[\\/]features[\\/]staff-panel[\\/]/.test(f.path))
+      .flatMap((f) => directWrites(f.text).map((w) => `${f.path.slice(ROOT.length + 1)}: ${w}`));
+    expect(offenders).toEqual([]);
+  });
+
+  it("o painel da equipe continua só pedindo o próprio pagamento (insert em staff_commission_payouts)", () => {
+    const panel = source.filter((f) => /[\\/]features[\\/]staff-panel[\\/]/.test(f.path)).flatMap((f) => directWrites(f.text));
+    expect(panel.every((w) => w === "staff_commission_payouts.insert")).toBe(true);
+  });
+});

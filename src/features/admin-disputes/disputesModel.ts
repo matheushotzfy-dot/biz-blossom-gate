@@ -6,7 +6,7 @@ export const SALE_SEARCH_MIN = 3;
 
 export type DisputeType = "medpix" | "pre_med_pix" | "refund" | "chargeback";
 export type TypeFilter = DisputeType | "all";
-export type StatusFilter = "active" | "seller" | "buyer" | "all";
+export type StatusFilter = "active" | "ready" | "seller" | "buyer" | "all";
 
 export const TYPES: { value: DisputeType; label: string; hint: string }[] = [
   { value: "medpix", label: "MED Pix", hint: "O comprador contestou um Pix no banco. Só vale para venda paga com Pix." },
@@ -19,6 +19,7 @@ export const typeLabel = (t: string) => TYPES.find((x) => x.value === t)?.label 
 /** Situações da lista (abas da tela). */
 export const STATUS_PILLS: { value: StatusFilter; label: string }[] = [
   { value: "active", label: "Em aberto" },
+  { value: "ready", label: "Prontas para decidir" },
   { value: "seller", label: "A favor do seller" },
   { value: "buyer", label: "Contra o seller" },
   { value: "all", label: "Todas" },
@@ -33,6 +34,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const strOrNull = (v: unknown) => (typeof v === "string" && v ? v : null);
+/** Número que pode não vir (servidor antigo): `null` em vez de 0. */
+const numOrNull = (v: unknown) => { if (v === null || v === undefined || v === "") return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
 
 export interface DisputeItem {
   id: string; transaction_id: string; seller_user_id: string; seller_name: string; seller_email: string | null;
@@ -40,13 +43,21 @@ export interface DisputeItem {
   created_at: string; response_deadline: string | null; seller_response: string | null; seller_responded_at: string | null;
   admin_notes: string | null; fee_amount: number; resolved_at: string | null; external_ref: string | null; evidence: string[];
   held_amount: number; payment_method: string | null; tx_amount: number; product_name: string | null;
+  /** Já dá para decidir: aberta ou em análise, com defesa do seller ou prazo vencido (conta do servidor). */
+  ready: boolean;
+  /** Números da VENDA (o `fee_amount` acima é a taxa da DISPUTA). `null` = o servidor não mandou. */
+  tx_fee_amount: number | null; tx_net_amount: number | null; tx_refunded_amount: number | null; tx_fee_refunded_amount: number | null;
 }
 export interface DisputesSummary {
   all: number; active: number; open: number; in_review: number; seller: number; buyer: number;
   overdue: number; soon: number; held: number; active_amount: number; lost_amount: number; fees: number;
+  /** Prontas para decidir (defesa recebida ou prazo vencido). `null` = o servidor não mandou. */
+  ready: number | null;
 }
+/** Números do programa: seguem só o tipo, nunca a busca nem a situação escolhida. */
+export interface DisputesProgram { active: number; ready: number; overdue: number; held: number }
 export interface TypeCounts { all: number; medpix: number; pre_med_pix: number; refund: number; chargeback: number }
-export interface DisputesPage { items: DisputeItem[]; total: number; summary: DisputesSummary; typeCounts: TypeCounts }
+export interface DisputesPage { items: DisputeItem[]; total: number; summary: DisputesSummary; typeCounts: TypeCounts; program: DisputesProgram | null }
 
 function parseItem(r: Record<string, unknown>): DisputeItem {
   return {
@@ -59,6 +70,9 @@ function parseItem(r: Record<string, unknown>): DisputeItem {
     admin_notes: strOrNull(r.admin_notes), fee_amount: num(r.fee_amount), resolved_at: strOrNull(r.resolved_at), external_ref: strOrNull(r.external_ref),
     evidence: Array.isArray(r.evidence) ? r.evidence.filter((e): e is string => typeof e === "string" && e.trim() !== "") : [],
     held_amount: num(r.held_amount), payment_method: strOrNull(r.payment_method), tx_amount: num(r.tx_amount), product_name: strOrNull(r.product_name),
+    ready: r.ready === true,
+    tx_fee_amount: numOrNull(r.tx_fee_amount), tx_net_amount: numOrNull(r.tx_net_amount),
+    tx_refunded_amount: numOrNull(r.tx_refunded_amount), tx_fee_refunded_amount: numOrNull(r.tx_fee_refunded_amount),
   };
 }
 
@@ -66,12 +80,15 @@ export function parseDisputesPage(raw: unknown): DisputesPage {
   if (!isObj(raw) || !Array.isArray(raw.items)) throw new Error("Resposta inesperada do servidor.");
   const s = isObj(raw.summary) ? raw.summary : {};
   const c = isObj(raw.type_counts) ? raw.type_counts : {};
+  const pg = isObj(raw.program) ? raw.program : null;
   return {
     items: raw.items.filter(isObj).map(parseItem), total: num(raw.total),
     summary: {
       all: num(s.all), active: num(s.active), open: num(s.open), in_review: num(s.in_review), seller: num(s.seller), buyer: num(s.buyer),
       overdue: num(s.overdue), soon: num(s.soon), held: num(s.held), active_amount: num(s.active_amount), lost_amount: num(s.lost_amount), fees: num(s.fees),
+      ready: numOrNull(s.ready),
     },
+    program: pg ? { active: num(pg.active), ready: num(pg.ready), overdue: num(pg.overdue), held: num(pg.held) } : null,
     typeCounts: { all: num(c.all), medpix: num(c.medpix), pre_med_pix: num(c.pre_med_pix), refund: num(c.refund), chargeback: num(c.chargeback) },
   };
 }
@@ -89,6 +106,7 @@ const EVENT_LABEL: Record<string, string> = {
   won_by_seller: "Decidida a favor do seller",
   lost_by_seller: "Decidida contra o seller",
   refund_payout_queued: "Repasse ao comprador criado em Reembolsos a confirmar",
+  refund_pending_at_open: "Havia um reembolso aguardando confirmação",
 };
 export const eventLabel = (e: string) => EVENT_LABEL[e] ?? "Outra atualização";
 
@@ -96,6 +114,8 @@ export interface SaleHit {
   id: string; amount: number; refunded_amount: number; status: string; payment_method: string | null;
   customer_name: string | null; customer_email: string | null; created_at: string; is_simulated: boolean;
   seller_name: string | null; product_name: string | null; open_dispute: boolean; pending_refund: boolean;
+  /** Líquido e taxa da venda; `null` = o servidor não mandou. */
+  net_amount?: number | null; fee_amount?: number | null;
 }
 export function parseSales(raw: unknown): SaleHit[] {
   if (raw === null || raw === undefined) return [];
@@ -104,7 +124,14 @@ export function parseSales(raw: unknown): SaleHit[] {
     id: str(s.id), amount: num(s.amount), refunded_amount: num(s.refunded_amount), status: str(s.status), payment_method: strOrNull(s.payment_method),
     customer_name: strOrNull(s.customer_name), customer_email: strOrNull(s.customer_email), created_at: str(s.created_at), is_simulated: s.is_simulated === true,
     seller_name: strOrNull(s.seller_name), product_name: strOrNull(s.product_name), open_dispute: s.open_dispute === true, pending_refund: s.pending_refund === true,
+    net_amount: numOrNull(s.net_amount), fee_amount: numOrNull(s.fee_amount),
   }));
+}
+
+/** Busca de venda em página (`admin_search_sales_page`): pagas e reais primeiro; `hasMore` = há mais do que veio. */
+export function parseSalesPage(raw: unknown): { items: SaleHit[]; hasMore: boolean } {
+  if (!isObj(raw) || !Array.isArray(raw.items)) throw new Error("Resposta inesperada do servidor.");
+  return { items: parseSales(raw.items), hasMore: raw.has_more === true };
 }
 
 /* ───────── situação ───────── */
@@ -167,12 +194,17 @@ const DISPUTE_OK = new Set(["approved", "paid", "completed"]);
 const REFUND_OK = new Set(["approved", "paid", "completed", "partially_refunded"]);
 export const remainingOf = (s: Pick<SaleHit, "amount" | "refunded_amount">) => Math.max(0, Math.round((s.amount - s.refunded_amount) * 100) / 100);
 
+/** O servidor recusa abrir disputa (pelo admin) em venda com reembolso aguardando confirmação. */
+export const PENDING_REFUND_TEXT = "Esta venda tem um reembolso aguardando confirmação. Decida antes em Reembolsos a confirmar.";
+export const isPendingRefundError = (e: unknown) => /reembolso pendente/i.test(String((e as { message?: unknown } | null)?.message ?? ""));
+
 /** Motivo de a venda não poder receber uma disputa nova, ou `null`. */
 export function saleBlockedForDispute(s: SaleHit): string | null {
   if (s.is_simulated) return "Venda simulada não gera disputa.";
   if (s.open_dispute || s.status === "disputed") return "Já existe uma disputa em aberto nesta venda.";
   if (remainingOf(s) <= 0) return "Esta venda já foi toda reembolsada.";
   if (!DISPUTE_OK.has(s.status)) return "Esta venda não está paga.";
+  if (s.pending_refund) return PENDING_REFUND_TEXT;
   return null;
 }
 export function saleBlockedForRefund(s: SaleHit): string | null {
@@ -181,6 +213,15 @@ export function saleBlockedForRefund(s: SaleHit): string | null {
   if (s.pending_refund) return "Já existe um reembolso aguardando confirmação nesta venda.";
   if (remainingOf(s) <= 0) return "Esta venda já foi toda reembolsada.";
   if (!REFUND_OK.has(s.status)) return "Esta venda não está paga.";
+  return null;
+}
+
+/** Referência do banco/adquirente: opcional; quando vem, de 3 a 120 caracteres (o servidor confere e não deixa repetir). */
+export function refProblem(ref: string): string | null {
+  const r = ref.trim();
+  if (!r) return null;
+  if (r.length < 3) return "A referência do banco precisa de pelo menos 3 caracteres.";
+  if (r.length > 120) return "Use no máximo 120 caracteres.";
   return null;
 }
 
@@ -232,6 +273,15 @@ export function parseFeePolicy(raw: unknown): FeePolicy {
 }
 /** A regra que vale para o tipo: disputa de reembolso segue a chave do reembolso; MED e chargeback, a de disputa. */
 export const feeReturned = (type: string, p: FeePolicy | null | undefined): boolean | null => (p ? (type === "refund" ? p.refund : p.dispute) : null);
+
+/**
+ * Números da venda que a lista já manda por item (`tx_*`), no formato de `keptFeeOf`. `null` = o servidor não mandou
+ * (a tela usa a venda lida de `transactions`).
+ */
+export function saleNumbersOf(d: Pick<DisputeItem, "tx_amount" | "tx_fee_amount" | "tx_refunded_amount">): { amount: number; fee_amount: number; refunded_amount: number } | null {
+  if (d.tx_fee_amount === null) return null;
+  return { amount: d.tx_amount, fee_amount: d.tx_fee_amount, refunded_amount: d.tx_refunded_amount ?? 0 };
+}
 
 /** Parte da taxa da venda que o servidor debita a mais quando a regra não devolve (`dispute_fee_keep_<id>`). */
 export function keptFeeOf(tx: { amount: number; fee_amount: number; refunded_amount: number } | null | undefined): number | null {
@@ -317,7 +367,7 @@ export function deadlineTone(d: Pick<DisputeItem, "status" | "response_deadline"
 /** Página que ainda existe depois que a lista encolheu (decidir a última de uma página). */
 export const lastPage = (total: number, size = PAGE_SIZE) => Math.max(1, Math.ceil(total / size));
 
-/** Limite de resultados da busca de venda no servidor (`admin_search_sales`). */
+/** Quantas vendas a busca traz por vez (`admin_search_sales_page`, `_limit`). */
 export const SALE_SEARCH_LIMIT = 15;
 
 /** Pedaços de um texto com os endereços http(s) separados, para virar link seguro. */

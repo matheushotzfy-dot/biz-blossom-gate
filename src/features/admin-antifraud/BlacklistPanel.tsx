@@ -14,7 +14,7 @@ import {
 import { friendlyError } from "@/lib/friendlyError";
 import type { BlacklistPreset } from "./AddBlacklistDialog";
 import {
-  ENTRY_TYPES, PAGE_SIZE, blacklistWhen, entryLabel, parseBlacklistPage, parseTrailPage, riskError, trailMatch, useDebouncedValue, usePageClamp,
+  ENTRY_TYPES, PAGE_SIZE, blacklistFirstBlock, blacklistWhen, entryLabel, parseBlacklistPage, parseTrailPage, riskError, trailMatch, useDebouncedValue, usePageClamp,
   type BlacklistItem, type BlacklistStatus, type EntryType,
 } from "./antifraudModel";
 import "./risk.css";
@@ -162,6 +162,7 @@ function BlacklistSheet({ entry, onClose, onRemove, removing, onAgain }: {
           { label: "Valor", value: <span className="rk-code">{b.entry_value}</span>, copy: b.entry_value },
           { label: "Motivo", value: b.reason || "Sem motivo registrado" },
           { label: b.is_active ? "Bloqueado em" : "Removido em", value: fmtDateTime(blacklistWhen(b)) },
+          { label: "Primeiro bloqueio em", value: blacklistFirstBlock(b) ? fmtDateTime(b.created_at) : null, hidden: !blacklistFirstBlock(b) },
           { label: "Bloqueado por", value: b.added_by_name, hidden: !b.added_by_name },
         ]} />
         {!b.is_active && <p className="rk-meta">Quem removeu e o motivo ficam em Sistema, Auditoria.</p>}

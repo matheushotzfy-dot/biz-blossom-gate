@@ -201,6 +201,48 @@ describe("ficha do seller", () => {
     expect(writes.filter((w) => w.table === "custom_user_fees")).toEqual([]);
   });
 
+  it("salvar taxas manda só os campos mudados para o servidor, com motivo e senha (sem escrita direta)", async () => {
+    open();
+    await screen.findByRole("heading", { name: "Marina Duarte" });
+    fireEvent.click(screen.getByRole("tab", { name: "Dinheiro" }));
+    fireEvent.change(await screen.findByLabelText("Pix, percentual (%)"), { target: { value: "4,5" } });
+    fireEvent.change(screen.getByLabelText("Taxa por saque (R$)"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar taxas" }));
+    const dialog = await screen.findByRole("dialog", { name: "Salvar as taxas deste seller?" });
+    fireEvent.change(within(dialog).getByLabelText("Motivo (fica na auditoria)"), { target: { value: "Acordo comercial de dezembro" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
+    await waitFor(() => expect(calls("admin_set_custom_fees")).toEqual([{ _user_id: "s1", _fees: { pix_percentage: 4.5, withdrawal_fee: 3 }, _reason: "Acordo comercial de dezembro" }]));
+    expect(sensitiveSpy).toHaveBeenCalledWith("Salvar as taxas próprias deste seller.");
+    expect(writes.filter((w) => w.table === "custom_user_fees")).toEqual([]);
+  });
+
+  it("salvar taxas: o teto que o servidor recusa aparece na seção", async () => {
+    rpc.mockImplementation((name: string) => (name === "get_seller_360" ? { data: S360, error: null }
+      : name === "admin_set_custom_fees" ? { data: null, error: { message: "Taxa de saque deve ser entre R$ 0 e R$ 500" } } : { data: null, error: null }));
+    open();
+    await screen.findByRole("heading", { name: "Marina Duarte" });
+    fireEvent.click(screen.getByRole("tab", { name: "Dinheiro" }));
+    fireEvent.change(await screen.findByLabelText("Taxa por saque (R$)"), { target: { value: "4" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar taxas" }));
+    const dialog = await screen.findByRole("dialog", { name: "Salvar as taxas deste seller?" });
+    fireEvent.change(within(dialog).getByLabelText("Motivo (fica na auditoria)"), { target: { value: "Acordo comercial" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByText("Taxa de saque deve ser entre R$ 0 e R$ 500.")).toBeInTheDocument();
+  });
+
+  it("recusar saque na ficha: motivo, senha e a função do servidor (sem escrita direta)", async () => {
+    tables.withdrawals = [{ id: "w1", amount: 500, fee_amount: 5, net_amount: 495, status: "pending", created_at: "2026-11-24T10:00:00Z", processed_at: null, rejection_reason: null, withdrawal_type: "pix", pix_keys: { key_type: "cpf", key_value_masked: "***.456.789-**" } }];
+    open();
+    await screen.findByRole("heading", { name: "Marina Duarte" });
+    fireEvent.click(screen.getByRole("tab", { name: "Dinheiro" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Recusar" }));
+    const dialog = await screen.findByRole("dialog", { name: /Recusar o saque de R\$/ });
+    fireEvent.change(within(dialog).getByLabelText(/Motivo da recusa/), { target: { value: "Chave em nome de terceiros" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
+    await waitFor(() => expect(calls("admin_reject_withdrawal")).toEqual([{ _id: "w1", _reason: "Chave em nome de terceiros" }]));
+    expect(writes.filter((w) => w.table === "withdrawals")).toEqual([]);
+  });
+
   it("o saque mostra a chave mascarada (a chave inteira é cifrada e vem nula)", async () => {
     tables.withdrawals = [{ id: "w1", amount: 500, fee_amount: 5, net_amount: 495, status: "pending", created_at: "2026-11-24T10:00:00Z", processed_at: null, rejection_reason: null, withdrawal_type: "pix", pix_keys: { key_type: "cpf", key_value_masked: "***.456.789-**" } }];
     open();

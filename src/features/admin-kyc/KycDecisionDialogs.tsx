@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
 import { useManagers } from "@/features/admin-finance/useSellerRecord";
 import { MAX_REASON, reasonProblem } from "@/features/kyc/kycReviewModel";
-import { approvalPhrase, decisionError, managerOptions, presetTitle, presetsFor, type ManagerOption } from "./kycAdmin";
+import { approvalPhrase, decisionError, isStaleDecision, managerOptions, presetTitle, presetsFor, type ManagerOption } from "./kycAdmin";
 import { approveKyc, rejectKyc, useCurrentManager, type ApproveResult } from "./kycAdminApi";
 
 const isRecentAuth = (err: unknown) => /reautentica|recent/i.test((err as { message?: string } | null)?.message ?? "");
@@ -20,10 +20,12 @@ export interface DecisionTarget { id: string; name: string; status: string; docT
  * nunca volta sozinha para "Gerente padrão"). A senha só é pedida quando o servidor recusa por falta de senha
  * recente; aí a ação se repete depois da senha. Enquanto a chamada corre o popup não fecha.
  */
-export function ApproveDialog({ target, onClose, onApproved }: {
+export function ApproveDialog({ target, onClose, onApproved, onStale }: {
   target: DecisionTarget | null;
   onClose: () => void;
   onApproved: (result: ApproveResult & { option: ManagerOption | undefined }) => void;
+  /** O servidor recusou porque a conta saiu de "em análise": quem abriu relê a fila. */
+  onStale?: () => void;
 }) {
   const open = !!target;
   const managers = useManagers(open);
@@ -43,6 +45,7 @@ export function ApproveDialog({ target, onClose, onApproved }: {
   }), [current.isError, current.isPending, current.data, managers.isError, managers.data]);
   const loading = current.isPending || (managers.isPending && !managers.isError);
   const chosen = options.find((o) => o.value === value) ?? options[0];
+  const fail = (err: unknown) => { setError(decisionError(err)); if (isStaleDecision(err)) onStale?.(); };
 
   const run = async () => {
     if (!target || !chosen) return;
@@ -51,14 +54,14 @@ export function ApproveDialog({ target, onClose, onApproved }: {
       const r = await approveKyc(target.id, chosen.mode, chosen.manager, target.status);
       onApproved({ ...r, option: chosen });
     } catch (err) {
-      if (!isRecentAuth(err)) { setError(decisionError(err)); return; }
+      if (!isRecentAuth(err)) { fail(err); return; }
       sensitive.confirm(approvalPhrase(target.name, chosen), async () => {
         setBusy(true);
         try {
           const r = await approveKyc(target.id, chosen.mode, chosen.manager, target.status);
           onApproved({ ...r, option: chosen });
         } catch (again) {
-          setError(decisionError(again));
+          fail(again);
         } finally { setBusy(false); }
       }, () => setError("A verificação não foi aprovada: a senha não foi confirmada."));
     } finally {
@@ -110,9 +113,10 @@ export function ApproveDialog({ target, onClose, onApproved }: {
 
 /**
  * Reprovar com motivo (5 a 500 caracteres). Os motivos prontos são só os que valem para o tipo de conta e preenchem o
- * campo inteiro. O servidor não pede senha para reprovar (igual a antes).
+ * campo inteiro. O servidor não pede senha para reprovar (igual a antes) e confere a situação mostrada
+ * (`_expected_status`): se outra pessoa decidiu antes, recusa e a fila é relida.
  */
-export function RejectDialog({ target, onClose, onRejected }: { target: DecisionTarget | null; onClose: () => void; onRejected: () => void }) {
+export function RejectDialog({ target, onClose, onRejected, onStale }: { target: DecisionTarget | null; onClose: () => void; onRejected: () => void; onStale?: () => void }) {
   const open = !!target;
   const [reason, setReason] = useState("");
   const [touched, setTouched] = useState(false);
@@ -133,6 +137,7 @@ export function RejectDialog({ target, onClose, onRejected }: { target: Decision
       onRejected();
     } catch (err) {
       setError(decisionError(err));
+      if (isStaleDecision(err)) onStale?.();
     } finally {
       setBusy(false);
     }

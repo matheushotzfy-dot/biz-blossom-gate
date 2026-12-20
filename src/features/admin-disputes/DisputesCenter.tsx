@@ -30,6 +30,7 @@ const TYPE_OPTIONS: { value: TypeFilter; label: string }[] = [{ value: "all", la
 
 const EMPTY_TEXT: Record<StatusFilter, string> = {
   active: "Nenhuma disputa em aberto",
+  ready: "Nenhuma disputa pronta para decidir",
   seller: "Nenhuma disputa decidida a favor do seller",
   buyer: "Nenhuma disputa decidida contra o seller",
   all: "Nenhuma disputa registrada",
@@ -75,6 +76,9 @@ export default function DisputesCenter({ initialType = "all", onNavigate }: Prop
   const total = q.data?.total ?? 0;
   const s = q.data?.summary;
   const o = overview.data;
+  // Em aberto, prontas, prazo vencido e congelado: bloco `program` da própria lista (segue só o tipo, não a busca).
+  // Servidor sem o bloco: os mesmos números do resumo sem busca.
+  const prog = q.data?.program ?? (o ? { active: o.active, ready: o.ready ?? 0, overdue: o.overdue, held: o.held } : null);
 
   /* decidir a última disputa de uma página: a página deixa de existir e a lista volta para a última */
   useEffect(() => {
@@ -95,17 +99,21 @@ export default function DisputesCenter({ initialType = "all", onNavigate }: Prop
   const clear = () => { setType("all"); setSearch(""); setPage(1); };
   const pending = overview.isError ? "Indisponível" : "Carregando";
 
-  const badge: BadgeSpec | null = !o ? (overview.isError ? { tone: "bad", label: "Não foi possível carregar" } : null)
-    : o.overdue > 0 ? { tone: "bad", label: `${count(o.overdue)} com prazo vencido`, pulse: true }
-      : o.active > 0 ? { tone: "warn", label: `${count(o.active)} em aberto` } : { tone: "good", label: "Nada em aberto" };
+  const badge: BadgeSpec | null = !prog ? (overview.isError && q.isError ? { tone: "bad", label: "Não foi possível carregar" } : null)
+    : prog.overdue > 0 ? { tone: "bad", label: `${count(prog.overdue)} com prazo vencido`, pulse: true }
+      : prog.ready > 0 ? { tone: "warn", label: `${count(prog.ready)} ${prog.ready === 1 ? "pronta" : "prontas"} para decidir` }
+        : prog.active > 0 ? { tone: "warn", label: `${count(prog.active)} em aberto` } : { tone: "good", label: "Nada em aberto" };
 
   const tabs: ViewTab<StatusFilter>[] = [
     { value: "active", label: "Em aberto", count: s?.active },
+    { value: "ready", label: "Prontas para decidir", count: s?.ready },
     { value: "seller", label: "A favor do seller", count: s?.seller },
     { value: "buyer", label: "Contra o seller", count: s?.buyer },
     { value: "all", label: "Todas", count: s?.all },
   ];
   const goActive = () => { setStatus("active"); setPage(1); };
+  const goReady = () => { setStatus("ready"); setPage(1); };
+  const progPending = q.isError && overview.isError ? "Indisponível" : "Carregando";
   const listError = q.isError && !q.data;
 
   return (
@@ -119,11 +127,12 @@ export default function DisputesCenter({ initialType = "all", onNavigate }: Prop
       </>}
     >
       <StatRow cols={4} label={type === "all" ? "Números das disputas, todos os tipos" : `Números das disputas de ${TYPE_OPTIONS.find((t) => t.value === type)?.label}`}>
-        <Stat label="Em aberto" value={o ? count(o.active) : "—"} onClick={goActive} actionLabel="Ver as disputas em aberto"
-          hint={o ? `${count(o.open)} aguardando defesa, ${count(o.in_review)} em análise` : pending} />
-        <Stat label="Prazo vencido" value={o ? count(o.overdue) : "—"} tone={o && o.overdue > 0 ? "bad" : o && o.soon > 0 ? "warn" : "neutral"}
-          hint={o ? (o.soon > 0 ? `${count(o.soon)} ${o.soon === 1 ? "vence" : "vencem"} em 48 h` : "Nenhum vence em 48 h") : pending} />
-        <Stat label="Congelado nos sellers" value={o ? money(o.held) : "—"} hint={o ? `de ${money(o.active_amount)} contestados` : pending} />
+        <Stat label="Em aberto" value={prog ? count(prog.active) : "—"}
+          onClick={prog && prog.ready > 0 ? goReady : goActive} actionLabel={prog && prog.ready > 0 ? "Ver as disputas prontas para decidir" : "Ver as disputas em aberto"}
+          hint={prog ? `${count(prog.ready)} ${prog.ready === 1 ? "pronta" : "prontas"} para decidir` : progPending} />
+        <Stat label="Prazo vencido" value={prog ? count(prog.overdue) : "—"} tone={prog && prog.overdue > 0 ? "bad" : o && o.soon > 0 ? "warn" : "neutral"}
+          hint={o ? (o.soon > 0 ? `${count(o.soon)} ${o.soon === 1 ? "vence" : "vencem"} em 48 h` : "Nenhum vence em 48 h") : prog ? "sem defesa do seller" : progPending} />
+        <Stat label="Congelado nos sellers" value={prog ? money(prog.held) : "—"} hint={o ? `de ${money(o.active_amount)} contestados` : prog ? "nas disputas em aberto" : progPending} />
         <Stat label="Perdido pelos sellers" value={o ? money(o.lost_amount) : "—"}
           hint={o ? `${count(o.buyer)} ${o.buyer === 1 ? "decidida" : "decididas"} contra${o.fees > 0 ? `, ${money(o.fees)} em taxas` : ""}` : pending} />
       </StatRow>
@@ -158,7 +167,8 @@ export default function DisputesCenter({ initialType = "all", onNavigate }: Prop
           empty={filtersActive
             ? <EmptyState icon={ShieldCheck} title="Nenhuma disputa com esses filtros" text="Troque o tipo ou a busca." action={{ label: "Limpar filtros", onClick: clear }} />
             : <EmptyState icon={ShieldCheck} title={EMPTY_TEXT[status]}
-              text={status === "active" ? "Para registrar uma contestação que chegou do banco ou da operadora, use Abrir disputa." : undefined}
+              text={status === "active" ? "Para registrar uma contestação que chegou do banco ou da operadora, use Abrir disputa."
+                : status === "ready" ? "Aparecem aqui as disputas com defesa recebida ou prazo vencido." : undefined}
               action={status === "active" ? { label: "Abrir disputa", onClick: () => setOpenDialog(true) } : undefined} />}
           footer={<Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} busy={q.isFetching} noun="disputas" />}
         />
@@ -169,7 +179,7 @@ export default function DisputesCenter({ initialType = "all", onNavigate }: Prop
         sellerOf={() => ({ name: saleOf?.seller_name ?? "Seller", email: saleOf?.seller_email })}
         productOf={() => saleOf?.product_name || "Produto"} />
       <SellerSheet userId={sellerOf} onClose={() => setSellerOf(null)} />
-      <OpenDisputeDialog open={openDialog} defaultType={type} onClose={() => setOpenDialog(false)} />
+      <OpenDisputeDialog open={openDialog} defaultType={type} onClose={() => setOpenDialog(false)} onNavigate={navigate} />
       <RefundDialog open={refundDialog} onClose={() => setRefundDialog(false)} onNavigate={navigate} />
     </AdminPage>
   );

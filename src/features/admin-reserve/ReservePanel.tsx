@@ -14,25 +14,35 @@ import { ReserveDialog, type ReserveDialogState } from "./ReserveDialog";
 import { RESERVE_METHODS, holdLabel, lastGlobalChange, resolve, ruleSummary, type ReserveRule, type ReserveSeller } from "./reserveModel";
 import "@/features/admin-settings/settings.css";
 
-/** O servidor corta a lista de regras próprias aqui e não manda o total (pedido ao coordenador). */
+/** O servidor corta a lista de regras próprias aqui; o total vem em `sellers_total`. */
 export const RESERVE_LIST_CAP = 100;
+
+/** "Alterada…": quem mudou vem da própria regra (`updated_by_name`); sem o campo, da última mudança no histórico. */
+function globalChangeText(d: NonNullable<ReturnType<typeof useAdminReserve>["data"]>): string {
+  const g = d.global;
+  if (g.updated_by !== undefined) {
+    if (!g.updated_by) return "Ainda não alterada. Vale para quem não tem regra própria.";
+    return g.updated_at ? changedBy("Alterada", g.updated_at, g.updated_by_name ?? null) : "Vale para quem não tem regra própria.";
+  }
+  const last = lastGlobalChange(d.history);
+  return last ? changedBy("Alterada", last.created_at, last.admin) : "Vale para quem não tem regra própria.";
+}
 
 /**
  * Retenção de saldo da plataforma: a regra geral e uma linha por forma de pagamento, quanto está retido agora e
- * "Alterar regra". "Alterada há…" sai da última mudança da plataforma no histórico, porque a linha da regra nasce com
- * a data da migration preenchida (antes a tela dizia "Alterada" sem ninguém ter alterado).
+ * "Alterar regra". "Alterada há…, por X" vem de `global.updated_by_name`; sem `updated_by`, "Ainda não alterada" (a
+ * linha nasce com a data da migration preenchida).
  */
 export function ReservePanel() {
   const q = useAdminReserve();
   const [edit, setEdit] = useState<ReserveDialogState | null>(null);
   const d = q.data;
-  const last = d ? lastGlobalChange(d.history) : null;
 
   return (
     <SettingGroup title="Retenção de saldo"
       description="Uma parte de cada venda fica retida por alguns dias antes de cair no saldo, como reserva para reembolsos e disputas. Vale para as vendas feitas depois da mudança."
       footer={d ? <>
-        <p className="cfg-foot-lead">{last ? changedBy("Alterada", last.created_at, last.admin) : "Vale para quem não tem regra própria."}</p>
+        <p className="cfg-foot-lead">{globalChangeText(d)}</p>
         <AdminButton onClick={() => setEdit({ target: "global", seller: null, rule: d.global })}>Alterar regra</AdminButton>
       </> : undefined}>
       {!d ? (
@@ -69,7 +79,9 @@ export function ReserveExceptions({ onOpenSeller }: { onOpenSeller: (userId: str
   const [lastRemove, setLastRemove] = useState<ReserveSeller | null>(null);
   const d = q.data;
   const rows = d?.sellers ?? [];
-  const capped = rows.length >= RESERVE_LIST_CAP;
+  const total = d ? d.sellersTotal ?? rows.length : 0;
+  // Servidor com o total: corta só quando o total passa da lista. Sem o total: lista cheia pode ter mais.
+  const capped = d?.sellersTotal != null ? total > rows.length : rows.length >= RESERVE_LIST_CAP;
 
   const columns: Column<ReserveSeller>[] = [
     { key: "who", header: "Seller", cell: (s) => <IdentityCell primary={s.name} secondary={s.email && s.email !== s.name ? s.email : undefined} /> },
@@ -88,7 +100,7 @@ export function ReserveExceptions({ onOpenSeller }: { onOpenSeller: (userId: str
   ];
 
   return (
-    <Section title="Retenção própria" count={d ? (capped ? `${RESERVE_LIST_CAP}+` : count(rows.length)) : undefined}
+    <Section title="Retenção própria" count={d ? (d.sellersTotal == null && capped ? `${RESERVE_LIST_CAP}+` : count(total)) : undefined}
       description="Sellers com uma regra definida pela equipe, no lugar da regra da plataforma."
       action={d ? <AdminButton size="sm" onClick={() => setEdit({ target: "seller", seller: null, rule: d.global })}>Adicionar regra própria</AdminButton> : undefined}>
       <DataTable<ReserveSeller> caption="Sellers com retenção própria" columns={columns} rows={rows} rowKey={(s) => s.user_id}
@@ -96,7 +108,9 @@ export function ReserveExceptions({ onOpenSeller }: { onOpenSeller: (userId: str
         loading={q.isPending}
         error={q.isError ? { title: "Não foi possível carregar a retenção de saldo.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch(), retrying: q.isFetching } : null}
         empty={<EmptyState icon={ShieldCheck} title="Nenhum seller com regra própria" text="Todos seguem a regra da plataforma." />}
-        footer={capped ? <span className="au-pager-text">Mostrando as {RESERVE_LIST_CAP} mudadas por último. Pode haver mais.</span> : undefined} />
+        footer={capped ? <span className="au-pager-text">{d?.sellersTotal != null
+          ? `Mostrando ${count(rows.length)} de ${count(total)}, as mudadas por último.`
+          : `Mostrando as ${RESERVE_LIST_CAP} mudadas por último. Pode haver mais.`}</span> : undefined} />
       {d && <>
         <ReserveDialog state={edit} onClose={() => setEdit(null)} keptCount={d.keptCount} existing={d.sellers} />
         <RemoveReserveDialog seller={remove} last={lastRemove} onClose={() => setRemove(null)} globalRule={d.global} onDone={() => void qc.invalidateQueries({ queryKey: RESERVE_KEY })} />

@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
 import { friendlyError } from "@/lib/friendlyError";
+import { useReason } from "@/components/seller-ui/confirm";
+import { adminWriteError } from "./adminWrites";
 import { useSensitiveConfirm } from "./useSensitiveConfirm";
 
 type Role = "manager" | "employee";
@@ -21,6 +23,7 @@ const ROLES: { id: Role; label: string }[] = [{ id: "manager", label: "Gerente" 
 /** O dono decide o que gerentes e funcionários podem fazer na área financeira. */
 export function FinancialPermissionsCard() {
   const sensitive = useSensitiveConfirm();
+  const { ask: askReason, dialog: reasonDialog } = useReason();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
@@ -35,13 +38,12 @@ export function FinancialPermissionsCard() {
 
   const isOn = (r: Role, p: Perm) => rows?.find((x) => x.role === r && x.permission === p)?.allowed ?? false;
 
-  const save = async (role: Role, permission: Perm, allowed: boolean) => {
-    const key = `${role}:${permission}`;
-    setSaving(key);
+  /** `admin_set_financial_permission`: o servidor confere a senha recente, o motivo, grava quem mudou e audita. */
+  const save = async (role: Role, permission: Perm, allowed: boolean, reason: string) => {
+    setSaving(`${role}:${permission}`);
     try {
-      const { data: u } = await supabase.auth.getUser();
-      const { error } = await supabase.from("financial_role_permissions").upsert({ role, permission, allowed, updated_at: new Date().toISOString(), updated_by: u.user?.id ?? null });
-      if (error) { toast.error("Não foi possível salvar a permissão. Nada mudou.", { description: friendlyError(error, "Tente de novo em instantes.") }); return; }
+      const { error } = await supabase.rpc("admin_set_financial_permission" as never, { _role: role, _permission: permission, _allowed: allowed, _reason: reason } as never);
+      if (error) { toast.error("Não foi possível salvar a permissão. Nada mudou.", { description: adminWriteError(error, "Tente de novo em instantes.") }); await load(); return; }
       toast.success(allowed ? "Permissão liberada." : "Permissão retirada.");
       await load();
     } finally {
@@ -49,19 +51,24 @@ export function FinancialPermissionsCard() {
     }
   };
 
-  /** Liberar abre mais poder para o cargo, então pede a senha de novo. Retirar é o caminho seguro e vale na hora. */
-  const toggle = (role: Role, permission: Perm, allowed: boolean) => {
+  /** Liberar e retirar pedem motivo (fica na auditoria) e a senha de novo. */
+  const toggle = async (role: Role, permission: Perm, allowed: boolean) => {
     const p = PERMS.find((x) => x.id === permission)?.label ?? "";
     const r = ROLES.find((x) => x.id === role)?.label.toLowerCase() ?? "";
-    if (!allowed) { void save(role, permission, false); return; }
-    sensitive.confirm(`Liberar "${p}" para ${r}s.`, () => save(role, permission, true));
+    const reason = await askReason({
+      title: allowed ? `Liberar "${p}" para ${r}s?` : `Retirar "${p}" de ${r}s?`,
+      description: allowed ? "Vale na hora para todas as contas desse cargo." : "As contas desse cargo deixam de ver a ação na hora.",
+      label: "Motivo (fica na auditoria)", minLength: 5, maxLength: 500, confirmLabel: "Continuar", tone: allowed ? "warning" : "default",
+    });
+    if (!reason) return;
+    sensitive.confirm(allowed ? `Liberar "${p}" para ${r}s.` : `Retirar "${p}" de ${r}s.`, () => save(role, permission, allowed, reason));
   };
 
   return (
     <PremiumPanel eyebrow="Cargos" title="Permissões financeiras" icon={KeyRound}>
       <div className="space-y-4">
         <p className="rounded-[12px] border border-border/60 bg-muted/30 p-3 text-[12.5px] leading-relaxed text-muted-foreground">
-          <strong className="text-foreground">Só você, o dono,</strong> aprova reembolsos, decide disputas e chargebacks, ajusta saldos direto e aprova pedidos da equipe. Todas essas ações pedem a sua senha de novo.
+          <strong className="text-foreground">Só você, o dono,</strong> aprova reembolsos, decide disputas e chargebacks, ajusta saldos direto e aprova pedidos da equipe. Todas essas ações pedem a sua senha de novo, e mudar uma permissão abaixo também pede motivo e senha.
         </p>
         {loadError ? (
           <div role="alert" className="flex flex-col items-start gap-2 rounded-[12px] border border-destructive/30 bg-destructive/5 p-4 text-[13px]">
@@ -83,7 +90,7 @@ export function FinancialPermissionsCard() {
                     <td className="px-4 py-3.5"><p className="text-[13.5px] font-medium text-foreground">{p.label}</p><p className="text-[12px] text-muted-foreground">{p.hint}</p></td>
                     {ROLES.map((r) => (
                       <td key={r.id} className="px-4 py-3.5 text-center">
-                        <Switch checked={isOn(r.id, p.id)} disabled={saving !== null} onCheckedChange={(v) => toggle(r.id, p.id, v)} aria-label={`${p.label}, ${r.label}`} />
+                        <Switch checked={isOn(r.id, p.id)} disabled={saving !== null} onCheckedChange={(v) => void toggle(r.id, p.id, v)} aria-label={`${p.label}, ${r.label}`} />
                       </td>
                     ))}
                   </tr>
@@ -93,6 +100,7 @@ export function FinancialPermissionsCard() {
           </div>
         )}
       </div>
+      {reasonDialog}
       {sensitive.dialog}
     </PremiumPanel>
   );

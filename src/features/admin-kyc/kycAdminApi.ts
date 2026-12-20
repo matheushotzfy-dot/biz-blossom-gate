@@ -1,6 +1,6 @@
 /**
  * Leituras e decisões da aba Verificações. Fila por `get_admin_kyc_queue`; decisões por `admin_approve_seller_decision`
- * (modo de gerente + situação esperada) e `admin_reject_kyc`.
+ * (modo de gerente + situação esperada) e `admin_reject_kyc` (motivo + situação esperada).
  */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -70,18 +70,11 @@ export async function approveKyc(seller: string, mode: ManagerMode, manager: str
   return { managerId: r.manager_user_id ?? null, managerChanged: r.manager_changed === true };
 }
 
-export class StaleStatusError extends Error {
-  constructor() { super("not pending"); }
-}
-
 /**
- * Reprova. `admin_reject_kyc` não confere a situação (pedido ao coordenador), então a tela relê a situação logo antes
- * e não manda nada se ela mudou. Diminui a janela, não fecha: a conferência de verdade tem de ser do servidor.
+ * Reprova. `expected` é a situação que a tela mostrou: se a conta saiu dela (outra pessoa decidiu), o servidor recusa
+ * com "Esta conta não está mais esperando análise" e nada muda.
  */
 export async function rejectKyc(seller: string, reason: string, expected: string): Promise<void> {
-  const { data, error: readError } = await supabase.from("profiles").select("account_status").eq("user_id", seller).maybeSingle();
-  if (readError) throw new Error("Não foi possível conferir a situação da conta. Tente de novo.");
-  if (data && data.account_status !== expected) throw new StaleStatusError();
-  const { error } = await supabase.rpc("admin_reject_kyc", { _user_id: seller, _reason: reason });
+  const { error } = await supabase.rpc("admin_reject_kyc" as never, { _user_id: seller, _reason: reason, _expected_status: expected } as never);
   if (error) throw error;
 }

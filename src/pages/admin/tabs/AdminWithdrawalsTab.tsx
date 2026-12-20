@@ -10,7 +10,8 @@ type Withdrawal = Tables<"withdrawals">;
 import { useAuth } from "@/hooks/useAuth";
 import { useReason } from "@/components/seller-ui/confirm";
 import { todayInSaoPaulo } from "@/components/period/periodMeta";
-import { logAdminAction } from "@/lib/auditLog";
+import { adminWriteError, alreadyDecided, needsPassword } from "@/features/admin-finance/adminWrites";
+import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
 import { friendlyError } from "@/lib/friendlyError";
 import {
   AdminButton, AdminPage, DataTable, EmptyState, FilterSelect, IdentityCell, MoneyCell, Notice, Pager, ResultCount, SearchInput,
@@ -69,6 +70,7 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
   const shell = useAdminShell();
   const queryClient = useQueryClient();
   const { ask: askReason, dialog: reasonDialog } = useReason();
+  const sensitive = useSensitiveConfirm();
 
   const range = useMemo(() => {
     if (shell.period?.range) return shell.period.range;
@@ -187,7 +189,44 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
     void onReload();
   }, [queryClient, onReload]);
 
-  /* ── Recusar (um ou vários). Uma recusa por vez; a linha fica travada enquanto grava. ── */
+  /* ── Recusar (um ou vários) por `admin_reject_withdrawal`: o servidor confere a situação, devolve o saldo e audita.
+     Uma recusa por vez; a linha fica travada enquanto grava. Se o servidor pedir a senha, o resto da lista espera a
+     senha e segue com o mesmo motivo. ── */
+  const runReject = async (ids: string[], reason: string): Promise<void> => {
+    setBusy((prev) => new Set([...prev, ...ids]));
+    const out: RejectOutcome = { done: [], skipped: [], failed: [] };
+    let waiting: string[] = [];
+    try {
+      for (let i = 0; i < ids.length; i += 1) {
+        const id = ids[i];
+        const { error } = await supabase.rpc("admin_reject_withdrawal" as never, { _id: id, _reason: reason.slice(0, 500) } as never);
+        if (!error) out.done.push(id);
+        else if (needsPassword(error)) { waiting = ids.slice(i); break; }
+        else if (alreadyDecided(error)) out.skipped.push(id);
+        else out.failed.push({ id, message: adminWriteError(error, "Não foi possível recusar.") });
+      }
+    } finally {
+      setBusy((prev) => { const n = new Set(prev); ids.forEach((id) => n.delete(id)); return n; });
+    }
+    const decided = out.done.length + out.skipped.length + out.failed.length;
+    if (decided > 0) {
+      const sum = rejectSummary(out);
+      if (sum.kind === "success") toast.success(sum.text); else if (sum.kind === "warning") toast.warning(sum.text); else toast.error(sum.text);
+    }
+    // Os que falharam (ou esperam a senha) continuam marcados; os outros saem da seleção.
+    const keep = new Set([...out.failed.map((f) => f.id), ...waiting]);
+    setSelected((prev) => new Map([...prev].filter(([id]) => keep.has(id))));
+    if (keep.size === 0 && selecting) setSelecting(false);
+    if (out.done.length > 0 || out.skipped.length > 0) {
+      if (openId && (out.done.includes(openId) || out.skipped.includes(openId))) setOpenId(null);
+      afterChange();
+    }
+    if (waiting.length > 0) {
+      sensitive.confirm(waiting.length > 1 ? `Recusar ${waiting.length} saques e devolver os valores ao saldo dos sellers.` : "Recusar o saque e devolver o valor ao saldo do seller.",
+        () => runReject(waiting, reason));
+    }
+  };
+
   const rejectMany = async (list: WdItem[]) => {
     if (list.length === 0 || rejecting.current) return;
     rejecting.current = true;
@@ -206,58 +245,45 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
         label: "Motivo da recusa", minLength: 5, confirmLabel: many ? "Recusar saques" : "Recusar saque", tone: "danger",
       });
       if (!reason) return;
-      const ids = list.map((w) => w.id);
-      setBusy((prev) => new Set([...prev, ...ids]));
-      const out: RejectOutcome = { done: [], skipped: [], failed: [] };
-      try {
-        for (const id of ids) {
-          const { data, error } = await supabase.from("withdrawals")
-            .update({ status: "rejected", rejection_reason: reason.slice(0, 500), processed_by: user?.id ?? null })
-            .eq("id", id).eq("status", "pending").select("id");
-          if (error) out.failed.push({ id, message: friendlyError(error, "Não foi possível recusar.") });
-          else if (!data || data.length === 0) out.skipped.push(id);
-          else out.done.push(id);
-        }
-        await Promise.all(out.done.map((id) => logAdminAction("reject_withdrawal", "withdrawal", id, { reason, method: many ? "batch" : "single" })));
-      } finally {
-        setBusy((prev) => { const n = new Set(prev); ids.forEach((id) => n.delete(id)); return n; });
-      }
-      const sum = rejectSummary(out);
-      if (sum.kind === "success") toast.success(sum.text); else if (sum.kind === "warning") toast.warning(sum.text); else toast.error(sum.text);
-      // Os que falharam continuam marcados para tentar de novo; os outros saem da seleção.
-      const failed = new Set(out.failed.map((f) => f.id));
-      setSelected((prev) => new Map([...prev].filter(([id]) => failed.has(id))));
-      if (out.failed.length === 0 && selecting) setSelecting(false);
-      if (out.done.length > 0 || out.skipped.length > 0) {
-        if (openId && (out.done.includes(openId) || out.skipped.includes(openId))) setOpenId(null);
-        afterChange();
-      }
+      await runReject(list.map((w) => w.id), reason);
     } finally {
       rejecting.current = false;
     }
   };
 
-  /* ── Comprovante ── */
+  /* ── Comprovante: o arquivo sobe no bucket e `admin_set_withdrawal_proof` liga ao saque (e audita a troca). ── */
   const pickProof = (w: Withdrawal) => { proofTarget.current = w; proofInput.current?.click(); };
+  const linkProof = async (w: Withdrawal, path: string) => {
+    setBusy((prev) => new Set([...prev, w.id]));
+    try {
+      const { error } = await supabase.rpc("admin_set_withdrawal_proof" as never, { _id: w.id, _path: path } as never);
+      if (error && needsPassword(error)) {
+        sensitive.confirm(`Anexar o comprovante ao saque de ${money(w.amount)}.`, () => linkProof(w, path));
+        return;
+      }
+      if (error) { toast.error("O arquivo subiu, mas não foi possível ligar ao saque.", { description: adminWriteError(error, "Tente de novo em instantes.") }); return; }
+      toast.success(w.payment_proof_url ? "Comprovante trocado." : "Comprovante anexado.");
+      afterChange();
+    } finally {
+      setBusy((prev) => { const n = new Set(prev); n.delete(w.id); return n; });
+    }
+  };
   const uploadProof = async (w: Withdrawal, file: File) => {
     if (!user) { toast.error("Sessão expirada. Entre de novo."); return; }
     const problem = proofProblem(file);
     if (problem) { toast.error(problem); return; }
     if (busy.has(w.id)) return;
     setBusy((prev) => new Set([...prev, w.id]));
+    let path: string | null = null;
     try {
-      const path = `${w.id}/${Date.now()}-${file.name.replace(/[^\w.-]/g, "_")}`;
-      const { error: upErr } = await supabase.storage.from("withdrawal-proofs").upload(path, file, { upsert: true });
+      const candidate = `${w.id}/${Date.now()}-${file.name.replace(/[^\w.-]/g, "_")}`;
+      const { error: upErr } = await supabase.storage.from("withdrawal-proofs").upload(candidate, file, { upsert: true });
       if (upErr) { toast.error(friendlyError(upErr, "Não foi possível enviar o arquivo. Tente de novo.")); return; }
-      const { data, error } = await supabase.from("withdrawals").update({ payment_proof_url: path }).eq("id", w.id).select("id");
-      if (error) { toast.error(friendlyError(error, "O arquivo subiu, mas não foi possível ligar ao saque. Tente de novo.")); return; }
-      if (!data || data.length === 0) { toast.error("O arquivo subiu, mas o saque não foi atualizado. Atualize a tela e tente de novo."); return; }
-      await logAdminAction("upload_withdrawal_proof", "withdrawal", w.id, { path, replaced: w.payment_proof_url ?? null });
-      toast.success(w.payment_proof_url ? "Comprovante trocado." : "Comprovante anexado.");
-      afterChange();
+      path = candidate;
     } finally {
       setBusy((prev) => { const n = new Set(prev); n.delete(w.id); return n; });
     }
+    if (path) await linkProof(w, path);
   };
   const viewProof = async (path: string) => {
     // a janela é aberta antes da espera, senão o navegador trata como pop-up bloqueado
@@ -433,6 +459,7 @@ export default function AdminWithdrawalsTab({ withdrawals, profiles, onReload }:
       <AutoApprovalDialog sellerId={autoSeller} sellerName={autoSeller ? nameOf(autoSeller) : ""} config={autoSeller ? autoOf(autoSeller) : undefined}
         onClose={() => setAutoSeller(null)} onSaved={() => void autoQ.refetch()} />
       {reasonDialog}
+      {sensitive.dialog}
     </AdminPage>
   );
 }

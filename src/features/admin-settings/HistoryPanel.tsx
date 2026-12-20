@@ -7,9 +7,10 @@ import "./settings.css";
 type Filter = "all" | HistoryTopic;
 
 /**
- * Histórico das configurações numa ficha lateral: as mudanças de `get_admin_settings` e as de retenção
- * (`get_admin_reserve`) juntas, da mais nova para a mais antiga. Taxa em reembolso/MED e condições do cripto ainda
- * não vêm nessas funções (pedido ao coordenador): a ficha diz e leva para a Auditoria, onde tudo aparece.
+ * Histórico das configurações numa ficha lateral: as mudanças de `get_admin_settings` (inclusive taxa em reembolso,
+ * MED e chargeback e condições do cripto, com o nome do seller nas mudanças por seller) e as de retenção
+ * (`get_admin_reserve`) juntas, da mais nova para a mais antiga. O servidor manda as 20 últimas: o resto fica na
+ * Auditoria.
  */
 export function HistorySheet({ open, onClose, entries, reserveFailed }: { open: boolean; onClose: () => void; entries: HistoryEntry[]; reserveFailed?: boolean }) {
   const [filter, setFilter] = useState<Filter>("all");
@@ -39,7 +40,7 @@ export function HistorySheet({ open, onClose, entries, reserveFailed }: { open: 
       </SheetSection>
       <SheetSection>
         <Notice tone="info" action={shell.navigate ? { label: "Abrir Auditoria", onClick: () => { onClose(); shell.navigate?.("audit"); } } : undefined}>
-          Taxa em reembolso, MED e chargeback e as condições do saque em cripto ficam registradas na Auditoria.
+          Aqui ficam as 20 mudanças mais recentes. As mais antigas estão na Auditoria.
         </Notice>
       </SheetSection>
     </DetailSheet>

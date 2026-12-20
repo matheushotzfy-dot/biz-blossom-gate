@@ -51,6 +51,7 @@ import { TrailPanel } from "@/features/admin-antifraud/TrailPanel";
 import { SecurityFindingsPanel } from "@/features/admin-antifraud/SecurityFindingsPanel";
 import {
   blacklistWhen, checkBlacklistInput, clampPage, draftDirty, riskError, ruleLimit, draftFromRule, fmtWindow, levelReason, parseBlacklistPage, parseOverview, parseRules, ruleSentence, trailMatch, validateDraft,
+  RATE_HELP, blacklistFirstBlock, parseRadarPage, radarHasDisputes, riskRateOf,
   type RadarWindow, type VelocityRule,
 } from "@/features/admin-antifraud/antifraudModel";
 
@@ -826,5 +827,109 @@ describe("Aba Antifraude", () => {
     wrap(<AdminRiskComplianceTab />);
     expect(await screen.findByText("Nenhum seller em risco")).toBeTruthy();
     expect(screen.getByText("Todas ligadas")).toBeTruthy();
+  });
+});
+
+/* ───────── rodada 4: disputa aberta no radar, primeiro bloqueio e reabrir achado ───────── */
+
+describe("Antifraude com a rodada 4 do banco", () => {
+  const withDisputes = (id: string, over: Record<string, unknown> = {}) =>
+    seller(id, { open_disputes: 2, open_dispute_amount: 394, risk_rate: 4.29, ...over });
+  const summary4 = { ...radarSummary, open_disputes: 3, open_dispute_amount: 591 };
+
+  it("modelo: campos novos viram número, ausentes viram nulo, e a taxa que decide a faixa é a de risco", () => {
+    const novo = parseRadarPage({ items: [withDisputes("s1")], total: 1, summary: summary4 });
+    expect(novo.items[0]).toMatchObject({ open_disputes: 2, open_dispute_amount: 394, risk_rate: 4.29, cb_rate: 2.86 });
+    expect(radarHasDisputes(novo)).toBe(true);
+    expect(riskRateOf(novo.items[0])).toBe(4.29);
+    const antigo = parseRadarPage(radarPage([seller("s1")]));
+    expect(antigo.items[0]).toMatchObject({ open_disputes: null, open_dispute_amount: null, risk_rate: null });
+    expect(antigo.summary.open_disputes).toBeNull();
+    expect(radarHasDisputes(antigo)).toBe(false);
+    expect(riskRateOf(antigo.items[0])).toBe(2.86);
+    expect(levelReason(novo.items[0])).toBe("4 chargebacks e 2 vendas em disputa em 140 vendas pagas: 4,29%, acima do limite de 1,50%.");
+    expect(levelReason(antigo.items[0])).toBe("4 chargebacks em 140 vendas pagas: 2,86%, acima do limite de 1,50%.");
+  });
+
+  it("com os campos novos: coluna 'Em disputa', taxa de risco com a de chargeback embaixo e a linha que explica cada uma", async () => {
+    handlers.get_admin_chargeback_radar = () => ({ data: { items: [withDisputes("s1")], total: 1, summary: summary4 } });
+    wrap(<RadarHarness />);
+    await screen.findByText("Marina Duarte");
+    const table = within(screen.getByRole("table"));
+    expect(table.getByRole("columnheader", { name: "Em disputa" })).toBeTruthy();
+    expect(table.getByRole("columnheader", { name: "Taxa de risco" })).toBeTruthy();
+    expect(table.getAllByText("4,29%").length).toBeGreaterThan(0);
+    expect(table.getAllByText("chargeback 2,86%").length).toBeGreaterThan(0);
+    expect(table.getAllByText(/^R\$\s394,00$/).length).toBeGreaterThan(0);
+    expect(screen.getByText(RATE_HELP)).toBeTruthy();
+    expect(screen.getByText(/3 em disputa \(R\$\s591,00\)/)).toBeTruthy();
+    openRow("Abrir o radar de Marina Duarte");
+    const s = within(await screen.findByRole("dialog"));
+    expect(s.getByText(/Taxa de risco em 90 dias/)).toBeTruthy();
+    expect(s.getByText("Em disputa agora")).toBeTruthy();
+    expect(s.getByText(/2 \(R\$\s394,00\)/)).toBeTruthy();
+    expect(s.getByText("Taxa de chargeback")).toBeTruthy();
+    expect(s.getByText(/Venda em disputa aberta já conta/)).toBeTruthy();
+  });
+
+  it("sem os campos novos (banco antigo): sem coluna de disputa, só a taxa de chargeback", async () => {
+    handlers.get_admin_chargeback_radar = () => ({ data: radarPage([seller("s1")]) });
+    wrap(<RadarHarness />);
+    await screen.findByText("Marina Duarte");
+    const table = within(screen.getByRole("table"));
+    expect(table.queryByRole("columnheader", { name: "Em disputa" })).toBeNull();
+    expect(table.getByRole("columnheader", { name: "Taxa de chargeback" })).toBeTruthy();
+    expect(screen.queryByText(RATE_HELP)).toBeNull();
+    expect(screen.queryByText(/em disputa \(/)).toBeNull();
+    openRow("Abrir o radar de Marina Duarte");
+    const s = within(await screen.findByRole("dialog"));
+    expect(s.queryByText("Em disputa agora")).toBeNull();
+    expect(s.getByText(/Taxa de chargeback em 90 dias/)).toBeTruthy();
+  });
+
+  it("blacklist: 'Bloqueado em' usa o último bloqueio e a ficha mostra o primeiro quando é outro", async () => {
+    expect(blacklistFirstBlock({ created_at: "2026-01-02T15:00:00Z", updated_at: "2026-11-20T15:00:00Z" })).toBe("2026-01-02T15:00:00Z");
+    expect(blacklistFirstBlock({ created_at: "2026-11-20T15:00:00Z", updated_at: "2026-11-20T15:00:00.5Z" })).toBeNull();
+    expect(blacklistFirstBlock({ created_at: "2026-11-20T15:00:00Z", updated_at: "" })).toBeNull();
+    handlers.get_admin_blacklist_page = () => ({ data: blPage([entry("b1", { created_at: "2026-01-02T15:00:00Z", updated_at: "2026-11-20T15:00:00Z" })]) });
+    handlers.get_admin_fraud_trail = () => ({ data: trailPage([]) });
+    wrap(<BlacklistPanel onBlock={onBlock} />);
+    await screen.findByText("12345678901");
+    openRow("Abrir CPF 12345678901");
+    const s = within(await screen.findByRole("dialog"));
+    expect(s.getByText("Primeiro bloqueio em")).toBeTruthy();
+    expect(s.getAllByText(/02\/01\/2026/).length).toBeGreaterThan(0);
+  });
+
+  it("achado resolvido: 'Reabrir achado' pede motivo e senha e chama a função do servidor", async () => {
+    state.security_findings = { data: [finding("sf3", { title: "Achado resolvido", status: "resolved", resolved_at: "2026-11-21T12:00:00Z" })] };
+    handlers.admin_reopen_security_finding = () => ({ data: { id: "sf3", status: "analyzed" } });
+    askReason.mockResolvedValueOnce(null).mockResolvedValueOnce("A correção voltou a falhar");
+    wrap(<SecurityFindingsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Resolvidos/ }));
+    await screen.findByText("Achado resolvido");
+    openRow("Abrir o achado Achado resolvido");
+    const reopen = () => within(sheet()).getByRole("button", { name: "Reabrir achado" });
+    fireEvent.click(reopen());
+    await waitFor(() => expect(askReason).toHaveBeenCalledTimes(1));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(calls("admin_reopen_security_finding")).toHaveLength(0);
+    fireEvent.click(reopen());
+    await waitFor(() => expect(calls("admin_reopen_security_finding")).toEqual([{ _id: "sf3", _reason: "A correção voltou a falhar" }]));
+    expect(confirmSpy).toHaveBeenCalledWith('Reabrir o achado "Achado resolvido".');
+    expect(writes).toHaveLength(0);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Achado reaberto. Ele volta para Pendentes."));
+  });
+
+  it("reabrir: função que ainda não existe no banco avisa que nada mudou", async () => {
+    state.security_findings = { data: [finding("sf3", { title: "Achado resolvido", status: "resolved", resolved_at: "2026-11-21T12:00:00Z" })] };
+    handlers.admin_reopen_security_finding = () => ({ error: { code: "PGRST202", message: "Could not find the function public.admin_reopen_security_finding" } });
+    askReason.mockResolvedValueOnce("A correção voltou a falhar");
+    wrap(<SecurityFindingsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Resolvidos/ }));
+    await screen.findByText("Achado resolvido");
+    openRow("Abrir o achado Achado resolvido");
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Reabrir achado" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Não foi possível reabrir o achado.", { description: "Esta ação ainda não está disponível no servidor. Nada mudou." }));
   });
 });

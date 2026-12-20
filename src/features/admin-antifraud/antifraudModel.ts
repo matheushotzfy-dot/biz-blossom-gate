@@ -96,17 +96,37 @@ export const parseBlacklistPage = (raw: unknown) => page<BlacklistItem, Blacklis
 
 export type RadarLevel = "high" | "watch" | "ok" | "few";
 export type RadarFilter = RadarLevel | "all";
+/**
+ * Uma linha do radar. Desde `20261223010000` o servidor manda também as vendas em disputa aberta (`open_disputes`,
+ * `open_dispute_amount`) e `risk_rate` = (chargebacks + em disputa) ÷ vendas, que decide a faixa; `cb_rate` continua
+ * só chargeback. Antes dela esses três vêm `null` e a tela mostra só a taxa de chargeback.
+ */
 export interface RadarItem {
   user_id: string; full_name: string | null; email: string | null; frozen: boolean; sales: number; chargebacks: number; refunds: number;
   chargeback_amount: number; cb_rate: number; refund_rate: number; level: RadarLevel;
+  open_disputes: number | null; open_dispute_amount: number | null; risk_rate: number | null;
 }
-export interface RadarSummary { sellers: number; high: number; watch: number; ok: number; few: number; sales: number; chargebacks: number; chargeback_amount: number }
+export interface RadarSummary {
+  sellers: number; high: number; watch: number; ok: number; few: number; sales: number; chargebacks: number; chargeback_amount: number;
+  open_disputes: number | null; open_dispute_amount: number | null;
+}
 const LEVELS: RadarLevel[] = ["high", "watch", "ok", "few"];
+const numOrNull = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 export const parseRadarPage = (raw: unknown) => page<RadarItem, RadarSummary>(raw,
   (r) => ({ user_id: str(r.user_id), full_name: strOrNull(r.full_name), email: strOrNull(r.email), frozen: r.frozen === true, sales: num(r.sales),
     chargebacks: num(r.chargebacks), refunds: num(r.refunds), chargeback_amount: num(r.chargeback_amount), cb_rate: num(r.cb_rate), refund_rate: num(r.refund_rate),
-    level: LEVELS.includes(r.level as RadarLevel) ? (r.level as RadarLevel) : "few" }),
-  (s) => ({ sellers: num(s.sellers), high: num(s.high), watch: num(s.watch), ok: num(s.ok), few: num(s.few), sales: num(s.sales), chargebacks: num(s.chargebacks), chargeback_amount: num(s.chargeback_amount) }));
+    level: LEVELS.includes(r.level as RadarLevel) ? (r.level as RadarLevel) : "few",
+    open_disputes: numOrNull(r.open_disputes), open_dispute_amount: numOrNull(r.open_dispute_amount), risk_rate: numOrNull(r.risk_rate) }),
+  (s) => ({ sellers: num(s.sellers), high: num(s.high), watch: num(s.watch), ok: num(s.ok), few: num(s.few), sales: num(s.sales), chargebacks: num(s.chargebacks),
+    chargeback_amount: num(s.chargeback_amount), open_disputes: numOrNull(s.open_disputes), open_dispute_amount: numOrNull(s.open_dispute_amount) }));
+
+/** O servidor já conta disputa aberta (rodada 4 aplicada)? Basta um sinal na página: linha com `risk_rate` ou resumo com `open_disputes`. */
+export const radarHasDisputes = (p: { items: Pick<RadarItem, "risk_rate">[]; summary: Pick<RadarSummary, "open_disputes"> } | undefined) =>
+  !!p && (p.summary.open_disputes !== null || p.items.some((i) => i.risk_rate !== null));
+/** A taxa que decide a faixa: a de risco quando o servidor a manda, senão a de chargeback. */
+export const riskRateOf = (i: Pick<RadarItem, "risk_rate" | "cb_rate">) => i.risk_rate ?? i.cb_rate;
+/** As duas taxas numa linha, para a tela explicar o que cada uma conta. */
+export const RATE_HELP = "Taxa de risco: chargebacks e vendas em disputa aberta sobre as vendas pagas; é ela que define a faixa. Taxa de chargeback: só os chargebacks.";
 
 export const levelLabel = (l: RadarLevel) => ({ high: "Em risco", watch: "Atenção", ok: "Em dia", few: "Poucas vendas" })[l];
 export const levelTone = (l: RadarLevel): "bad" | "warn" | "good" | "neutral" => ({ high: "bad", watch: "warn", ok: "good", few: "neutral" } as const)[l];
@@ -115,12 +135,25 @@ export const pct = (n: number) => `${n.toLocaleString("pt-BR", { minimumFraction
 export const plural = (n: number, one: string, many: string) => `${n.toLocaleString("pt-BR")} ${n === 1 ? one : many}`;
 
 /** Frase que explica por que o seller está nessa faixa (a tela nunca mostra só a cor). */
-export function levelReason(i: Pick<RadarItem, "level" | "chargebacks" | "sales" | "cb_rate">): string {
-  const base = `${plural(i.chargebacks, "chargeback", "chargebacks")} em ${plural(i.sales, "venda paga", "vendas pagas")}`;
+export function levelReason(i: Pick<RadarItem, "level" | "chargebacks" | "sales" | "cb_rate"> & Partial<Pick<RadarItem, "open_disputes" | "risk_rate">>): string {
+  const withDisputes = i.risk_rate !== null && i.risk_rate !== undefined;
+  const open = i.open_disputes ?? 0;
+  const counted = withDisputes && open > 0
+    ? `${plural(i.chargebacks, "chargeback", "chargebacks")} e ${plural(open, "venda em disputa", "vendas em disputa")}`
+    : plural(i.chargebacks, "chargeback", "chargebacks");
+  const base = `${counted} em ${plural(i.sales, "venda paga", "vendas pagas")}`;
+  const rate = withDisputes ? (i.risk_rate as number) : i.cb_rate;
   if (i.level === "few") return `${base}. Com menos de ${RADAR_MIN_SALES} vendas a taxa não diz nada ainda.`;
-  if (i.level === "high") return `${base}: ${pct(i.cb_rate)}, acima do limite de ${pct(RADAR_HIGH)}.`;
-  if (i.level === "watch") return `${base}: ${pct(i.cb_rate)}, acima de ${pct(RADAR_WATCH)}.`;
-  return `${base}: ${pct(i.cb_rate)}.`;
+  if (i.level === "high") return `${base}: ${pct(rate)}, acima do limite de ${pct(RADAR_HIGH)}.`;
+  if (i.level === "watch") return `${base}: ${pct(rate)}, acima de ${pct(RADAR_WATCH)}.`;
+  return `${base}: ${pct(rate)}.`;
+}
+
+/** Data do primeiro bloqueio, quando o dado já foi removido ou reativado depois (mais de um minuto entre as duas datas). */
+export function blacklistFirstBlock(b: Pick<BlacklistItem, "created_at" | "updated_at">): string | null {
+  if (!b.updated_at || !b.created_at) return null;
+  const gap = new Date(b.updated_at).getTime() - new Date(b.created_at).getTime();
+  return Number.isFinite(gap) && gap > 60_000 ? b.created_at : null;
 }
 
 /* ───────── velocity ───────── */

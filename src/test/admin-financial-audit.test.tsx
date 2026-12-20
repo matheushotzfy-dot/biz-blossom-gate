@@ -187,25 +187,44 @@ describe("Análise de risco por IA", () => {
 });
 
 describe("Permissões por cargo", () => {
-  it("liberar pede a senha antes de gravar; retirar grava direto", async () => {
+  const giveReason = async (title: RegExp, text: string) => {
+    const dialog = await screen.findByRole("dialog", { name: title });
+    fireEvent.change(within(dialog).getByLabelText("Motivo (fica na auditoria)"), { target: { value: text } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
+  };
+
+  it("liberar e retirar pedem motivo e senha e passam pela função do servidor (sem escrita direta)", async () => {
+    state.perms = { data: [{ role: "manager", permission: "balance_adjust_request", allowed: true }] };
+    rpc.mockResolvedValue({ data: {}, error: null });
     renderTab(); goto("Permissões por cargo");
-    const sw = await screen.findByRole("switch", { name: "Pedir ajuste de saldo, Funcionário" });
-    fireEvent.click(sw);
+    fireEvent.click(await screen.findByRole("switch", { name: "Pedir ajuste de saldo, Funcionário" }));
+    await giveReason(/^Liberar "Pedir ajuste de saldo" para funcionários/, "Equipe nova de suporte");
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith("admin_set_financial_permission", { _role: "employee", _permission: "balance_adjust_request", _allowed: true, _reason: "Equipe nova de suporte" }));
     expect(confirmSpy.mock.calls[0][0]).toContain("Liberar");
-    await waitFor(() => expect(upserts[0]).toMatchObject({ role: "employee", permission: "balance_adjust_request", allowed: true }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Permissão liberada."));
     confirmSpy.mockClear();
     fireEvent.click(screen.getByRole("switch", { name: "Pedir ajuste de saldo, Gerente" }));
-    await waitFor(() => expect(upserts[1]).toMatchObject({ role: "manager", allowed: false }));
+    await giveReason(/^Retirar "Pedir ajuste de saldo" de gerentes/, "Gerente saiu da empresa");
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith("admin_set_financial_permission", { _role: "manager", _permission: "balance_adjust_request", _allowed: false, _reason: "Gerente saiu da empresa" }));
+    expect(confirmSpy.mock.calls[0][0]).toContain("Retirar");
+    expect(upserts).toHaveLength(0);
+  });
+
+  it("cancelar o motivo não pede senha nem chama o servidor", async () => {
+    renderTab(); goto("Permissões por cargo");
+    fireEvent.click(await screen.findByRole("switch", { name: "Pedir ajuste de saldo, Funcionário" }));
+    const dialog = await screen.findByRole("dialog", { name: /^Liberar/ });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Liberar/ })).toBeNull());
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 
-  it("falha ao salvar diz que nada mudou", async () => {
-    state.upsert = { error: { message: "denied" } };
+  it("falha ao salvar diz que nada mudou, com a frase do servidor", async () => {
+    rpc.mockImplementation(async (name: string) => (name === "admin_set_financial_permission" ? { data: null, error: { message: "nada a mudar: a permissão já está assim" } } : { data: null, error: null }));
     renderTab(); goto("Permissões por cargo");
     fireEvent.click(await screen.findByRole("switch", { name: "Pedir ajuste de saldo, Funcionário" }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(String(vi.mocked(toast.error).mock.calls[0][0])).toContain("Nada mudou");
+    await giveReason(/^Liberar/, "Equipe nova de suporte");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Não foi possível salvar a permissão. Nada mudou.", { description: "Nada a mudar: a permissão já está assim." }));
   });
 
   it("erro ao carregar não mostra tudo desligado como se fosse o estado real", async () => {
@@ -215,3 +234,4 @@ describe("Permissões por cargo", () => {
     expect(screen.queryByRole("switch")).toBeNull();
   });
 });
+    expect(rpc).not.toHaveBeenCalledWith("admin_set_financial_permission", expect.anything());

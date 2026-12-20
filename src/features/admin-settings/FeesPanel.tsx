@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { RotateCcw } from "lucide-react";
+import { Percent, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { AdminButton, SettingGroup, SettingRow, count } from "@/features/admin-ui";
-import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
 import { friendlyError } from "@/lib/friendlyError";
 import { ReasonDialog } from "./ReasonDialog";
 import { SETTINGS_KEY, callRpc } from "./settingsApi";
@@ -31,12 +30,15 @@ function FeeInput({ fee, row, value, onChange, error, disabled }: { fee: FeeLine
 
 /**
  * Taxas da plataforma: uma linha por forma de pagamento (percentual e fixo lado a lado) e a taxa de saque.
- * Salva o conjunto de uma vez: uma senha e uma chamada `admin_set_platform_fee` por taxa que mudou, na ordem da tela.
- * A função do banco não recebe motivo, então a tela não pede (pedido ao coordenador).
+ * Salva o conjunto de uma vez: UM motivo e uma senha, e uma chamada `admin_set_platform_fee(_id, _value, _reason)` por
+ * taxa que mudou, na ordem da tela, todas com o mesmo motivo (vai para a auditoria e o histórico de cada uma).
  */
 export function FeesPanel({ data, onOpenExceptions }: { data: SettingsData; onOpenExceptions?: () => void }) {
   const qc = useQueryClient();
-  const sensitive = useSensitiveConfirm("Confirme sua senha");
+  // O que vai ser salvo, guardado ao abrir o popup: a lista não muda enquanto ele fecha (os dados relidos zeram o rascunho).
+  const [pending, setPending] = useState<ReturnType<typeof checkFeeDraft>["changes"] | null>(null);
+  const [lastPending, setLastPending] = useState<ReturnType<typeof checkFeeDraft>["changes"]>([]);
+  const ask = pending ?? lastPending;
   const rows = useMemo(() => feeRows(data.fees), [data.fees]);
   const initial = useMemo(() => feeDraft(data.fees), [data.fees]);
   const [draft, setDraft] = useState(initial);
@@ -52,28 +54,36 @@ export function FeesPanel({ data, onOpenExceptions }: { data: SettingsData; onOp
   const set = (id: string, v: string) => { setDraft((d) => ({ ...d, [id]: v })); setFailure(null); };
   const n = data.individualFeeSellers;
 
+  const list = ask.map(feeChangeText).join("; ");
+  const withdrawal = ask.some((c) => c.fee.name === "Taxa de Saque");
+  const scopeText = `${withdrawal ? "A taxa de saque vale para os próximos saques; as outras" : "Vale"} para os sellers sem taxa própria.`;
+
   const save = () => {
     setShown(true); setFailure(null);
     if (invalid || changes.length === 0) return;
-    const list = changes.map(feeChangeText).join("; ");
-    const withdrawal = changes.some((c) => c.fee.name === "Taxa de Saque");
-    sensitive.confirm(`${list}. ${withdrawal ? "A taxa de saque vale para os próximos saques; as outras" : "Vale"} para os sellers sem taxa própria.`, async () => {
-      setBusy(true);
-      const done: string[] = [];
-      try {
-        for (const c of changes) {
-          await callRpc("admin_set_platform_fee", { _id: c.fee.id, _value: c.to });
-          done.push(feeChangeText(c));
-        }
-        toast.success(changes.length === 1 ? "Taxa salva." : `${changes.length} taxas salvas.`);
-      } catch (e) {
-        const why = friendlyError(e, "Não foi possível salvar.");
-        setFailure(done.length === 0 ? `${why} Nada mudou.` : `${why} Ficaram salvas: ${done.join("; ")}. As outras não mudaram.`);
-      } finally {
-        setBusy(false);
-        await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+    setPending(changes); setLastPending(changes);
+  };
+
+  /**
+   * Uma chamada por taxa. Nada salvo: o erro sobe e o popup mostra a mensagem do servidor (dá para tentar de novo).
+   * Parte salva: o popup fecha e o pé do grupo diz o que ficou salvo e o que não mudou.
+   */
+  const run = async (reason: string) => {
+    setBusy(true);
+    const done: string[] = [];
+    try {
+      for (const c of ask) {
+        await callRpc("admin_set_platform_fee", { _id: c.fee.id, _value: c.to, _reason: reason });
+        done.push(feeChangeText(c));
       }
-    });
+      toast.success(ask.length === 1 ? "Taxa salva." : `${ask.length} taxas salvas.`);
+    } catch (e) {
+      if (done.length === 0) throw e;
+      setFailure(`${friendlyError(e, "Não foi possível salvar.")} Ficaram salvas: ${done.join("; ")}. As outras não mudaram.`);
+    } finally {
+      setBusy(false);
+      await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+    }
   };
 
   return (
@@ -105,7 +115,13 @@ export function FeesPanel({ data, onOpenExceptions }: { data: SettingsData; onOp
           );
         })}
       </SettingGroup>
-      {sensitive.dialog}
+      <ReasonDialog open={!!pending} onClose={() => setPending(null)} icon={<Percent className="h-5 w-5" />}
+        title={ask.length === 1 ? "Salvar a taxa?" : `Salvar ${ask.length} taxas?`} subtitle={ask.length === 1 ? undefined : "Um motivo vale para todas as mudanças."}
+        confirmLabel={ask.length === 1 ? "Salvar taxa" : "Salvar taxas"} reason="required" presets={REASON_PRESETS.platformFees}
+        confirmText={`${list}. ${scopeText}`} onSubmit={run}>
+        <ul className="cfg-changes">{ask.map((c) => <li key={c.fee.id}>{feeChangeText(c)}</li>)}</ul>
+        <p className="text-[13.5px] leading-relaxed text-muted-foreground">{scopeText}</p>
+      </ReasonDialog>
     </>
   );
 }

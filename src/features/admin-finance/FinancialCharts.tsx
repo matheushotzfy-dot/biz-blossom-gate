@@ -19,15 +19,19 @@ export function useFinancialSeries(from: string, to: string, seller?: string, ac
   });
 }
 
-type Measure = "entradas" | "taxas";
-const NAMES: Record<Measure, string> = { entradas: "Entradas", taxas: "Taxas" };
+type Measure = "entradas" | "taxas" | "saidas";
+const NAMES: Record<Measure, string> = { entradas: "Entradas", taxas: "Taxas", saidas: "Saídas" };
+
+/** O que entra em "Saídas": com adquirente escolhida o servidor deixa os saques de fora (`withdrawals_included: false`). */
+export const outflowsText = (withdrawals: boolean | undefined) =>
+  withdrawals === false ? "Reembolsos, chargebacks e MED perdido. Os saques ficam de fora: não têm adquirente." : "Reembolsos, chargebacks, MED perdido e saques pagos.";
 const INK = "hsl(var(--foreground))";
 const SOFT = "hsl(var(--muted-foreground))";
 const AXIS = { fontSize: 12, stroke: SOFT, tickLine: false, axisLine: false } as const;
 const compact = (v: number) => v.toLocaleString("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
 
-interface TipProps { active?: boolean; payload?: Array<{ payload?: Record<string, unknown> }> }
-function Tip({ active, payload }: TipProps) {
+interface TipProps { active?: boolean; payload?: Array<{ payload?: Record<string, unknown> }>; showOut?: boolean }
+function Tip({ active, payload, showOut }: TipProps) {
   if (!active || !payload?.length) return null;
   const row = payload[0].payload ?? {};
   return (
@@ -35,35 +39,42 @@ function Tip({ active, payload }: TipProps) {
       <p>{dayLabel(String(row.day ?? ""))}</p>
       <p><span>Entradas</span><b>{money(Number(row.entradas ?? 0))}</b></p>
       <p><span>Taxas</span><b>{money(Number(row.taxas ?? 0))}</b></p>
+      {showOut && <p><span>Saídas</span><b>{money(Number(row.saidas ?? 0))}</b></p>}
     </div>
   );
 }
 
 /**
- * Um gráfico, uma medida por vez (Entradas ou Taxas), em tinta. Saques e reembolsos saíram do gráfico: o "Saídas"
- * antigo somava tipos de lançamento que não existem e contava saque com outra regra que os números (bug 13).
+ * Um gráfico, uma medida por vez (Entradas, Taxas ou Saídas), em tinta. "Saídas" só aparece com o servidor novo
+ * (`withdrawals_included` presente): o antigo somava tipos de lançamento que não existem (bug 13). A descrição diz se
+ * os saques entraram.
  */
 export function FinancialChart({ q }: { q: ReturnType<typeof useFinancialSeries> }) {
   const [measure, setMeasure] = useState<Measure>("entradas");
   const days = q.data?.days ?? [];
   const rows = days.map((d) => ({ ...d, label: `${d.day.slice(8, 10)}/${d.day.slice(5, 7)}` }));
-  const empty = rows.every((r) => Number(r[measure]) === 0);
+  const hasOut = typeof q.data?.withdrawals_included === "boolean";
+  const shown: Measure = measure === "saidas" && !hasOut ? "entradas" : measure;
+  const empty = rows.every((r) => Number(r[shown]) === 0);
+  const span = rows.length > 0 ? `${dayLabel(rows[0].day)} a ${dayLabel(rows[rows.length - 1].day)}.` : "";
+  const description = shown === "saidas" ? `${outflowsText(q.data?.withdrawals_included)}${span ? ` ${span}` : ""}` : span || undefined;
+  const options: { value: Measure; label: string }[] = [{ value: "entradas", label: "Entradas" }, { value: "taxas", label: "Taxas" }, ...(hasOut ? [{ value: "saidas" as const, label: "Saídas" }] : [])];
   return (
-    <Section boxed title={`${NAMES[measure]} por dia`}
-      description={rows.length > 0 ? `${dayLabel(rows[0].day)} a ${dayLabel(rows[rows.length - 1].day)}.` : undefined}
-      action={<Segmented<Measure> label="Medida do gráfico" value={measure} onChange={setMeasure} options={[{ value: "entradas", label: "Entradas" }, { value: "taxas", label: "Taxas" }]} />}>
+    <Section boxed title={`${NAMES[shown]} por dia`}
+      description={description}
+      action={<Segmented<Measure> label="Medida do gráfico" value={shown} onChange={setMeasure} options={options} />}>
       {q.isError ? <ErrorState title="Não foi possível carregar o gráfico." text={friendlyError(q.error, "Tente de novo em instantes.")} onRetry={() => void q.refetch()} retrying={q.isFetching} />
         : q.isPending ? <SkeletonRows rows={4} label="Carregando o gráfico" />
           : (
-            <div className="au-chart" role="img" aria-label={`${NAMES[measure]} por dia${empty ? ", sem movimento" : ""}`}>
-              {empty ? <p className="au-empty-text" style={{ paddingTop: 110, textAlign: "center" }}>Sem {measure === "entradas" ? "entradas" : "taxas"} no período.</p> : (
+            <div className="au-chart" role="img" aria-label={`${NAMES[shown]} por dia${empty ? ", sem movimento" : ""}`}>
+              {empty ? <p className="au-empty-text" style={{ paddingTop: 110, textAlign: "center" }}>Sem {NAMES[shown].toLowerCase()} no período.</p> : (
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={rows} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
                     <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
                     <XAxis dataKey="label" minTickGap={28} {...AXIS} />
                     <YAxis width={48} tickFormatter={compact} {...AXIS} />
-                    <Tooltip content={<Tip />} cursor={{ stroke: SOFT, strokeDasharray: "3 3" }} />
-                    <Area type="monotone" dataKey={measure} stroke={INK} strokeWidth={2} fill={INK} fillOpacity={0.06} dot={rows.length <= 3 ? { r: 4, fill: INK, strokeWidth: 0 } : false}
+                    <Tooltip content={<Tip showOut={hasOut} />} cursor={{ stroke: SOFT, strokeDasharray: "3 3" }} />
+                    <Area type="monotone" dataKey={shown} stroke={INK} strokeWidth={2} fill={INK} fillOpacity={0.06} dot={rows.length <= 3 ? { r: 4, fill: INK, strokeWidth: 0 } : false}
                       activeDot={{ r: 5, fill: INK, stroke: "hsl(var(--card))", strokeWidth: 2 }} isAnimationActive={false} />
                   </AreaChart>
                 </ResponsiveContainer>

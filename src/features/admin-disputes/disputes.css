@@ -31,3 +31,10 @@
 .dsp-plan ul { margin: 0; padding-left: 18px; list-style: disc; }
 .dsp-plan li { font-size: 13.5px; line-height: 1.5; color: var(--au-ink); }
 .dsp-plan li + li { margin-top: 2px; }
+
+/* Números da venda no popup de decisão: rótulo à esquerda, valor à direita. */
+.dsp-nums { margin: 0; display: grid; gap: 6px; }
+.dsp-nums > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.dsp-nums dt { font-size: 13.5px; color: var(--au-soft); }
+.dsp-nums dd { margin: 0; font-size: 13.5px; color: var(--au-ink); font-variant-numeric: tabular-nums; text-align: right; }
+.dsp-nums > div[data-strong="true"] dt, .dsp-nums > div[data-strong="true"] dd { color: var(--au-ink); font-weight: 700; }

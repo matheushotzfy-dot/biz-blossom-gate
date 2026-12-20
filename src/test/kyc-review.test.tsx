@@ -50,13 +50,14 @@ vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
 
 import { toast } from "sonner";
 import KycCenter from "@/features/admin-kyc/KycCenter";
+import { SellerKycDocs } from "@/features/kyc/SellerKycDocs";
 import { isKycPending } from "@/features/staff/staffActions";
 import {
-  duplicateGroups, formatBytes, formatDocNumber, formatPhone, missingTypes, parseDocuments, parseQueue, parseReview,
+  duplicateGroups, formatBytes, formatDocNumber, formatPhone, missingTypes, parseDocuments, parseQueue, parseReview, parseSellerDocs,
   reasonProblem, reviewActionError, reviewOpenError, waitingLabel,
 } from "@/features/kyc/kycReviewModel";
 import {
-  approvalPhrase, checklist, decisionError, managerOptions, managerOutcome, nextPending, pageAfterShrink, presetsFor, searchHelp,
+  approvalPhrase, checklist, decisionError, isStaleDecision, managerOptions, managerOutcome, nextPending, pageAfterShrink, presetsFor, searchHelp,
 } from "@/features/admin-kyc/kycAdmin";
 
 /* ───────── dados ───────── */
@@ -74,7 +75,7 @@ const item = (over: Record<string, unknown> = {}) => ({
 const item2 = () => item({ user_id: S2, full_name: "Moda Rápida LTDA", email: "contato@moda.com", document_type: "cnpj", document_number_masked: "12.***.***/0001-90", submitted_at: ago(5), documents_required: 4, documents_uploaded: 4 });
 const queue = (items: unknown[], over: Record<string, unknown> = {}) => ({
   items, total: items.length,
-  summary: { pending_review: 2, pending: 1, rejected: 1, approved: 7, oldest_waiting_at: ago(50), decided_7d: 4, approved_7d: 3 }, ...over,
+  summary: { pending_review: 2, pending: 1, rejected: 1, approved: 7, blocked: 2, all: 13, oldest_waiting_at: ago(50), decided_7d: 4, approved_7d: 3 }, ...over,
 });
 const doc = (type: string, over: Record<string, unknown> = {}) => ({ type, name: `${type}_ab12.jpg`, path: `${S1}/${type}_ab12.jpg`, size: 900000, mime: "image/jpeg", etag: `e-${type}`, uploaded_at: ago(51), ...over });
 const seller = { user_id: S1, full_name: "Juliana Prado", email: "juliana@exemplo.com", phone: "5544998887766", document_type: "cpf", document_number: "32145698709", account_status: "pending_review", created_at: ago(200), last_login_at: ago(2), street: "Rua A", street_number: "10", city: "Maringá", state: "PR", zip_code: "87020-180" };
@@ -124,6 +125,17 @@ describe("modelo da análise de verificação", () => {
     expect(p.summary.pendingReview).toBe(2);
     expect(parseQueue(null)).toMatchObject({ items: [], total: 0 });
     expect(parseQueue({ items: [{ user_id: "b", document_type: "cnpj" }] }).items[0].required).toBe(4);
+    // servidor sem `blocked`/`all`: fica sem número, não vira 0
+    expect(p.summary.all).toBeNull();
+    expect(parseQueue(queue([])).summary).toMatchObject({ blocked: 2, all: 13 });
+  });
+
+  it("lê os documentos da ficha do seller só com o documento mascarado", () => {
+    const d = parseSellerDocs({ seller: { user_id: "a", full_name: "Ana", account_status: "approved", document_type: "cnpj", document_number_masked: "12.***.***/0001-90", document_number: "12345678000190" }, documents: [doc("front")], required: ["front", "back", "selfie", "cnpj_card"], is_admin: true });
+    expect(d.seller).toEqual({ userId: "a", fullName: "Ana", status: "approved", documentType: "cnpj", documentMasked: "12.***.***/0001-90", rejectionReason: null });
+    expect(JSON.stringify(d)).not.toContain("12345678000190");
+    expect(d.required).toHaveLength(4);
+    expect(d.documents).toHaveLength(1);
   });
 
   it("lê a ficha e só aceita tipos de documento conhecidos", () => {
@@ -181,6 +193,10 @@ describe("modelo da análise de verificação", () => {
     expect(reviewActionError({ message: "target is not seller" })).toMatch(/equipe/);
     expect(reviewActionError({ message: "boom" })).toBe("Não foi possível concluir. Tente de novo.");
     expect(decisionError({ message: "Could not find the function public.admin_approve_seller_decision" })).toMatch(/ainda não está no servidor/);
+    expect(isStaleDecision({ message: "Esta conta não está mais esperando análise", hint: "not pending" })).toBe(true);
+    expect(isStaleDecision({ message: "x", hint: "not pending" })).toBe(true);
+    expect(isStaleDecision({ message: "boom" })).toBe(false);
+    expect(decisionError({ message: "Esta conta não está mais esperando análise" })).toBe("Esta conta não está mais esperando análise. A fila foi atualizada.");
   });
 
   it("erro ao abrir a ficha diz o que houve e não gasta aberturas no limite (bug 10)", () => {
@@ -241,9 +257,10 @@ describe("regras da aba Verificações", () => {
     expect(nextPending(items, S1)?.userId).toBe(S2);
     expect(nextPending(items, S2)?.userId).toBe(S1);
     expect(nextPending(items.slice(0, 1), S1)).toBeNull();
-    // bug 6: número completo não acha ninguém, e a tela diz isso
-    expect(searchHelp("321.456.987-09")).toMatch(/número completo/);
-    expect(searchHelp("1234")).toMatch(/3 primeiros/);
+    // número completo agora é comparado com o documento de verdade; parte do número só com os dígitos à mostra
+    expect(searchHelp("321.456.987-09")).toBe("Nenhuma conta com esse CPF. Confira os números.");
+    expect(searchHelp("12.345.678/0001-90")).toBe("Nenhuma conta com esse CNPJ. Confira os números.");
+    expect(searchHelp("1234")).toMatch(/Digite o CPF ou o CNPJ inteiro/);
     expect(searchHelp("juliana")).toMatch(/nome ou o e-mail/);
     expect(presetsFor("cpf").some((p) => /CNPJ/.test(p))).toBe(false);
     expect(presetsFor("cnpj").some((p) => /CNPJ/.test(p))).toBe(true);
@@ -265,11 +282,11 @@ describe("Verificações do admin", () => {
     handlers.get_admin_kyc_queue = () => ({ data: queue([item({ documents_uploaded: 2 })]), error: null });
     wrap(<KycCenter />);
     expect(await screen.findByText("Juliana Prado")).toBeInTheDocument();
-    expect(screen.getByText("2 de 3 arquivos")).toBeInTheDocument();
+    expect(screen.getByText("2 de 3 documentos")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Em análise 2" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: "Reprovadas 1" })).toBeInTheDocument();
-    // "Todas" inclui bloqueadas, que o resumo não conta (bug 14): sem número em vez de um número errado
-    expect(screen.getByRole("tab", { name: "Todas" })).toBeInTheDocument();
+    // "Todas" = summary.all, que inclui as bloqueadas (bug 14)
+    expect(screen.getByRole("tab", { name: "Todas 13" })).toBeInTheDocument();
     expect(calls("get_admin_kyc_queue")[0]).toEqual({ _status: "pending_review", _search: null, _page: 1, _page_size: 25 });
     expect(screen.getByRole("heading", { level: 1, name: "Verificações" })).toBeInTheDocument();
   });
@@ -283,13 +300,15 @@ describe("Verificações do admin", () => {
     await waitFor(() => expect(calls("get_admin_kyc_queue").some((c) => c._search === "juliana")).toBe(true), { timeout: 2000 });
   });
 
-  it("busca por número completo explica por que não achou (bug 6)", async () => {
+  it("busca por número completo vai para o servidor e, sem resultado, diz para conferir os números (bug 6)", async () => {
     handlers.get_admin_kyc_queue = (a) => ({ data: a._search ? queue([]) : queue([item()]), error: null });
     wrap(<KycCenter />);
     await screen.findByText("Juliana Prado");
+    expect(screen.getByPlaceholderText("Nome, e-mail, CPF ou CNPJ")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Buscar verificação"), { target: { value: "32145698709" } });
     expect(await screen.findByText("Ninguém com essa busca", {}, { timeout: 2000 })).toBeInTheDocument();
-    expect(screen.getByText(/ainda não acha pelo número completo/)).toBeInTheDocument();
+    expect(calls("get_admin_kyc_queue").at(-1)).toMatchObject({ _search: "32145698709" });
+    expect(screen.getByText("Nenhuma conta com esse CPF. Confira os números.")).toBeInTheDocument();
   });
 
   it("falha sem dados mostra erro com nova tentativa; falha com dados mantém a lista", async () => {
@@ -425,7 +444,7 @@ describe("Verificações do admin", () => {
     const pop = await screen.findByRole("dialog", { name: "Aprovar a verificação de Juliana Prado?" });
     await waitFor(() => expect(within(pop).getByRole("combobox", { name: "Gerente da carteira" })).toHaveTextContent("Gerente padrão: Ana Gerente"));
     fireEvent.click(within(pop).getByRole("button", { name: "Aprovar verificação" }));
-    expect(await within(pop).findByText("Esta conta não está mais esperando análise. Atualize a fila.")).toBeInTheDocument();
+    expect(await within(pop).findByText("Esta conta não está mais esperando análise. A fila foi atualizada.")).toBeInTheDocument();
   });
 
   it("reprovar exige motivo; o modelo pronto vai inteiro; só modelos do tipo de conta", async () => {
@@ -440,21 +459,26 @@ describe("Verificações do admin", () => {
     expect(calls("admin_reject_kyc")).toHaveLength(0);
     fireEvent.click(within(pop).getByRole("button", { name: "A foto do documento está ilegível ou cortada" }));
     fireEvent.click(within(pop).getByRole("button", { name: "Reprovar e avisar o seller" }));
-    await waitFor(() => expect(calls("admin_reject_kyc")).toEqual([{ _user_id: S1, _reason: expect.stringMatching(/^A foto do documento está ilegível ou cortada\. Envie uma foto nítida/) }]));
+    await waitFor(() => expect(calls("admin_reject_kyc")).toEqual([{ _user_id: S1, _reason: expect.stringMatching(/^A foto do documento está ilegível ou cortada\. Envie uma foto nítida/), _expected_status: "pending_review" }]));
     expect(toast.success).toHaveBeenCalledWith("Verificação reprovada. O seller recebeu o motivo.");
     expect(await screen.findByText(/Verificação reprovada\. Juliana Prado recebeu o motivo/)).toBeInTheDocument();
   });
 
-  it("reprovar não manda nada se a conta mudou de situação (bug 4, lado da tela)", async () => {
-    tables.profiles = tables.profiles.map((p) => (p.user_id === S1 ? { ...p, account_status: "approved" } : p));
+  it("reprovar com a situação mudada: o servidor recusa, a tela mostra a mensagem e relê a fila (bug 4)", async () => {
+    handlers.admin_reject_kyc = () => ({ data: null, error: { message: "Esta conta não está mais esperando análise", hint: "not pending" } });
     wrap(<KycCenter />);
     const dlg = await openSeller("Juliana Prado");
+    const before = calls("get_admin_kyc_queue").length;
     fireEvent.click(await within(dlg).findByRole("button", { name: "Reprovar" }));
     const pop = await screen.findByRole("dialog", { name: "Reprovar a verificação de Juliana Prado?" });
     fireEvent.change(within(pop).getByLabelText(/Motivo/), { target: { value: "Documento ilegível, envie de novo." } });
     fireEvent.click(within(pop).getByRole("button", { name: "Reprovar e avisar o seller" }));
-    expect(await within(pop).findByText("Esta conta não está mais esperando análise. Atualize a fila.")).toBeInTheDocument();
-    expect(calls("admin_reject_kyc")).toHaveLength(0);
+    expect(await within(pop).findByText("Esta conta não está mais esperando análise. A fila foi atualizada.")).toBeInTheDocument();
+    expect(calls("admin_reject_kyc")).toEqual([{ _user_id: S1, _reason: "Documento ilegível, envie de novo.", _expected_status: "pending_review" }]);
+    // não relê a situação pelo `profiles` antes: quem confere é o servidor
+    expect(fromCalls.some((c) => c.table === "profiles" && c.filters.some(([k, v]) => k === "user_id" && v === S1))).toBe(false);
+    await waitFor(() => expect(calls("get_admin_kyc_queue").length).toBeGreaterThan(before));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("conta fora de análise não tem decisão e leva à ficha do seller", async () => {
@@ -472,5 +496,29 @@ describe("Verificações do admin", () => {
     await screen.findByText("Juliana Prado");
     fireEvent.click(screen.getByRole("button", { name: "Analisar a mais antiga" }));
     await waitFor(() => expect(calls("get_kyc_review")).toEqual([{ _seller: S1 }]));
+  });
+});
+
+describe("Documentos na ficha do seller", () => {
+  it("usa get_seller_kyc_documents (documento mascarado) e não a análise completa", async () => {
+    handlers.get_seller_kyc_documents = () => ({ data: {
+      seller: { user_id: S1, full_name: "Juliana Prado", account_status: "approved", document_type: "cpf", document_number_masked: "321.***.***-09" },
+      documents: [doc("front"), doc("back")], required: ["front", "back", "selfie"],
+      submissions: [{ id: "k1", submitted_at: ago(50), status: "approved", documents: [], reviewed_at: ago(40), review_reason: null, reviewer: "Matheus" }], is_admin: true,
+    }, error: null });
+    wrap(<SellerKycDocs sellerId={S1} />);
+    expect(await screen.findByText("CPF 321.***.***-09")).toBeInTheDocument();
+    expect(calls("get_seller_kyc_documents")).toEqual([{ _seller: S1 }]);
+    expect(calls("get_kyc_review")).toHaveLength(0);
+    expect(screen.getByText(/Ainda falta 1 documento/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Abrir análise" })).toBeInTheDocument();
+    expect(signed).toHaveBeenCalledWith([`${S1}/front_ab12.jpg`, `${S1}/back_ab12.jpg`], 900);
+  });
+
+  it("limite de aberturas não oferece nova tentativa", async () => {
+    handlers.get_seller_kyc_documents = () => ({ data: null, error: { message: "rate limit exceeded" } });
+    wrap(<SellerKycDocs sellerId={S1} />);
+    expect(await screen.findByText(/abriu muitas verificações/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tentar de novo" })).toBeNull();
   });
 });

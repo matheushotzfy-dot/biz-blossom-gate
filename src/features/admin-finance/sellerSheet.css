@@ -33,6 +33,8 @@
 .ss-fees small { font-size: 12.5px; }
 .ss-fees small[role="alert"] { color: var(--au-bad); font-weight: 600; }
 .ss-fees input[aria-invalid="true"] { border-color: var(--au-bad) !important; }
+/* Recusa do servidor ao salvar as taxas (teto, motivo): fica embaixo do botão. */
+.ss-error { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: var(--au-bad); text-align: right; overflow-wrap: anywhere; }
 
 /* Alterações feitas pelo seller em produtos e cursos. */
 .ss-log { margin: 0; padding: 0; list-style: none; }

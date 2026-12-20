@@ -34,7 +34,7 @@ const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
  * Depois de decidir a ficha mostra o resultado e oferece a próxima da fila (não abre sozinha: abrir a ficha grava
  * na auditoria uma leitura do documento completo).
  */
-export function KycReviewSheet({ sellerId, seed, result, onClose, onOpenSeller, onDecided, onNext }: {
+export function KycReviewSheet({ sellerId, seed, result, onClose, onOpenSeller, onDecided, onNext, onStale }: {
   sellerId: string | null;
   seed: QueueItem | null;
   result: DecisionResult | null;
@@ -42,6 +42,8 @@ export function KycReviewSheet({ sellerId, seed, result, onClose, onOpenSeller, 
   onOpenSeller: (id: string) => void;
   onDecided: (kind: "approved" | "rejected", info: { sellerId: string; name: string; approve?: ApproveResult & { option: ManagerOption | undefined } }) => void;
   onNext: (item: QueueItem) => void;
+  /** A decisão foi recusada porque a conta já não está em análise: relê a fila. */
+  onStale?: () => void;
 }) {
   const id = useLastValue(sellerId);
   const q = useKycReview(result ? null : sellerId);
@@ -110,9 +112,9 @@ export function KycReviewSheet({ sellerId, seed, result, onClose, onOpenSeller, 
         {body}
       </DetailSheet>
       <ApproveDialog target={deciding === "approve" ? target : null} onClose={() => setDeciding(null)}
-        onApproved={(a) => { setDeciding(null); onDecided("approved", { sellerId: id, name, approve: a }); }} />
+        onApproved={(a) => { setDeciding(null); onDecided("approved", { sellerId: id, name, approve: a }); }} onStale={onStale} />
       <RejectDialog target={deciding === "reject" ? target : null} onClose={() => setDeciding(null)}
-        onRejected={() => { setDeciding(null); onDecided("rejected", { sellerId: id, name }); }} />
+        onRejected={() => { setDeciding(null); onDecided("rejected", { sellerId: id, name }); }} onStale={onStale} />
     </>
   );
 }

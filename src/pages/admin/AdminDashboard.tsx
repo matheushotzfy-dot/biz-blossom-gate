@@ -253,11 +253,16 @@ export default function AdminDashboard() {
       tone: "danger",
     });
     if (!reason) return;
-    const { error, data: updated } = await supabase.from("withdrawals").update({ status: "rejected", rejection_reason: reason.slice(0, 500), processed_by: userId }).eq("id", id).eq("status", "pending").select("id");
-    if (error) { toast.error("Não foi possível recusar o saque. Tente de novo."); return; }
-    if (!updated || updated.length === 0) { toast.error("Este saque já foi processado."); void loadData(); return; }
+    // O servidor recusa, devolve o saldo e audita (`admin_reject_withdrawal`); a escrita direta foi fechada na fase 2.
+    const { error } = await supabase.rpc("admin_reject_withdrawal" as never, { _id: id, _reason: reason.slice(0, 500) } as never);
+    if (error) {
+      const msg = String((error as { message?: unknown }).message ?? "");
+      if (/já foi decidido/i.test(msg)) { toast.error("Este saque já foi decidido."); void loadData(); return; }
+      const human = /^[a-záéíóúâêôãõç ]/i.test(msg) && msg.length <= 200 && !/relation|column|function|PGRST|schema/i.test(msg);
+      toast.error("Não foi possível recusar o saque.", { description: human ? `${msg.charAt(0).toUpperCase()}${msg.slice(1)}` : "Tente de novo em instantes." });
+      return;
+    }
     toast.success("Saque recusado");
-    await logAdminAction("reject_withdrawal", "withdrawal", id, { reason });
     void loadData();
     void queryClient.invalidateQueries({ queryKey: ["admin-queues"] });
   };

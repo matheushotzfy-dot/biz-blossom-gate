@@ -85,7 +85,12 @@ export interface QueueItem {
   rejectionReason: string | null;
 }
 
-export interface QueueSummary { pendingReview: number; pending: number; rejected: number; approved: number; oldestWaitingAt: string | null; decided7d: number; approved7d: number }
+export interface QueueSummary {
+  pendingReview: number; pending: number; rejected: number; approved: number;
+  /** Bloqueadas e o total de contas de seller (inclui as bloqueadas). `null` = o servidor não mandou. */
+  blocked: number | null; all: number | null;
+  oldestWaitingAt: string | null; decided7d: number; approved7d: number;
+}
 export interface QueuePage { items: QueueItem[]; total: number; summary: QueueSummary }
 
 export function parseQueue(raw: unknown): QueuePage {
@@ -96,6 +101,7 @@ export function parseQueue(raw: unknown): QueuePage {
     total: num(o.total),
     summary: {
       pendingReview: num(s.pending_review), pending: num(s.pending), rejected: num(s.rejected), approved: num(s.approved),
+      blocked: s.blocked == null ? null : num(s.blocked), all: s.all == null ? null : num(s.all),
       oldestWaitingAt: str(s.oldest_waiting_at), decided7d: num(s.decided_7d), approved7d: num(s.approved_7d),
     },
     items: items.flatMap((it) => {
@@ -111,6 +117,7 @@ export function parseQueue(raw: unknown): QueuePage {
         submittedAt: str(r.submitted_at),
         createdAt: str(r.created_at),
         attempts: num(r.attempts),
+        // Só os documentos obrigatórios do tipo de conta (o servidor não conta arquivo a mais).
         uploaded: num(r.documents_uploaded),
         required: num(r.documents_required) || (r.document_type === "cnpj" ? 4 : 3),
         rejectionReason: str(r.kyc_rejection_reason),
@@ -153,6 +160,25 @@ export function parseReview(raw: unknown): KycReview {
     canApprove: o.can_approve === true,
     canReject: o.can_reject === true,
     isAdmin: o.is_admin === true,
+  };
+}
+
+/** Documentos da ficha do seller (`get_seller_kyc_documents`): só o documento MASCARADO, sem telefone nem endereço. */
+export interface SellerKycDocsData {
+  seller: { userId: string; fullName: string | null; status: string; documentType: "cpf" | "cnpj"; documentMasked: string | null; rejectionReason: string | null };
+  documents: KycDocument[]; required: KycDocType[]; submissions: Submission[]; isAdmin: boolean;
+}
+
+export function parseSellerDocs(raw: unknown): SellerKycDocsData {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const s = (o.seller ?? {}) as Record<string, unknown>;
+  const base = parseReview({ ...o, seller: {} });
+  return {
+    seller: {
+      userId: str(s.user_id) ?? "", fullName: str(s.full_name), status: str(s.account_status) ?? "pending",
+      documentType: s.document_type === "cnpj" ? "cnpj" : "cpf", documentMasked: str(s.document_number_masked), rejectionReason: str(s.kyc_rejection_reason),
+    },
+    documents: base.documents, required: base.required, submissions: base.submissions, isAdmin: o.is_admin === true,
   };
 }
 

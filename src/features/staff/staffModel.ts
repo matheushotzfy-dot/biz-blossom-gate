@@ -30,7 +30,10 @@ const SERVER_ERRORS: [RegExp, string][] = [
   [/reason required|authorization and reason/i, "Escreva o motivo (pelo menos 5 caracteres)."],
   [/invalid seller/i, "Essa conta não é de seller."],
   [/insufficient_commission_balance/i, "O valor passa do saldo da comissão."],
-  [/já decidido|already decided/i, "Esse pedido já foi decidido. A lista foi atualizada."],
+  [/já (foi )?decidido|already decided/i, "Esse pedido já foi decidido. A lista foi atualizada."],
+  [/não está na carteira deste gerente/i, "Esse seller não está mais na carteira deste gerente."],
+  [/só gerente tem comissão/i, "Só gerente tem comissão."],
+  [/explique o motivo/i, "Escreva o motivo (pelo menos 5 caracteres)."],
 ];
 /** Mensagem do servidor (muitas vêm em inglês) para a pessoa. */
 export function staffServerError(error: unknown, fallback = "Não foi possível concluir a ação. Tente de novo."): string {

@@ -55,3 +55,8 @@
 /* Taxa só percentual fora dos meios conhecidos: o campo fica na coluna do percentual. */
 .cfg-gap { display: block; width: 136px; flex: none; }
 @media (max-width: 767px) { .cfg-gap { display: none; } }
+
+/* Lista do que muda, dentro do popup de salvar as taxas. */
+.cfg-changes { margin: 0; padding-left: 18px; list-style: disc; }
+.cfg-changes li { font-size: 14px; line-height: 1.5; color: hsl(var(--foreground)); font-variant-numeric: tabular-nums; }
+.cfg-changes li + li { margin-top: 2px; }

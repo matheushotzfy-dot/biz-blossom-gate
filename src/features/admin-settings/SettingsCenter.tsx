@@ -62,7 +62,7 @@ function Center() {
   const pix = d ? feeOf(d, "Taxa PIX", "Taxa Fixa PIX") : null;
   const card = d ? feeOf(d, "Taxa Cartão", "Taxa Fixa Cartão") : null;
   const dash = q.isError ? "Indisponível" : "Carregando";
-  const exceptions = d ? d.release.overridesTotal + (reserve.data?.sellers.length ?? 0) : null;
+  const exceptions = d ? d.release.overridesTotal + (reserve.data ? reserve.data.sellersTotal ?? reserve.data.sellers.length : 0) : null;
 
   const tabs: ViewTab<SettingsView>[] = [
     { value: "fees", label: "Taxas" },

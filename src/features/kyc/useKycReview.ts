@@ -1,21 +1,24 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { KYC_BUCKET } from "./kycFiles";
-import { parseReview, type KycReview } from "./kycReviewModel";
+import { parseReview, parseSellerDocs, type KycDocument, type KycReview, type SellerKycDocsData } from "./kycReviewModel";
 
 export const kycReviewKey = (sellerId: string | null | undefined) => ["kyc-review", sellerId] as const;
+export const sellerKycDocsKey = (sellerId: string | null | undefined) => ["kyc-seller-docs", sellerId] as const;
 
 /** Validade dos links assinados (15 min) e quando renovar (10 min, antes de vencer). */
 const LINK_TTL_S = 900;
 const RENEW_MS = 10 * 60_000;
 
-export interface KycReviewData extends KycReview {
+interface Signed {
   urls: Record<string, string>;
   /** Documentos que existem na pasta mas cujo link não foi gerado (o storage recusou ou falhou). */
   unsigned: string[];
   signedAt: number;
 }
+export interface KycReviewData extends KycReview, Signed {}
+export interface SellerKycDocsSigned extends SellerKycDocsData, Signed {}
 
 async function signPaths(paths: string[]): Promise<{ urls: Record<string, string>; unsigned: string[] }> {
   const urls: Record<string, string> = {};
@@ -28,42 +31,39 @@ async function signPaths(paths: string[]): Promise<{ urls: Record<string, string
 }
 
 /**
- * Ficha de análise (`get_kyc_review`) + links assinados dos documentos (o bucket é privado e a política só libera
- * admin e a equipe atribuída com permissão de KYC). Cada abertura fica registrada na auditoria e conta no limite, por
- * isso: não relê ao focar a janela, não tenta de novo sozinha e sai do cache assim que a ficha fecha (`gcTime: 0`, o
- * documento completo não fica guardado). Os links são renovados a cada 10 min enquanto a ficha está aberta, sem reler
- * a ficha.
+ * Leitura com documentos + links assinados (o bucket é privado e a política só libera admin e a equipe atribuída com
+ * permissão de KYC). Cada abertura fica registrada na auditoria e conta no limite, por isso: não relê ao focar a
+ * janela, não tenta de novo sozinha e sai do cache assim que a ficha fecha (`gcTime: 0`). Os links são renovados a
+ * cada 10 min enquanto a ficha está aberta, sem reler a ficha.
  */
-export function useKycReview(sellerId: string | null | undefined) {
+function useSignedDocs<T extends { documents: KycDocument[] }>(key: readonly unknown[], sellerId: string | null | undefined, load: (id: string) => Promise<T>) {
   const qc = useQueryClient();
   const q = useQuery({
-    queryKey: kycReviewKey(sellerId),
+    queryKey: key,
     enabled: !!sellerId,
     staleTime: 60_000,
     gcTime: 0,
     refetchOnWindowFocus: false,
     retry: false,
-    queryFn: async (): Promise<KycReviewData> => {
-      const { data, error } = await supabase.rpc("get_kyc_review", { _seller: sellerId as string });
-      if (error) throw error;
-      const review = parseReview(data);
-      const signed = await signPaths(review.documents.map((d) => d.path).filter(Boolean));
-      return { ...review, ...signed, signedAt: Date.now() };
+    queryFn: async (): Promise<T & Signed> => {
+      const data = await load(sellerId as string);
+      const signed = await signPaths(data.documents.map((d) => d.path).filter(Boolean));
+      return { ...data, ...signed, signedAt: Date.now() };
     },
   });
 
   const [resigning, setResigning] = useState(false);
   const resign = useCallback(async () => {
-    const cur = qc.getQueryData<KycReviewData>(kycReviewKey(sellerId));
+    const cur = qc.getQueryData<T & Signed>(key);
     if (!cur) return;
     setResigning(true);
     try {
       const signed = await signPaths(cur.documents.map((d) => d.path).filter(Boolean));
-      qc.setQueryData<KycReviewData>(kycReviewKey(sellerId), (old) => (old ? { ...old, ...signed, signedAt: Date.now() } : old));
+      qc.setQueryData<T & Signed>(key, (old) => (old ? { ...old, ...signed, signedAt: Date.now() } : old));
     } finally {
       setResigning(false);
     }
-  }, [qc, sellerId]);
+  }, [qc, key]);
 
   const signedAt = q.data?.signedAt;
   useEffect(() => {
@@ -73,4 +73,27 @@ export function useKycReview(sellerId: string | null | undefined) {
   }, [signedAt, resign]);
 
   return Object.assign(q, { resign, resigning });
+}
+
+/** Ficha de análise completa (`get_kyc_review`): documento inteiro, telefone e endereço. Só para quem decide. */
+export function useKycReview(sellerId: string | null | undefined) {
+  const key = useMemo(() => kycReviewKey(sellerId), [sellerId]);
+  return useSignedDocs<KycReview>(key, sellerId, async (id) => {
+    const { data, error } = await supabase.rpc("get_kyc_review", { _seller: id });
+    if (error) throw error;
+    return parseReview(data);
+  });
+}
+
+/**
+ * Só os documentos da verificação, para a ficha do seller (`get_seller_kyc_documents`): o documento vem mascarado e
+ * não vêm telefone nem endereço. Auditoria `kyc_docs_open`, mesmo limite de aberturas da análise.
+ */
+export function useSellerKycDocs(sellerId: string | null | undefined) {
+  const key = useMemo(() => sellerKycDocsKey(sellerId), [sellerId]);
+  return useSignedDocs<SellerKycDocsData>(key, sellerId, async (id) => {
+    const { data, error } = await supabase.rpc("get_seller_kyc_documents" as never, { _seller: id } as never);
+    if (error) throw error;
+    return parseSellerDocs(data);
+  });
 }

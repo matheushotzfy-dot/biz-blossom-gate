@@ -7,7 +7,7 @@ import { useDebouncedValue } from "@/features/admin-antifraud/antifraudModel";
 import { brl } from "@/features/admin-finance/types";
 import { friendlyError } from "@/lib/friendlyError";
 import { cn } from "@/lib/utils";
-import { SALE_SEARCH_LIMIT, SALE_SEARCH_MIN, dateLabel, methodLabel, parseSales, remainingOf, saleBlockedForDispute, saleBlockedForRefund, shortId, type SaleHit } from "./disputesModel";
+import { SALE_SEARCH_LIMIT, SALE_SEARCH_MIN, dateLabel, methodLabel, parseSalesPage, remainingOf, saleBlockedForDispute, saleBlockedForRefund, shortId, type SaleHit } from "./disputesModel";
 
 /** Venda escolhida: um cartão com os dados e "Trocar". */
 export function SaleSummary({ sale, onClear }: { sale: SaleHit; onClear?: () => void }) {
@@ -37,16 +37,17 @@ export function SalePicker({ value, onChange, mode, error }: { value: SaleHit | 
     queryKey: ["admin-sale-search", debounced],
     enabled: ready && !value,
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("admin_search_sales" as never, { _query: debounced } as never);
+      // Pagas e reais primeiro, depois o resto; `has_more` diz se ficou venda de fora.
+      const { data, error } = await supabase.rpc("admin_search_sales_page" as never, { _query: debounced, _limit: SALE_SEARCH_LIMIT } as never);
       if (error) throw error;
-      return parseSales(data);
+      return parseSalesPage(data);
     },
   });
 
   if (value) return <div><FieldLabel>Venda</FieldLabel><SaleSummary sale={value} onClear={() => { onChange(null); setTerm(""); }} /></div>;
 
   const blockedOf = mode === "refund" ? saleBlockedForRefund : saleBlockedForDispute;
-  const hits = q.data ?? [];
+  const hits = q.data?.items ?? [];
   return (
     <div>
       <FieldLabel htmlFor="sale-search">Venda</FieldLabel>
@@ -57,7 +58,7 @@ export function SalePicker({ value, onChange, mode, error }: { value: SaleHit | 
       </div>
       <div id="sale-search-msg" aria-live="polite">
         {error && <p role="alert" className="mt-1.5 text-[12.5px] font-medium text-destructive">{error}</p>}
-        {!ready && !error && <FieldHint>Digite pelo menos {SALE_SEARCH_MIN} caracteres. A busca traz as vendas mais recentes, em qualquer situação.</FieldHint>}
+        {!ready && !error && <FieldHint>Digite pelo menos {SALE_SEARCH_MIN} caracteres. As vendas pagas aparecem primeiro, das mais recentes para as mais antigas.</FieldHint>}
         {ready && q.isFetching && <p className="mt-2 flex items-center gap-2 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Procurando…</p>}
         {ready && q.isError && !q.isFetching && (
           <p role="alert" className="mt-2 text-[13px] font-medium text-destructive">
@@ -65,7 +66,7 @@ export function SalePicker({ value, onChange, mode, error }: { value: SaleHit | 
           </p>
         )}
         {ready && !q.isFetching && !q.isError && q.data && hits.length === 0 && <FieldHint>Nenhuma venda encontrada para “{debounced}”.</FieldHint>}
-        {ready && !q.isFetching && !q.isError && hits.length >= SALE_SEARCH_LIMIT && <FieldHint>Mostrando as {SALE_SEARCH_LIMIT} mais recentes. Se a venda não está aqui, busque pelo e-mail completo, CPF ou código da venda.</FieldHint>}
+        {ready && !q.isFetching && !q.isError && q.data?.hasMore && <FieldHint>Há mais vendas com essa busca. Se a venda não está aqui, busque pelo e-mail completo, CPF ou código da venda.</FieldHint>}
       </div>
       {hits.length > 0 && (
         <ul className="mt-2 max-h-[280px] space-y-2 overflow-y-auto overscroll-contain pr-1">

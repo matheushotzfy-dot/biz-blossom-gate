@@ -14,7 +14,7 @@ import { friendlyError } from "@/lib/friendlyError";
 import type { Tables } from "@/integrations/supabase/types";
 import { FinancialChart, useFinancialSeries } from "./FinancialCharts";
 import { SellerSheet } from "./SellerSheet";
-import { dailyRows, methodRows, metricsCsv, noSales, outflowTotal, result, sellerRows, ymd, type Metrics, type TableRow } from "./financialMetricsModel";
+import { dailyRows, methodRows, metricsCsv, noSales, outflowTotal, result, sellerRows, withdrawalsAllAcquirers, ymd, type Metrics, type TableRow } from "./financialMetricsModel";
 import { rpcErrorMessage } from "./types";
 import "./finMetrics.css";
 
@@ -126,7 +126,11 @@ export function FinancialMetricsPanel({ allowSellerFilter = true }: { profiles?:
   };
 
   const acqOptions = [{ value: "all", label: "Todas as adquirentes" }, ...(acqs.data ?? []).map((a) => ({ value: a.id, label: a.name }))];
-  const allNote = byAcquirer ? " (todas as adquirentes)" : "";
+  // Saques não têm adquirente: com uma escolhida, os números de saque são de todas (o servidor diz em `scope`).
+  const allNote = m && withdrawalsAllAcquirers(m, byAcquirer) ? " (todas as adquirentes)" : "";
+  // Taxa de disputa: o servidor novo filtra pela adquirente; o antigo não.
+  const disputeNote = byAcquirer && m && !m.scope ? " (todas as adquirentes)" : "";
+  const scoped = !!m?.scope;
 
   return (
     <div className="au-page-body">
@@ -138,7 +142,8 @@ export function FinancialMetricsPanel({ allowSellerFilter = true }: { profiles?:
         <Stat label="Saídas" value={m ? money(outflowTotal(m)) : "—"} hint={m ? "Reembolsos, chargebacks e MED" : dash} tone={m && outflowTotal(m) > 0 ? "bad" : "neutral"} />
       </StatRow>
 
-      {byAcquirer && <Notice tone="info">Saques, taxas de saque e taxas de disputa não seguem o filtro de adquirente: no extrato eles valem para todas.</Notice>}
+      {byAcquirer && (m ? scoped : true) && <Notice tone="info">Com adquirente escolhida, os saques são de todas as adquirentes e o lucro não soma a taxa de saque.</Notice>}
+      {byAcquirer && m && !scoped && <Notice tone="info">Saques, taxas de saque e taxas de disputa não seguem o filtro de adquirente: no extrato eles valem para todas.</Notice>}
       {acqs.isError && <Notice tone="warn" action={{ label: "Tentar de novo", onClick: () => void acqs.refetch() }}>A lista de adquirentes não carregou; o filtro fica em todas.</Notice>}
       {range.error && <Notice tone="bad">{range.error}</Notice>}
 
@@ -154,7 +159,7 @@ export function FinancialMetricsPanel({ allowSellerFilter = true }: { profiles?:
         <>
           <FinancialChart q={series} />
 
-          <Section boxed title="Extrato do período" description="Taxas percentual e fixa são as cobradas na venda, antes das devoluções. O lucro não desconta a comissão dos gerentes. Saques contam pelo dia do pedido; MED em aberto é o valor de agora.">
+          <Section boxed title="Extrato do período" description={`${scoped ? "Taxas percentual e fixa já vêm sem o que foi devolvido e somam as taxas que ficaram." : "Taxas percentual e fixa são as cobradas na venda, antes das devoluções."} O lucro não desconta a comissão dos gerentes. Saques contam pelo dia do pedido; MED em aberto é o valor de agora.`}>
             {!m ? <SkeletonRows rows={4} label="Carregando o extrato" /> : (
               <div className="fm-ledger">
                 <section aria-label="Entradas">
@@ -173,7 +178,7 @@ export function FinancialMetricsPanel({ allowSellerFilter = true }: { profiles?:
                     { label: "Taxa fixa cobrada", value: money(m.totals.fee_fixed) },
                     { label: "Custo das adquirentes", value: money(m.totals.acquirer_fee) },
                     { label: `Taxas de saque${allNote}`, value: money(m.withdrawals.fee) },
-                    { label: `Taxas de disputa${allNote}`, value: money(m.outflows.dispute_fees) },
+                    { label: `Taxas de disputa${disputeNote}`, value: money(m.outflows.dispute_fees) },
                   ]} />
                 </section>
                 <section aria-label="Saídas e saques">

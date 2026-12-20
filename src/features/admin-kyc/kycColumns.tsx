@@ -18,7 +18,7 @@ export function kycColumns({ onAnalyze }: { onAnalyze: (r: QueueItem) => void })
     {
       key: "doc", header: "Documento", tabular: true,
       cell: (r) => <IdentityCell primary={`${r.documentType === "cnpj" ? "CNPJ" : "CPF"} ${r.documentMasked ?? "não informado"}`}
-        secondary={<span className="ak-files" data-short={isShort(r) ? "true" : undefined}>{count(r.uploaded)} de {count(r.required)} arquivos</span>} />,
+        secondary={<span className="ak-files" data-short={isShort(r) ? "true" : undefined}>{count(r.uploaded)} de {count(r.required)} documentos</span>} />,
     },
     {
       key: "sent", header: "Enviado",

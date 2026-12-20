@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, CheckCircle2, Database, Plus, ShieldCheck } from "lucide-react";
+import { Bot, CheckCircle2, Database, Plus, RotateCcw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ChoiceGrid, DialogBody, DialogError, DialogFoot, DialogHead, FormField, dialogBox } from "@/components/seller-ui/form";
-import { useConfirm } from "@/components/seller-ui/confirm";
+import { useConfirm, useReason } from "@/components/seller-ui/confirm";
+import { adminWriteError } from "@/features/admin-finance/adminWrites";
+import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
 import { useAuth } from "@/hooks/useAuth";
 import { fmtDateTime } from "@/features/admin-finance/format";
 import {
@@ -55,6 +57,8 @@ const analyzeLabel = (f: Finding) => (f.status === "failed" || f.status === "ana
 export function SecurityFindingsPanel() {
   const qc = useQueryClient();
   const { ask, dialog: confirmDialog } = useConfirm();
+  const { ask: askReason, dialog: reasonDialog } = useReason();
+  const sensitive = useSensitiveConfirm();
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [view, setView] = useState<View>("open");
@@ -103,6 +107,28 @@ export function SecurityFindingsPanel() {
     if (await ask({ title: "Marcar como resolvido?", description: `"${f.title}" sai da lista de pendentes. Confirme só se a correção já está no ar.`, confirmLabel: "Marcar como resolvido", tone: "default" })) resolve.mutate(f.id);
   };
 
+  /**
+   * Reabrir: `admin_reopen_security_finding` (motivo ≥ 5, auditoria `security_finding_reopen`). Desde `20261223020000`
+   * um update direto não tira mais o achado de "resolvido" (o gatilho segura), então só a função reabre.
+   */
+  const reopen = useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      const { error } = await supabase.rpc("admin_reopen_security_finding" as never, { _id: id, _reason: reason } as never);
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success("Achado reaberto. Ele volta para Pendentes."); void refresh(); },
+    onError: (e) => { toast.error("Não foi possível reabrir o achado.", { description: adminWriteError(e, "Tente de novo em instantes.") }); void refresh(); },
+  });
+  const onReopen = async (f: Finding) => {
+    const reason = await askReason({
+      title: "Reabrir este achado?", description: `"${f.title}" volta para Pendentes, com a análise que já tem.`,
+      label: "Por que reabrir (fica na auditoria)", minLength: 5, maxLength: 1000, confirmLabel: "Continuar", tone: "default",
+      placeholder: "Ex.: a correção voltou a falhar depois da publicação",
+    });
+    if (!reason) return;
+    sensitive.confirm(`Reabrir o achado "${f.title}".`, async () => { await reopen.mutateAsync({ id: f.id, reason }).catch(() => undefined); });
+  };
+
   const columns: Column<Finding>[] = [
     { key: "title", header: "Achado", cell: (f) => <IdentityCell primary={<span className="rk-wrap">{f.title}</span>} secondary={SOURCE_LABEL[f.source] ?? "Outro"} /> },
     { key: "risk", header: "Risco", cell: (f) => (f.risk_level ? <StatusBadge tone={RISK_TONE[f.risk_level] ?? "neutral"}>{RISK_LABEL[f.risk_level] ?? f.risk_level}</StatusBadge> : <span className="rk-sub">Sem classificação</span>) },
@@ -144,16 +170,17 @@ export function SecurityFindingsPanel() {
         footer={<Pager page={page} pageSize={PAGE_SIZE} total={shown.length} onPage={setPage} />}
       />
 
-      <FindingSheet finding={open} onClose={() => setOpenId(null)} busy={!!open && busy.has(open.id)} resolving={resolve.isPending}
-        onAnalyze={(f) => void analyze(f.id)} onResolve={(f) => void onResolve(f)} />
+      <FindingSheet finding={open} onClose={() => setOpenId(null)} busy={!!open && busy.has(open.id)} resolving={resolve.isPending} reopening={reopen.isPending}
+        onAnalyze={(f) => void analyze(f.id)} onResolve={(f) => void onResolve(f)} onReopen={(f) => void onReopen(f)} />
       <NewFindingDialog open={creating} onClose={() => setCreating(false)} onCreated={(id) => { void refresh(); setOpenId(id); void analyze(id); }} />
-      {confirmDialog}
+      {confirmDialog}{reasonDialog}{sensitive.dialog}
     </>
   );
 }
 
-function FindingSheet({ finding, onClose, busy, resolving, onAnalyze, onResolve }: {
-  finding: Finding | null; onClose: () => void; busy: boolean; resolving: boolean; onAnalyze: (f: Finding) => void; onResolve: (f: Finding) => void;
+function FindingSheet({ finding, onClose, busy, resolving, reopening, onAnalyze, onResolve, onReopen }: {
+  finding: Finding | null; onClose: () => void; busy: boolean; resolving: boolean; reopening: boolean;
+  onAnalyze: (f: Finding) => void; onResolve: (f: Finding) => void; onReopen: (f: Finding) => void;
 }) {
   const f = useLastValue(finding);
   if (!f) return null;
@@ -164,7 +191,7 @@ function FindingSheet({ finding, onClose, busy, resolving, onAnalyze, onResolve 
   return (
     <DetailSheet open={!!finding} onClose={onClose} wide title={f.title} subtitle={`${SOURCE_LABEL[f.source] ?? "Outro"}, registrado em ${fmtDateTime(f.created_at)}`}
       badge={done ? { tone: "good", label: "Resolvido" } : f.risk_level ? { tone: RISK_TONE[f.risk_level] ?? "neutral", label: RISK_LABEL[f.risk_level] ?? f.risk_level } : null}
-      footer={done ? undefined : <>
+      footer={done ? <AdminButton icon={RotateCcw} busy={reopening} onClick={() => onReopen(f)}>Reabrir achado</AdminButton> : <>
         <AdminButton icon={Bot} busy={analyzing} onClick={() => onAnalyze(f)}>{analyzing ? "Analisando" : analyzeLabel(f)}</AdminButton>
         {/* durante a análise a função grava "analisado" ao terminar: resolver agora faria o achado voltar a pendente */}
         <AdminButton variant="primary" icon={CheckCircle2} busy={resolving} disabled={analyzing} title={analyzing ? "Espere a análise terminar" : undefined} onClick={() => onResolve(f)}>Marcar como resolvido</AdminButton>

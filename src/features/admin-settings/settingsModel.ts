@@ -5,7 +5,11 @@ import { brl } from "@/features/admin-finance/types";
 export type FeeKind = "percentage" | "fixed";
 export interface FeeRow { id: string; name: string; fee_type: FeeKind; value: number }
 export interface ReleaseOverride { user_id: string; name: string; email: string | null; days: number; updated_at: string | null }
-export interface HistoryItem { id: string; action: string; created_at: string; admin_name: string | null; details: Record<string, unknown> }
+export interface HistoryItem {
+  id: string; action: string; created_at: string; admin_name: string | null; details: Record<string, unknown>;
+  /** O que mudou (id do seller nas mudanças por seller) e o nome dele, quando o servidor manda. */
+  entity_id?: string | null; seller_name?: string | null;
+}
 
 export interface SettingsData {
   fees: FeeRow[];
@@ -41,6 +45,7 @@ export function parseSettings(raw: unknown): SettingsData {
     signup: { requireEmailVerification: s.require_email_verification !== false, configured: s.configured === true, updatedAt: strOrNull(s.updated_at), updatedBy: strOrNull(s.updated_by) },
     history: (Array.isArray(raw.history) ? raw.history : []).filter(isObj).filter((h) => typeof h.id === "string").map((h) => ({
       id: String(h.id), action: String(h.action ?? ""), created_at: String(h.created_at ?? ""), admin_name: strOrNull(h.admin_name), details: isObj(h.details) ? h.details : {},
+      entity_id: strOrNull(h.entity_id), seller_name: strOrNull(h.seller_name),
     })),
     generatedAt: strOrNull(raw.generated_at),
   };
@@ -164,6 +169,23 @@ export function checkTicket(value: number | null): string | null {
 }
 
 export type TicketScope = "new" | "all";
+
+/** Aviso depois de salvar o limite, com as contagens do servidor (`sellers_got_old_limit`, `sellers_had_own_limit`). */
+export function ticketSavedText(scope: TicketScope, raw: unknown): string {
+  const r = isObj(raw) ? raw : {};
+  if (scope === "all") {
+    const cleared = num(r.overrides_cleared);
+    return cleared > 0 ? `Limite aplicado a todos os sellers. ${cleared} ${cleared === 1 ? "limite próprio foi apagado" : "limites próprios foram apagados"}.` : "Limite aplicado a todos os sellers.";
+  }
+  if (r.sellers_got_old_limit === undefined) return "Novo limite salvo. Quem já tinha conta continua com o limite que tinha.";
+  const got = num(r.sellers_got_old_limit);
+  const had = num(r.sellers_had_own_limit);
+  const parts = [
+    got > 0 ? `${got} ${got === 1 ? "seller ficou" : "sellers ficaram"} com o limite antigo como próprio` : null,
+    had > 0 ? `${had} já ${had === 1 ? "tinha" : "tinham"} limite próprio e não ${had === 1 ? "mudou" : "mudaram"}` : null,
+  ].filter(Boolean);
+  return parts.length ? `Novo limite salvo para contas novas. ${parts.join("; ")}.` : "Novo limite salvo para contas novas.";
+}
 export const TICKET_SCOPES: { value: TicketScope; title: string; hint: (current: number, individual: number) => string }[] = [
   { value: "new", title: "Só para quem criar conta depois", hint: (cur) => `Quem já tem conta continua com ${brl(cur)}, guardado como limite próprio.` },
   { value: "all", title: "Para todos os sellers", hint: (_c, ind) => (ind > 0 ? `Apaga ${ind} ${ind === 1 ? "limite próprio" : "limites próprios"}.` : "Ninguém tem limite próprio hoje.") },
@@ -181,6 +203,7 @@ export const checkReason = (text: string): string | null => (text.trim().length 
 
 export const REASON_PRESETS = {
   fees: ["Acordo comercial com os sellers", "Voltar ao padrão da plataforma"],
+  platformFees: ["Novo preço da plataforma", "Correção de valor digitado errado"],
   ticket: ["Reduzir o risco de fraude", "Liberar vendas de ticket mais alto", "Padronizar para todos"],
   release: ["Reduzir o risco de chargeback", "Seller com histórico limpo", "Voltar ao padrão"],
   email: ["Ainda sem envio de e-mail configurado", "Teste interno"],
@@ -194,8 +217,23 @@ export interface HistoryLine { title: string; detail: string | null; reason: str
 
 const fromTo = (a: string, b: string) => `De ${a} para ${b}`;
 
+const CRYPTO_TERM: Record<string, string> = {
+  fee_pct: "taxa", spread: "margem sobre a cotação", quote_seconds: "validade da cotação", min_usdt: "mínimo em USDT",
+  first_limit: "limite do primeiro saque", daily_limit: "limite por dia",
+};
+/** "Mudou: taxa e limite por dia." a partir de `before`/`after` do registro. */
+function cryptoChanged(x: Record<string, unknown>): string | null {
+  const a = d(x.before); const b = d(x.after);
+  const keys = Object.keys(CRYPTO_TERM).filter((k) => k in b && num(a[k], NaN) !== num(b[k], NaN));
+  if (!keys.length) return null;
+  const names = keys.map((k) => CRYPTO_TERM[k]);
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} e ${names.at(-1)}`;
+  return `Mudou: ${list}.`;
+}
+
 export function describeHistory(h: HistoryItem): HistoryLine {
   const x = d(h.details);
+  const seller = h.seller_name ?? null;
   const reason = typeof x.reason === "string" && x.reason.trim() ? x.reason.trim() : null;
   switch (h.action) {
     case "platform_fee_update": {
@@ -209,9 +247,9 @@ export function describeHistory(h: HistoryItem): HistoryLine {
     case "max_ticket_set":
       return { title: "Limite por venda alterado", detail: `${fromTo(brl(num(x.from)), brl(num(x.to)))}, ${x.scope === "all" ? "para todos" : "só para quem criar conta depois"}`, reason, topic: "limits" };
     case "card_release_set":
-      return { title: x.scope === "seller" ? "Prazo do cartão de um seller" : "Prazo padrão do cartão", detail: fromTo(releaseLabel(num(x.from)), releaseLabel(num(x.to))), reason, topic: "release" };
+      return { title: x.scope === "seller" ? (seller ? `Prazo do cartão de ${seller}` : "Prazo do cartão de um seller") : "Prazo padrão do cartão", detail: fromTo(releaseLabel(num(x.from)), releaseLabel(num(x.to))), reason, topic: "release" };
     case "card_release_clear":
-      return { title: "Prazo próprio removido", detail: `Voltou ao padrão, de ${releaseLabel(num(x.from))} para ${releaseLabel(num(x.to))}`, reason, topic: "release" };
+      return { title: seller ? `Prazo próprio de ${seller} removido` : "Prazo próprio removido", detail: `Voltou ao padrão, de ${releaseLabel(num(x.from))} para ${releaseLabel(num(x.to))}`, reason, topic: "release" };
     case "email_verification_set":
       return { title: x.enabled === true ? "Confirmação de e-mail ligada" : "Confirmação de e-mail desligada", detail: null, reason, topic: "limits" };
     case "refund_fee_policy_set":
@@ -219,7 +257,7 @@ export function describeHistory(h: HistoryItem): HistoryLine {
     case "dispute_fee_policy_set":
       return { title: x.return_fee === false ? "Taxa fica com a plataforma em MED e chargeback" : "Taxa volta a ser devolvida em MED e chargeback", detail: null, reason, topic: "refunds" };
     case "crypto_terms_set":
-      return { title: "Condições do saque em cripto alteradas", detail: null, reason, topic: "crypto" };
+      return { title: "Condições do saque em cripto alteradas", detail: cryptoChanged(x), reason, topic: "crypto" };
     default:
       return { title: "Mudança registrada", detail: null, reason, topic: "fees" };
   }
@@ -230,10 +268,11 @@ export interface HistoryEntry { id: string; at: string; admin: string | null; ti
 
 export const HISTORY_TOPICS: { value: "all" | HistoryTopic; label: string }[] = [
   { value: "all", label: "Tudo" }, { value: "fees", label: "Taxas" }, { value: "release", label: "Prazo e retenção" }, { value: "limits", label: "Limite e cadastro" },
+  { value: "crypto", label: "Cripto" },
 ];
-/** Prazo e retenção ficam juntos no filtro, como na tela. */
+/** Prazo e retenção ficam juntos no filtro, como na tela; a taxa em reembolso, MED e chargeback entra em Taxas. */
 export const topicMatches = (filter: "all" | HistoryTopic, topic: HistoryTopic) =>
-  filter === "all" || filter === topic || (filter === "release" && topic === "reserve");
+  filter === "all" || filter === topic || (filter === "release" && topic === "reserve") || (filter === "fees" && topic === "refunds");
 
 /** Junta e ordena do mais novo para o mais antigo. */
 export function mergeHistory(...lists: HistoryEntry[][]): HistoryEntry[] {

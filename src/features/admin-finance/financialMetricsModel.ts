@@ -7,10 +7,17 @@ export interface Metrics {
   daily: { day: string; gross: number; fee: number; profit: number; count: number }[];
   outflows: { refunds: number; chargebacks: number; dispute_holds: number; dispute_releases: number; adjust_credit: number; adjust_debit: number; med_lost: number; med_open: number; dispute_fees: number };
   withdrawals: { paid_count: number; paid_amount: number; fee: number; pending_count: number; pending_amount: number; rejected_count: number };
+  /**
+   * O que cada número cobre (servidor novo). Com adquirente escolhida: `withdrawals = "all_acquirers"` (saque não tem
+   * adquirente) e o lucro não soma taxa de saque (`profit_includes_withdrawal_fees = false`). Ausente = servidor antigo.
+   */
+  scope?: { acquirer: string | null; withdrawals: "filtered" | "all_acquirers"; profit_includes_withdrawal_fees: boolean };
 }
 export interface Series {
   days: { day: string; entradas: number; saidas: number; taxas: number; custo_adquirente: number }[];
   sellers: { seller: string; name: string; entradas: number; taxas: number; vendas: number }[];
+  /** `false` com adquirente escolhida: as saídas do gráfico ficam sem os saques. Ausente = servidor antigo. */
+  withdrawals_included?: boolean;
 }
 
 export const METHOD_LABEL: Record<string, string> = { pix: "Pix", card: "Cartão", credit_card: "Cartão", boleto: "Boleto", outro: "Outro" };
@@ -27,12 +34,17 @@ export const noSales = (m: Metrics) => m.totals.all_count === 0 && m.methods.len
 /** Total das saídas: reembolsos + chargebacks + MED perdido (o sinal do lançamento não importa aqui). */
 export const outflowTotal = (m: Metrics) => Math.abs(m.outflows.refunds) + Math.abs(m.outflows.chargebacks) + Math.abs(m.outflows.med_lost);
 
+/** Com adquirente escolhida, o servidor diz que os saques são de todas as adquirentes. */
+export const withdrawalsAllAcquirers = (m: Metrics, byAcquirer: boolean) => (m.scope ? m.scope.withdrawals === "all_acquirers" : byAcquirer);
+
 /**
  * O que a tela chama de resultado. Sem filtro de adquirente é o "Lucro da plataforma" do servidor (taxas − custo da
- * adquirente + taxas de saque + taxas de disputa). Com adquirente escolhida, saques e disputas NÃO seguem o filtro no
- * banco, então somá-los misturaria a plataforma inteira: a tela mostra só a margem de taxas daquela adquirente.
+ * adquirente + taxas de saque + taxas de disputa). Com adquirente escolhida e o servidor novo (`scope`), o lucro dele
+ * já vem sem a taxa de saque e com as disputas daquela adquirente. Servidor antigo com adquirente: saques e disputas
+ * não seguiam o filtro, então a tela mostra só a margem de taxas.
  */
 export function result(m: Metrics, byAcquirer: boolean): { label: string; value: number; hint: string } {
+  if (byAcquirer && m.scope && !m.scope.profit_includes_withdrawal_fees) return { label: "Lucro da plataforma", value: m.totals.platform_profit, hint: "Taxas − custo e disputas, sem taxa de saque" };
   if (byAcquirer) return { label: "Margem de taxas", value: m.totals.platform_fee - m.totals.acquirer_fee, hint: "Taxas menos o custo desta adquirente" };
   return { label: "Lucro da plataforma", value: m.totals.platform_profit, hint: "Taxas − custo, mais saques e disputas" };
 }

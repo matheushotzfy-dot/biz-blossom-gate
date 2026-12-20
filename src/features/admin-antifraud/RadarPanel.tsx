@@ -12,8 +12,8 @@ import {
 } from "@/features/admin-ui";
 import { friendlyError } from "@/lib/friendlyError";
 import {
-  PAGE_SIZE, RADAR_HIGH, RADAR_MIN_SALES, RADAR_WATCH, RADAR_WINDOWS, levelLabel, levelReason, levelTone, parseRadarPage, pct, riskError, useDebouncedValue,
-  usePageClamp, windowLabel, type RadarFilter, type RadarItem, type RadarWindow,
+  PAGE_SIZE, RADAR_HIGH, RADAR_MIN_SALES, RADAR_WATCH, RADAR_WINDOWS, RATE_HELP, levelLabel, levelReason, levelTone, parseRadarPage, pct, radarHasDisputes, riskError,
+  riskRateOf, useDebouncedValue, usePageClamp, windowLabel, type RadarFilter, type RadarItem, type RadarWindow,
 } from "./antifraudModel";
 import "./risk.css";
 
@@ -58,7 +58,10 @@ function useFreeze() {
   return { run, busy, dialogs: <>{reasonDialog}{sensitive.dialog}</> };
 }
 
-/** Chargeback por seller: chargebacks divididos pelas vendas pagas de cada seller na janela, no banco inteiro. */
+/**
+ * Chargeback por seller, no banco inteiro. Com a rodada 4 aplicada a faixa usa a taxa de risco (chargebacks + vendas em
+ * disputa aberta ÷ vendas pagas) e a tela mostra a coluna "Em disputa"; sem ela, só a taxa de chargeback, como antes.
+ */
 export function RadarPanel({ days, onDays }: { days: RadarWindow; onDays: (d: RadarWindow) => void }) {
   const [level, setLevel] = useState<RadarFilter>("all");
   const [search, setSearch] = useState("");
@@ -80,6 +83,7 @@ export function RadarPanel({ days, onDays }: { days: RadarWindow; onDays: (d: Ra
   const items = q.data?.items ?? [];
   const total = q.data?.total ?? 0;
   const s = q.data?.summary;
+  const disputes = radarHasDisputes(q.data);
   usePageClamp(page, q.data?.total, q.data?.items.length, setPage);
   // a ficha acompanha a linha relida (congelou, descongelou); se a linha saiu da página, fica a última versão
   const open = openId ? items.find((i) => i.user_id === openId) ?? null : null;
@@ -93,9 +97,18 @@ export function RadarPanel({ days, onDays }: { days: RadarWindow; onDays: (d: Ra
     { key: "seller", header: "Seller", cell: (r) => <IdentityCell primary={r.full_name || "Sem nome"} secondary={r.email || `Conta ${r.user_id.slice(0, 8)}`} /> },
     { key: "sales", header: "Vendas pagas", align: "end", tabular: true, cell: (r) => count(r.sales) },
     { key: "cb", header: "Chargebacks", align: "end", cell: (r) => <MoneyCell value={count(r.chargebacks)} sub={r.chargeback_amount > 0 ? money(r.chargeback_amount) : undefined} /> },
+    ...(disputes ? [{
+      key: "open", header: "Em disputa", align: "end" as const,
+      cell: (r: RadarItem) => <MoneyCell value={count(r.open_disputes ?? 0)} sub={(r.open_dispute_amount ?? 0) > 0 ? money(r.open_dispute_amount ?? 0) : undefined} />,
+    }] : []),
     {
-      key: "rate", header: "Taxa", align: "end", card: "aside",
-      cell: (r) => <span className="rk-num" data-tone={r.level === "high" ? "bad" : r.level === "watch" ? "warn" : undefined}>{pct(r.cb_rate)}</span>,
+      key: "rate", header: disputes ? "Taxa de risco" : "Taxa de chargeback", align: "end", card: "aside",
+      cell: (r) => (
+        <span>
+          <span className="rk-num" data-tone={r.level === "high" ? "bad" : r.level === "watch" ? "warn" : undefined}>{pct(riskRateOf(r))}</span>
+          {disputes && <span className="rk-sub">chargeback {pct(r.cb_rate)}</span>}
+        </span>
+      ),
     },
     { key: "refunds", header: "Reembolsos", align: "end", cell: (r) => <MoneyCell value={count(r.refunds)} sub={pct(r.refund_rate)} /> },
     {
@@ -129,6 +142,8 @@ export function RadarPanel({ days, onDays }: { days: RadarWindow; onDays: (d: Ra
         ]} />
       </Toolbar>
 
+      <p className="rk-help">{disputes ? RATE_HELP : "Taxa de chargeback: chargebacks sobre as vendas pagas; é ela que define a faixa."}</p>
+
       <DataTable<RadarItem>
         caption="Chargeback por seller"
         columns={columns}
@@ -145,7 +160,7 @@ export function RadarPanel({ days, onDays }: { days: RadarWindow; onDays: (d: Ra
           ? <EmptyState icon={Radar} title="Nenhum seller aqui" text="Nenhum seller bate com esses filtros." action={{ label: "Limpar filtros", onClick: clear }} />
           : <EmptyState icon={Radar} title="Ainda não há vendas pagas" text={`Nenhum seller teve venda paga nos últimos ${windowLabel(days)}. O radar começa a preencher com a primeira venda.`} />}
         footer={<>
-          {s && s.sales > 0 && <span className="au-pager-text">No período: {count(s.sales)} vendas pagas, {count(s.chargebacks)} chargebacks ({money(s.chargeback_amount)})</span>}
+          {s && s.sales > 0 && <span className="au-pager-text">No período: {count(s.sales)} vendas pagas, {count(s.chargebacks)} chargebacks ({money(s.chargeback_amount)}){s.open_disputes !== null ? `, ${count(s.open_disputes)} em disputa (${money(s.open_dispute_amount ?? 0)})` : ""}</span>}
           <Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} busy={q.isFetching} />
         </>}
       />
@@ -163,6 +178,7 @@ function RadarSheet({ row, days, onClose, busy, onFreeze, onSeller }: {
 }) {
   const r = useLastValue(row);
   if (!r) return null;
+  const withDisputes = r.risk_rate !== null;
   return (
     <DetailSheet open={!!row} onClose={onClose} title={r.full_name || "Sem nome"} subtitle={r.email || `Conta ${r.user_id.slice(0, 8)}`}
       badge={{ tone: levelTone(r.level), label: levelLabel(r.level) }}
@@ -173,17 +189,19 @@ function RadarSheet({ row, days, onClose, busy, onFreeze, onSeller }: {
           : <AdminButton variant={r.level === "high" ? "danger-solid" : "danger"} icon={Snowflake} busy={busy} onClick={() => onFreeze(r, true)}>Congelar saldo</AdminButton>}
       </>}>
       <div className="au-sheet-hero">
-        <div><p>Taxa de chargeback em {windowLabel(days)}</p><b>{pct(r.cb_rate)}</b></div>
+        <div><p>{withDisputes ? "Taxa de risco" : "Taxa de chargeback"} em {windowLabel(days)}</p><b>{pct(riskRateOf(r))}</b></div>
         {r.frozen && <StatusBadge tone="info">Saldo congelado</StatusBadge>}
       </div>
       <SheetSection title="Por que está nesta faixa">
         <p className="rk-text">{levelReason(r)}</p>
-        <p className="rk-meta">Acima de {pct(RADAR_HIGH)} é risco; acima de {pct(RADAR_WATCH)}, atenção. Com menos de {RADAR_MIN_SALES} vendas fica em poucas vendas. Reembolso não entra na taxa.</p>
+        <p className="rk-meta">Acima de {pct(RADAR_HIGH)} é risco; acima de {pct(RADAR_WATCH)}, atenção. Com menos de {RADAR_MIN_SALES} vendas fica em poucas vendas. {withDisputes ? "Venda em disputa aberta já conta, sem esperar o resultado; reembolso não entra." : "Reembolso não entra na taxa."}</p>
       </SheetSection>
       <SheetSection title="Números da janela">
         <InfoList items={[
           { label: "Vendas pagas", value: count(r.sales) },
           { label: "Chargebacks", value: `${count(r.chargebacks)} (${money(r.chargeback_amount)})`, tone: r.chargebacks > 0 ? "bad" : undefined },
+          { label: "Em disputa agora", value: `${count(r.open_disputes ?? 0)} (${money(r.open_dispute_amount ?? 0)})`, tone: (r.open_disputes ?? 0) > 0 ? "warn" : undefined, hidden: !withDisputes },
+          { label: "Taxa de chargeback", value: pct(r.cb_rate), hidden: !withDisputes },
           { label: "Reembolsos", value: `${count(r.refunds)} (${pct(r.refund_rate)})` },
           { label: "Saldo", value: r.frozen ? "Congelado, saques parados" : "Livre" },
         ]} />

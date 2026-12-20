@@ -23,7 +23,7 @@ import { toast } from "sonner";
 import SettingsCenter from "@/features/admin-settings/SettingsCenter";
 import {
   changedBy, checkFee, checkFeeDraft, checkReason, checkTicket, describeHistory, feeDraft, feeInputText, feeLimit, feeRows, fmtFee, groupFees, mergeHistory,
-  parseSettings, releaseLabel, topicMatches, visibleFees, whenLabel,
+  parseSettings, releaseLabel, ticketSavedText, topicMatches, visibleFees, whenLabel,
 } from "@/features/admin-settings/settingsModel";
 
 /* ───────── dados ───────── */
@@ -50,6 +50,9 @@ const settings = (over: Record<string, unknown> = {}) => ({
   history: [
     { id: "h1", action: "platform_fee_update", created_at: ago(0.2), admin_name: "Admin", details: { name: "Taxa PIX", fee_type: "percentage", from: 4.99, to: 5.99 } },
     { id: "h2", action: "max_ticket_set", created_at: ago(30), admin_name: "Admin", details: { reason: "Reduzir o risco de fraude", scope: "new", from: 10000, to: 200 } },
+    { id: "h3", action: "card_release_set", created_at: ago(40), admin_name: "Admin", entity_id: "s1", seller_name: "Marina Duarte", details: { reason: "Seller com histórico limpo", scope: "seller", from: 7, to: 15 } },
+    { id: "h4", action: "dispute_fee_policy_set", created_at: ago(50), admin_name: "Admin", entity_id: "dispute_returns_platform_fee", seller_name: null, details: { reason: "Taxa fica em MED", return_fee: false, previous: true } },
+    { id: "h5", action: "crypto_terms_set", created_at: ago(60), admin_name: "Admin", entity_id: "global", seller_name: null, details: { reason: "Novo spread", before: { fee_pct: 5, spread: 0.03, daily_limit: 6000 }, after: { fee_pct: 5, spread: 0.05, daily_limit: 8000 } } },
   ],
   generated_at: ago(0),
   ...over,
@@ -179,10 +182,19 @@ describe("settingsModel", () => {
     expect(h("email_verification_set", { enabled: true }).title).toBe("Confirmação de e-mail ligada");
     expect(h("email_verification_set", { enabled: false }).title).toBe("Confirmação de e-mail desligada");
     expect(h("algo_novo")).toEqual({ title: "Mudança registrada", detail: null, reason: null, topic: "fees" });
-    // as ações que o servidor ainda não manda já têm texto (sem seta em nenhuma)
+    // ações que o servidor passou a mandar (sem seta em nenhuma)
     expect(h("refund_fee_policy_set", { return_fee: false }).title).toBe("Taxa fica com a plataforma no reembolso");
     expect(h("dispute_fee_policy_set", { return_fee: true }).topic).toBe("refunds");
     expect(h("crypto_terms_set").title).toBe("Condições do saque em cripto alteradas");
+    expect(h("crypto_terms_set", { before: { fee_pct: 5, spread: 0.03, daily_limit: 6000 }, after: { fee_pct: 5, spread: 0.05, daily_limit: 8000 } }).detail).toBe("Mudou: margem sobre a cotação e limite por dia.");
+    expect(h("crypto_terms_set", { before: { fee_pct: 5 }, after: { fee_pct: 5 } }).detail).toBeNull();
+    // mudança de um seller com o nome dele (`seller_name`)
+    const withSeller = (action: string, details: Record<string, unknown>) => describeHistory({ id: "1", action, created_at: ago(1), admin_name: "Admin", details, entity_id: "s1", seller_name: "Marina Duarte" });
+    expect(withSeller("card_release_set", { scope: "seller", from: 7, to: 15 }).title).toBe("Prazo do cartão de Marina Duarte");
+    expect(withSeller("card_release_clear", { from: 15, to: 7 }).title).toBe("Prazo próprio de Marina Duarte removido");
+    expect(topicMatches("fees", "refunds")).toBe(true);
+    expect(topicMatches("crypto", "crypto")).toBe(true);
+    expect(topicMatches("limits", "crypto")).toBe(false);
     for (const a of ["platform_fee_update", "max_ticket_set", "card_release_set", "card_release_clear"]) expect(String(h(a, { from: 1, to: 2 }).detail)).not.toMatch(/→/);
   });
 
@@ -289,10 +301,19 @@ describe("Configurações: carregamento e visões", () => {
     expect(within(sheet).getByText("Taxa alterada")).toBeInTheDocument();
     expect(within(sheet).getByText("Regra da plataforma alterada")).toBeInTheDocument();
     expect(within(sheet).getByText("Motivo: Reduzir o risco de fraude")).toBeInTheDocument();
+    // mudanças novas na lista: seller pelo nome, taxa em MED e condições do cripto
+    expect(within(sheet).getByText("Prazo do cartão de Marina Duarte")).toBeInTheDocument();
+    expect(within(sheet).getByText("Taxa fica com a plataforma em MED e chargeback")).toBeInTheDocument();
+    expect(within(sheet).getByText("Mudou: margem sobre a cotação e limite por dia.")).toBeInTheDocument();
+    expect(within(sheet).queryByText(/ficam registradas na Auditoria/)).toBeNull();
     expect(sheet.textContent).not.toMatch(/→/);
     fireEvent.click(within(sheet).getByRole("button", { name: "Taxas" }));
     expect(within(sheet).queryByText("Regra da plataforma alterada")).toBeNull();
     expect(within(sheet).getByText("Taxa alterada")).toBeInTheDocument();
+    expect(within(sheet).getByText("Taxa fica com a plataforma em MED e chargeback")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cripto" }));
+    expect(within(sheet).getByText("Condições do saque em cripto alteradas")).toBeInTheDocument();
+    expect(within(sheet).queryByText("Taxa alterada")).toBeNull();
     fireEvent.click(within(sheet).getByRole("button", { name: "Prazo e retenção" }));
     expect(within(sheet).getByText("Regra da plataforma alterada")).toBeInTheDocument();
   });
@@ -311,15 +332,24 @@ describe("Configurações: taxas", () => {
     expect(save).toBeDisabled();
   });
 
-  it("várias taxas de uma vez: uma senha, uma chamada por taxa, na ordem da tela", async () => {
+  it("várias taxas de uma vez: um motivo, uma senha, uma chamada por taxa, na ordem da tela", async () => {
     await open();
     fireEvent.change(feeInput("Saque", "valor por saque"), { target: { value: "7" } });
     fireEvent.change(feeInput("Pix", "percentual por venda"), { target: { value: "4,99" } });
     fireEvent.change(feeInput("Pix", "valor fixo por venda"), { target: { value: "0,50" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar taxas" }));
+    const dlg = await screen.findByRole("dialog", { name: /Salvar 3 taxas\?/ });
+    expect(within(dlg).getByText("Pix, percentual: de 5,99% para 4,99%")).toBeInTheDocument();
+    // sem motivo não envia nada
+    fireEvent.click(within(dlg).getByRole("button", { name: "Salvar taxas" }));
+    expect(await within(dlg).findByText("Escreva o motivo (mínimo 5 caracteres).")).toBeInTheDocument();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "  Novo preço da plataforma  " } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Salvar taxas" }));
     await waitFor(() => expect(calls("admin_set_platform_fee")).toHaveLength(3));
     expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(calls("admin_set_platform_fee")).toEqual([{ _id: "f1", _value: 4.99 }, { _id: "f2", _value: 0.5 }, { _id: "f8", _value: 7 }]);
+    const why = "Novo preço da plataforma";
+    expect(calls("admin_set_platform_fee")).toEqual([{ _id: "f1", _value: 4.99, _reason: why }, { _id: "f2", _value: 0.5, _reason: why }, { _id: "f8", _value: 7, _reason: why }]);
     expect(confirmSpy.mock.calls[0][0]).toMatch(/^Pix, percentual: de 5,99% para 4,99%; Pix, valor fixo: de R\$\s0,00 para R\$\s0,50; Saque: de R\$\s5,00 para R\$\s7,00\. A taxa de saque vale para os próximos saques/);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("3 taxas salvas."));
     await waitFor(() => expect(calls("get_admin_settings").length).toBeGreaterThan(1));
@@ -345,17 +375,25 @@ describe("Configurações: taxas", () => {
     fireEvent.change(feeInput("Pix", "percentual por venda"), { target: { value: "4,99" } });
     fireEvent.change(feeInput("Cartão de crédito", "percentual por venda"), { target: { value: "6,5" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar taxas" }));
+    const dlg = await screen.findByRole("dialog", { name: /Salvar 2 taxas\?/ });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Novo preço da plataforma" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Salvar taxas" }));
     const alert = await screen.findByText(/Ficaram salvas: Pix, percentual: de 5,99% para 4,99%\. As outras não mudaram\./);
     expect(alert).toHaveAttribute("role", "alert");
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("primeira chamada falhando: nada mudou", async () => {
-    handlers.admin_set_platform_fee = () => ({ data: null, error: { message: "taxa inválida" } });
+  it("primeira chamada falhando: o popup fica aberto com a mensagem do servidor e nada mudou", async () => {
+    handlers.admin_set_platform_fee = () => ({ data: null, error: { message: "a taxa já está com esse valor" } });
     await open();
     fireEvent.change(feeInput("Boleto", "percentual por venda"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar taxas" }));
-    expect(await screen.findByText(/Nada mudou\./)).toBeInTheDocument();
+    const dlg = await screen.findByRole("dialog", { name: "Salvar a taxa?" });
+    fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Correção de valor" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Salvar taxa" }));
+    expect(await within(dlg).findByText("a taxa já está com esse valor")).toBeInTheDocument();
+    expect(calls("admin_set_platform_fee")).toEqual([{ _id: "f5", _value: 2, _reason: "Correção de valor" }]);
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });
 
@@ -439,6 +477,15 @@ describe("Configurações: exceções", () => {
     await goTo(/Exceções/);
     expect(screen.getByText("Mostrando os 2 mais recentes de 60.")).toBeInTheDocument();
   });
+
+  it("retenção própria conta pelo `sellers_total` do servidor, não pela lista cortada", async () => {
+    handlers.get_admin_reserve = () => ({ data: { ...reserve, sellers_total: 130 }, error: null });
+    await open();
+    // exceções = 2 prazos próprios + 130 regras de retenção
+    expect(await screen.findByRole("tab", { name: "Exceções 132" })).toBeInTheDocument();
+    await goTo(/Exceções/);
+    expect(await screen.findByText("Mostrando 1 de 130, as mudadas por último.")).toBeInTheDocument();
+  });
 });
 
 describe("Configurações: prazo e retenção", () => {
@@ -462,6 +509,21 @@ describe("Configurações: prazo e retenção", () => {
     await goTo(/Prazo e retenção/);
     expect(await screen.findByText("Alterada há 2 h, por Ana.")).toBeInTheDocument();
     expect(screen.getByText(/^R\$\s300,00 em 3 vendas$/)).toBeInTheDocument();
+  });
+
+  it("retenção: quem mudou vem de `global.updated_by_name`; sem `updated_by` é 'Ainda não alterada'", async () => {
+    handlers.get_admin_reserve = () => ({ data: { ...reserve, global: { ...reserve.global, updated_at: ago(5), updated_by: "u9", updated_by_name: "Bia Lima" }, sellers_total: 1 }, error: null });
+    await open();
+    await goTo(/Prazo e retenção/);
+    expect(await screen.findByText("Alterada há 5 h, por Bia Lima.")).toBeInTheDocument();
+  });
+
+  it("retenção nunca alterada diz isso, mesmo com a data da criação da linha", async () => {
+    handlers.get_admin_reserve = () => ({ data: { ...reserve, global: { ...reserve.global, updated_by: null, updated_by_name: null }, sellers_total: 1 }, error: null });
+    await open();
+    await goTo(/Prazo e retenção/);
+    expect(await screen.findByText("Ainda não alterada. Vale para quem não tem regra própria.")).toBeInTheDocument();
+    expect(screen.queryByText(/^Alterada/)).toBeNull();
   });
 
   it("retenção sem mudança no histórico não diz 'Alterada'", async () => {
@@ -498,7 +560,25 @@ describe("Configurações: limite por venda", () => {
     expect(calls("admin_set_max_ticket")).toHaveLength(0);
   });
 
-  it("envia valor, alcance e motivo; o aviso não cita um número que conta errado", async () => {
+  it("o aviso do limite usa as duas contagens do servidor", () => {
+    expect(ticketSavedText("new", { sellers_kept: 14, sellers_got_old_limit: 12, sellers_had_own_limit: 2 })).toBe("Novo limite salvo para contas novas. 12 sellers ficaram com o limite antigo como próprio; 2 já tinham limite próprio e não mudaram.");
+    expect(ticketSavedText("new", { sellers_got_old_limit: 1, sellers_had_own_limit: 0 })).toBe("Novo limite salvo para contas novas. 1 seller ficou com o limite antigo como próprio.");
+    expect(ticketSavedText("new", { sellers_got_old_limit: 0, sellers_had_own_limit: 1 })).toBe("Novo limite salvo para contas novas. 1 já tinha limite próprio e não mudou.");
+    expect(ticketSavedText("all", { overrides_cleared: 3 })).toBe("Limite aplicado a todos os sellers. 3 limites próprios foram apagados.");
+    expect(ticketSavedText("all", {})).toBe("Limite aplicado a todos os sellers.");
+  });
+
+  it("envia valor, alcance e motivo e avisa com as contagens separadas", async () => {
+    handlers.admin_set_max_ticket = () => ({ data: { sellers_kept: 14, overrides_cleared: 0, sellers_got_old_limit: 12, sellers_had_own_limit: 2 }, error: null });
+    const dlg = await openTicket();
+    fireEvent.change(within(dlg).getByLabelText("Novo limite"), { target: { value: "50000" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Reduzir o risco de fraude" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Salvar limite" }));
+    await waitFor(() => expect(calls("admin_set_max_ticket")).toEqual([{ _value: 500, _scope: "new", _reason: "Reduzir o risco de fraude" }]));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Novo limite salvo para contas novas. 12 sellers ficaram com o limite antigo como próprio; 2 já tinham limite próprio e não mudaram."));
+  });
+
+  it("servidor sem as contagens novas: o aviso não cita número", async () => {
     handlers.admin_set_max_ticket = () => ({ data: { sellers_kept: 14, overrides_cleared: 0 }, error: null });
     const dlg = await openTicket();
     fireEvent.change(within(dlg).getByLabelText("Novo limite"), { target: { value: "50000" } });

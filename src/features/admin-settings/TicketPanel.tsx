@@ -7,7 +7,7 @@ import { maskBRL, parseBRL, toMaskedBRL } from "@/components/seller-ui/money";
 import { AdminButton, SettingGroup, SettingRow, count, money } from "@/features/admin-ui";
 import { ReasonDialog } from "./ReasonDialog";
 import { SETTINGS_KEY, callRpc } from "./settingsApi";
-import { REASON_PRESETS, TICKET_MAX, TICKET_MIN, TICKET_SCOPES, changedBy, checkTicket, type SettingsData, type TicketScope } from "./settingsModel";
+import { REASON_PRESETS, TICKET_MAX, TICKET_MIN, TICKET_SCOPES, changedBy, checkTicket, ticketSavedText, type SettingsData, type TicketScope } from "./settingsModel";
 import "./settings.css";
 
 /**
@@ -52,9 +52,9 @@ function TicketDialog({ open, onClose, data }: { open: boolean; onClose: () => v
       extraProblem={problem} onTouched={() => setShown(true)}
       confirmText={`Limite por venda: de ${money(cur.value)} para ${money(value)}, ${scope === "all" ? "para todos os sellers (limites próprios são apagados)" : "só para quem criar conta depois"}.`}
       onSubmit={async (reason) => {
-        await callRpc("admin_set_max_ticket", { _value: value, _scope: scope, _reason: reason });
-        // O total que o servidor devolve conta também quem já tinha limite próprio: a mensagem não cita número.
-        toast.success(scope === "all" ? "Limite aplicado a todos os sellers." : `Novo limite salvo. Quem já tinha conta continua com o limite que tinha.`);
+        const res = await callRpc("admin_set_max_ticket", { _value: value, _scope: scope, _reason: reason });
+        // Quem recebeu o limite antigo e quem já tinha limite próprio vêm separados (`sellers_got_old_limit`, `sellers_had_own_limit`).
+        toast.success(ticketSavedText(scope, res));
         await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
       }}>
       <div>

@@ -39,7 +39,7 @@ import { AdminShellContext } from "@/features/admin-ui";
 import { friendlyError } from "@/lib/friendlyError";
 import {
   checkDecision, checkOpen, checkRefund, deadlineInfo, decisionPlan, disputeError, eventLabel, feeReturned, fitType, keptFeeOf, lastPage, linkify, methodLabel,
-  parseDisputesPage, parseEvents, parseFeePolicy, parseSales, refundScope, relativeSpan, remainingOf, saleBlockedForDispute, saleBlockedForRefund, statusInfo,
+  parseDisputesPage, parseEvents, parseFeePolicy, parseSales, parseSalesPage, refProblem, refundScope, saleNumbersOf, isPendingRefundError, relativeSpan, remainingOf, saleBlockedForDispute, saleBlockedForRefund, statusInfo,
   typeForTab, typeLabel, typeProblem, type SaleHit,
 } from "@/features/admin-disputes/disputesModel";
 
@@ -50,11 +50,13 @@ const dispute = (over: Record<string, unknown> = {}) => ({
   id: "d1", transaction_id: "8f2a1c9e-0000-4000-8000-000000000001", seller_user_id: "s1", seller_name: "Marina Duarte", seller_email: "marina@exemplo.com",
   type: "medpix", status: "open", reason: "Cliente contestou o Pix no banco.", amount: 197, buyer_name: "Ana Souza", buyer_email: "ana@exemplo.com",
   created_at: hoursFromNow(-70), response_deadline: hoursFromNow(-3), seller_response: null, seller_responded_at: null, admin_notes: null, fee_amount: 0,
-  resolved_at: null, external_ref: null, evidence: [], held_amount: 183.21, payment_method: "pix", tx_amount: 197, product_name: "Método Lançamento 7D", ...over,
+  resolved_at: null, external_ref: null, evidence: [], held_amount: 183.21, payment_method: "pix", tx_amount: 197, product_name: "Método Lançamento 7D",
+  ready: true, tx_fee_amount: 13.79, tx_net_amount: 183.21, tx_refunded_amount: 0, tx_fee_refunded_amount: 0, ...over,
 });
-const summary = (over: Record<string, unknown> = {}) => ({ all: 3, active: 2, open: 1, in_review: 1, seller: 0, buyer: 1, overdue: 1, soon: 0, held: 273.41, active_amount: 294, lost_amount: 297, fees: 12.5, ...over });
+const summary = (over: Record<string, unknown> = {}) => ({ all: 3, active: 2, ready: 1, open: 1, in_review: 1, seller: 0, buyer: 1, overdue: 1, soon: 0, held: 273.41, active_amount: 294, lost_amount: 297, fees: 12.5, ...over });
+const program = (over: Record<string, unknown> = {}) => ({ active: 2, ready: 1, overdue: 1, held: 273.41, ...over });
 const counts = (over: Record<string, unknown> = {}) => ({ all: 2, medpix: 1, pre_med_pix: 0, refund: 0, chargeback: 1, ...over });
-const pageOf = (items: unknown[], over: Record<string, unknown> = {}) => ({ items, total: items.length, summary: summary(), type_counts: counts(), ...over });
+const pageOf = (items: unknown[], over: Record<string, unknown> = {}) => ({ items, total: items.length, summary: summary(), type_counts: counts(), program: program(), ...over });
 
 const SALE_PIX = { id: "8f2a1c9e-0000-4000-8000-000000000011", amount: 197, refunded_amount: 0, status: "approved", payment_method: "pix", customer_name: "Ana Souza", customer_email: "ana@exemplo.com", created_at: "2026-11-20T12:00:00Z", is_simulated: false, seller_name: "Marina Duarte", product_name: "Método Lançamento 7D", open_dispute: false, pending_refund: false };
 const SALE_CARD = { ...SALE_PIX, id: "3b7d44aa-0000-4000-8000-000000000012", amount: 97, refunded_amount: 40, status: "approved", payment_method: "credit_card", customer_name: null, customer_email: "ana.souza@exemplo.com" };
@@ -78,7 +80,7 @@ beforeEach(() => {
   handlers.get_admin_disputes_page = () => ({ data: pageOf([dispute(), dispute({ id: "d2", type: "chargeback", status: "in_review", seller_name: "Loja do Caio", amount: 97, payment_method: "credit_card", response_deadline: hoursFromNow(20) })]), error: null });
   handlers.get_admin_dispute_events = () => ({ data: [{ id: "e1", event: "opened", note: "Cliente contestou o Pix no banco.", created_at: "2026-11-22T10:00:00Z", actor_name: "Admin" }], error: null });
   handlers.get_refund_fee_policy = () => ({ data: { return_fee: true, dispute_return_fee: true }, error: null });
-  handlers.admin_search_sales = (a) => ({ data: String(a._query).includes("zzz") ? [] : [SALE_PIX, SALE_CARD, SALE_OPEN], error: null });
+  handlers.admin_search_sales_page = (a) => ({ data: { items: String(a._query).includes("zzz") ? [] : [SALE_PIX, SALE_CARD, SALE_OPEN], has_more: false }, error: null });
   rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => (handlers[name] ? handlers[name](args) : { data: null, error: null }));
 });
 
@@ -96,6 +98,7 @@ describe("disputesModel", () => {
     expect(eventLabel("lost_by_seller")).toBe("Decidida contra o seller");
     expect(eventLabel("zzz")).toBe("Outra atualização");
     expect(eventLabel("refund_payout_queued")).toMatch(/Reembolsos a confirmar/);
+    expect(eventLabel("refund_pending_at_open")).toBe("Havia um reembolso aguardando confirmação");
   });
 
   it("situação: defesa recebida e decisões", () => {
@@ -154,6 +157,14 @@ describe("disputesModel", () => {
     expect(saleBlockedForRefund(sale({}))).toBeNull();
     expect(saleBlockedForRefund(sale({ status: "disputed" }))).toMatch(/decida a disputa/);
     expect(saleBlockedForRefund(sale({ pending_refund: true }))).toMatch(/aguardando confirmação/);
+    // o servidor recusa disputa (pelo admin) em venda com reembolso aguardando confirmação
+    expect(saleBlockedForDispute(sale({ pending_refund: true }))).toMatch(/Reembolsos a confirmar/);
+    expect(isPendingRefundError({ message: "decida antes o reembolso pendente desta venda em Pendentes de aprovação" })).toBe(true);
+    expect(isPendingRefundError({ message: "boom" })).toBe(false);
+    expect(refProblem("")).toBeNull();
+    expect(refProblem("ab")).toMatch(/3 caracteres/);
+    expect(refProblem("x".repeat(121))).toMatch(/120/);
+    expect(refProblem("MED-2026-001")).toBeNull();
     expect(remainingOf({ amount: 97, refunded_amount: 40 })).toBe(57);
     expect(remainingOf({ amount: 97, refunded_amount: 120 })).toBe(0);
   });
@@ -212,6 +223,9 @@ describe("disputesModel", () => {
     expect(keptFeeOf({ amount: 197, fee_amount: 13.79, refunded_amount: 0 })).toBe(13.79);
     expect(keptFeeOf({ amount: 100, fee_amount: 10, refunded_amount: 40 })).toBe(6);
     expect(keptFeeOf(null)).toBeNull();
+    // números da venda que a lista manda por item
+    expect(saleNumbersOf({ tx_amount: 100, tx_fee_amount: 10, tx_refunded_amount: 40 })).toEqual({ amount: 100, fee_amount: 10, refunded_amount: 40 });
+    expect(saleNumbersOf({ tx_amount: 100, tx_fee_amount: null, tx_refunded_amount: null })).toBeNull();
     expect(typeForTab("medpix")).toBe("medpix");
     expect(typeForTab("refunds")).toBe("refund");
     expect(typeForTab("premed")).toBe("pre_med_pix");
@@ -246,6 +260,16 @@ describe("disputesModel", () => {
     expect(p.total).toBe(1);
     expect(p.summary.active).toBe(0);
     expect(p.typeCounts.all).toBe(0);
+    // servidor sem os campos novos: nulos, não zero
+    expect(p.program).toBeNull();
+    expect(p.summary.ready).toBeNull();
+    expect(p.items[0]).toMatchObject({ ready: false, tx_fee_amount: null, tx_net_amount: null });
+    const n = parseDisputesPage(pageOf([dispute()]));
+    expect(n.program).toEqual({ active: 2, ready: 1, overdue: 1, held: 273.41 });
+    expect(n.summary.ready).toBe(1);
+    expect(n.items[0]).toMatchObject({ ready: true, tx_fee_amount: 13.79, tx_net_amount: 183.21, tx_refunded_amount: 0, fee_amount: 0 });
+    expect(() => parseSalesPage([SALE_PIX])).toThrow();
+    expect(parseSalesPage({ items: [{ ...SALE_PIX, net_amount: 183.21, fee_amount: 13.79, payable: true }], has_more: true })).toMatchObject({ hasMore: true, items: [{ net_amount: 183.21, fee_amount: 13.79 }] });
   });
 });
 
@@ -275,12 +299,38 @@ describe("DisputesCenter", () => {
     expect(from).not.toHaveBeenCalled();
   });
 
-  it("os números do topo não mudam com a busca (B1)", async () => {
+  it("os números do topo vêm do bloco `program` e não mudam com a busca (B1)", async () => {
+    handlers.get_admin_disputes_page = (a) => (a._search
+      ? { data: pageOf([], { summary: summary({ active: 0, ready: 0, overdue: 0, held: 0 }), program: program({ active: 9, ready: 4, overdue: 2, held: 880 }) }), error: null }
+      : { data: pageOf([dispute()], { program: program({ active: 9, ready: 4, overdue: 2, held: 880 }) }), error: null });
     wrap(<DisputesCenter />);
     await screen.findAllByRole("row");
+    const stats = () => screen.getByRole("group", { name: /Números das disputas/ });
+    expect(within(stats()).getByText("9")).toBeInTheDocument();
+    expect(within(stats()).getByText("4 prontas para decidir")).toBeInTheDocument();
+    expect(within(stats()).getByText(/R\$\s880,00/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Buscar disputa"), { target: { value: "ana" } });
     await waitFor(() => expect(lastList()._search).toBe("ana"));
+    expect(await screen.findByText("Nenhuma disputa com esses filtros")).toBeInTheDocument();
+    expect(within(stats()).getByText("9")).toBeInTheDocument();
+    expect(screen.getByText("2 com prazo vencido")).toBeInTheDocument();
     expect(overviewCalls().every((a) => a._search === null)).toBe(true);
+  });
+
+  it("'Prontas para decidir' é uma visão própria, com a contagem do servidor", async () => {
+    wrap(<DisputesCenter initialType="medpix" />);
+    await screen.findAllByRole("row");
+    const tab = screen.getByRole("tab", { name: "Prontas para decidir 1" });
+    fireEvent.click(tab);
+    await waitFor(() => expect(lastList()).toEqual({ _type: "medpix", _status: "ready", _search: null, _page: 1, _page_size: 25 }));
+    expect(tab).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("o número 'Em aberto' leva às prontas quando há alguma", async () => {
+    wrap(<DisputesCenter />);
+    await screen.findAllByRole("row");
+    fireEvent.click(screen.getByTitle("Ver as disputas prontas para decidir"));
+    await waitFor(() => expect(lastList()._status).toBe("ready"));
   });
 
   it("situação nas abas, busca e limpar filtros vão para o servidor e voltam à página 1", async () => {
@@ -318,7 +368,7 @@ describe("DisputesCenter", () => {
   });
 
   it("vazio sem filtro oferece abrir disputa (sem prometer entrada automática) e com filtro oferece limpar", async () => {
-    handlers.get_admin_disputes_page = () => ({ data: pageOf([], { summary: summary({ all: 0, active: 0, open: 0, in_review: 0, buyer: 0, overdue: 0, held: 0, active_amount: 0 }), type_counts: counts({ all: 0, medpix: 0, chargeback: 0 }) }), error: null });
+    handlers.get_admin_disputes_page = () => ({ data: pageOf([], { summary: summary({ all: 0, active: 0, ready: 0, open: 0, in_review: 0, buyer: 0, overdue: 0, held: 0, active_amount: 0 }), type_counts: counts({ all: 0, medpix: 0, chargeback: 0 }), program: program({ active: 0, ready: 0, overdue: 0, held: 0 }) }), error: null });
     wrap(<DisputesCenter />);
     expect(await screen.findByText("Nenhuma disputa em aberto")).toBeInTheDocument();
     expect(screen.getByText("Nada em aberto")).toBeInTheDocument();
@@ -388,6 +438,10 @@ describe("ficha da disputa", () => {
     const dlg = await decisionDialog();
     fireEvent.click(within(dlg).getByRole("button", { name: "Registrar decisão" }));
     expect(await within(dlg).findByText("Escolha quem ganha a disputa.")).toBeInTheDocument();
+    // líquido real da venda, pelos números que a lista manda por item (sem ler `transactions` para isso)
+    const nums = within(dlg).getByLabelText("Números da venda");
+    expect(within(nums).getByText("Taxa da venda").nextSibling).toHaveTextContent(/R\$\s13,79/);
+    expect(within(nums).getByText("Líquido do seller na venda").nextSibling).toHaveTextContent(/R\$\s183,21/);
     fireEvent.click(within(dlg).getByRole("radio", { name: /Seller perdeu/ }));
     await waitFor(() => expect(within(dlg).getByText(/Sai do saldo do seller: R\$\s197,00/)).toBeInTheDocument());
     expect(within(dlg).getByText(/R\$\s13,79 da taxa da venda/)).toBeInTheDocument();
@@ -478,7 +532,7 @@ describe("abrir disputa", () => {
     const search = within(dlg).getByLabelText("Venda");
     fireEvent.change(search, { target: { value: "an" } });
     fireEvent.change(search, { target: { value: "ana" } });
-    await waitFor(() => expect(calls("admin_search_sales")).toEqual([{ _query: "ana" }]));
+    await waitFor(() => expect(calls("admin_search_sales_page")).toEqual([{ _query: "ana", _limit: 15 }]));
     const options = await within(dlg).findAllByRole("button", { name: /Ana|ana/ });
     const blocked = options.find((b) => /anapaula/.test(b.textContent ?? ""))!;
     expect(blocked).toBeDisabled();
@@ -498,14 +552,14 @@ describe("abrir disputa", () => {
     fireEvent.change(within(dlg).getByLabelText("Prazo de defesa do seller"), { target: { value: "5" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Abrir e congelar" }));
     await waitFor(() => expect(calls("admin_open_dispute")).toHaveLength(1));
-    expect(calls("admin_open_dispute")[0]).toEqual({ _transaction_id: SALE_PIX.id, _type: "medpix", _reason: "Cliente contestou no banco", _deadline_days: 5 });
+    expect(calls("admin_open_dispute")[0]).toEqual({ _transaction_id: SALE_PIX.id, _type: "medpix", _reason: "Cliente contestou no banco", _deadline_days: 5, _external_ref: null });
     expect(confirmSpy.mock.calls[0][0]).toMatch(/Abrir MED Pix de R\$\s197,00 na venda 8f2a1c9e.*parte líquida/);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/MED Pix aberto/)));
   });
 
   it("busca sem resultado, erro e limite de resultados são ditos", async () => {
-    handlers.admin_search_sales = (a) => (String(a._query).includes("zzz") ? { data: [], error: null }
-      : String(a._query).includes("muitos") ? { data: Array.from({ length: 15 }, (_, i) => ({ ...SALE_PIX, id: `x${i}` })), error: null }
+    handlers.admin_search_sales_page = (a) => (String(a._query).includes("zzz") ? { data: { items: [], has_more: false }, error: null }
+      : String(a._query).includes("muitos") ? { data: { items: Array.from({ length: 3 }, (_, i) => ({ ...SALE_PIX, id: `x${i}` })), has_more: true }, error: null }
         : { data: null, error: { message: "Sem conexão. Tente novamente." } });
     wrap(<DisputesCenter />);
     await screen.findAllByRole("row");
@@ -515,10 +569,69 @@ describe("abrir disputa", () => {
     fireEvent.change(within(dlg).getByLabelText("Venda"), { target: { value: "zzz" } });
     expect(await within(dlg).findByText(/Nenhuma venda encontrada para “zzz”/)).toBeInTheDocument();
     fireEvent.change(within(dlg).getByLabelText("Venda"), { target: { value: "muitos" } });
-    expect(await within(dlg).findByText(/Mostrando as 15 mais recentes/)).toBeInTheDocument();
+    expect(await within(dlg).findByText(/Há mais vendas com essa busca/)).toBeInTheDocument();
     fireEvent.change(within(dlg).getByLabelText("Venda"), { target: { value: "carlos" } });
     expect(await within(dlg).findByText(/Sem conexão/)).toBeInTheDocument();
     expect(within(dlg).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+  });
+
+  async function fillOpen() {
+    const dlg = await screen.findByRole("dialog", { name: "Abrir disputa" });
+    fireEvent.change(within(dlg).getByLabelText("Venda"), { target: { value: "ana" } });
+    const options = await within(dlg).findAllByRole("button", { name: /Ana|ana/ });
+    fireEvent.click(options.find((b) => /ana@exemplo/.test(b.textContent ?? ""))!);
+    fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Cliente contestou no banco" } });
+    return dlg;
+  }
+
+  it("referência do banco vai para o servidor; repetida, mostra a mensagem dele", async () => {
+    handlers.admin_open_dispute = () => ({ data: null, error: { message: "essa referência já está em outra disputa" } });
+    wrap(<DisputesCenter />);
+    await screen.findAllByRole("row");
+    fireEvent.click(screen.getAllByRole("button", { name: /Abrir disputa/ })[0]);
+    const dlg = await fillOpen();
+    fireEvent.change(within(dlg).getByLabelText("Referência do banco"), { target: { value: "ab" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Abrir e congelar" }));
+    expect(within(dlg).getByText("A referência do banco precisa de pelo menos 3 caracteres.")).toBeInTheDocument();
+    expect(calls("admin_open_dispute")).toHaveLength(0);
+    fireEvent.change(within(dlg).getByLabelText("Referência do banco"), { target: { value: "  MED-2026-0042  " } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Abrir e congelar" }));
+    await waitFor(() => expect(calls("admin_open_dispute")).toEqual([{ _transaction_id: SALE_PIX.id, _type: "medpix", _reason: "Cliente contestou no banco", _deadline_days: 7, _external_ref: "MED-2026-0042" }]));
+    expect(await within(dlg).findByText("essa referência já está em outra disputa")).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("venda com reembolso pendente: a busca já trava e o erro do servidor leva a Reembolsos a confirmar", async () => {
+    const onNavigate = vi.fn();
+    handlers.admin_search_sales_page = () => ({ data: { items: [{ ...SALE_PIX, id: "p1", customer_email: "pend@exemplo.com", pending_refund: true }, SALE_PIX], has_more: false }, error: null });
+    handlers.admin_open_dispute = () => ({ data: null, error: { message: "decida antes o reembolso pendente desta venda em Pendentes de aprovação" } });
+    wrap(<DisputesCenter onNavigate={onNavigate} />);
+    await screen.findAllByRole("row");
+    fireEvent.click(screen.getAllByRole("button", { name: /Abrir disputa/ })[0]);
+    const dlg = await screen.findByRole("dialog", { name: "Abrir disputa" });
+    fireEvent.change(within(dlg).getByLabelText("Venda"), { target: { value: "ana" } });
+    const options = await within(dlg).findAllByRole("button", { name: /exemplo/ });
+    const pend = options.find((b) => /pend@/.test(b.textContent ?? ""))!;
+    expect(pend).toBeDisabled();
+    expect(within(pend).getByText(/reembolso aguardando confirmação/)).toBeInTheDocument();
+    // a outra venda passa na tela, mas o servidor recusa (outra pessoa pediu o reembolso no meio)
+    fireEvent.click(options.find((b) => /ana@exemplo/.test(b.textContent ?? ""))!);
+    fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Cliente contestou no banco" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Abrir e congelar" }));
+    expect(await within(dlg).findByText(/Decida antes o reembolso pendente desta venda em Reembolsos a confirmar/)).toBeInTheDocument();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Abrir Reembolsos a confirmar" }));
+    expect(onNavigate).toHaveBeenCalledWith("refund-approvals");
+  });
+
+  it("a confirmação diz quanto fica congelado quando a busca traz o líquido", async () => {
+    handlers.admin_search_sales_page = () => ({ data: { items: [{ ...SALE_PIX, net_amount: 183.21, fee_amount: 13.79, payable: true }], has_more: false }, error: null });
+    wrap(<DisputesCenter />);
+    await screen.findAllByRole("row");
+    fireEvent.click(screen.getAllByRole("button", { name: /Abrir disputa/ })[0]);
+    const dlg = await fillOpen();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Abrir e congelar" }));
+    await waitFor(() => expect(calls("admin_open_dispute")).toHaveLength(1));
+    expect(confirmSpy.mock.calls[0][0]).toMatch(/Ficam congelados R\$\s183,21 do saldo do seller/);
   });
 });
 

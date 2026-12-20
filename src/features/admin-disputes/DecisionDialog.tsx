@@ -23,6 +23,19 @@ interface Props {
   onDone: (outcome: Outcome, d: DisputeItem) => void;
 }
 
+/** Números da venda que a lista manda por item: o líquido real que o seller recebeu. `null` = o servidor não mandou. */
+function saleLines(d: DisputeItem): { label: string; value: string; strong?: boolean }[] | null {
+  if (d.tx_net_amount === null && d.tx_fee_amount === null) return null;
+  const out: { label: string; value: string; strong?: boolean }[] = [{ label: "Valor da venda", value: money(d.tx_amount) }];
+  if (d.tx_fee_amount !== null) {
+    const back = d.tx_fee_refunded_amount ?? 0;
+    out.push({ label: "Taxa da venda", value: back > 0 ? `${money(d.tx_fee_amount)}, ${money(back)} já devolvidos` : money(d.tx_fee_amount) });
+  }
+  if ((d.tx_refunded_amount ?? 0) > 0) out.push({ label: "Já reembolsado", value: money(d.tx_refunded_amount ?? 0) });
+  if (d.tx_net_amount !== null) out.push({ label: "Líquido do seller na venda", value: money(d.tx_net_amount), strong: true });
+  return out;
+}
+
 /**
  * Registrar a decisão: quem ganha, taxa (só quando o seller perde), justificativa e, antes de enviar, o que sai do
  * saldo com os números do servidor. Senha de novo; um envio por vez; nada fecha enquanto envia.
@@ -46,6 +59,7 @@ export function DecisionDialog({ dispute, returned, keptFee, onClose, onDone }: 
   const noteShort = note.trim().length < 5;
   const feeTooHigh = outcome === "buyer" && feeValue > d.amount;
   const plan = outcome ? decisionPlan(outcome, d, feeValue, { returned, keptFee }, money) : null;
+  const sale = saleLines(d);
 
   const submit = () => {
     setTouched(true);
@@ -72,6 +86,11 @@ export function DecisionDialog({ dispute, returned, keptFee, onClose, onDone }: 
           <DialogHead icon={<Scale className="h-5 w-5" />} title="Registrar decisão" subtitle={`${typeLabel(d.type)} de ${money(d.amount)}, ${d.seller_name}`} />
           <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
             <DialogBody>
+              {sale && (
+                <dl className="dsp-nums" aria-label="Números da venda">
+                  {sale.map((l) => <div key={l.label} data-strong={l.strong ? "true" : undefined}><dt>{l.label}</dt><dd>{l.value}</dd></div>)}
+                </dl>
+              )}
               <div>
                 <FieldLabel>Quem ganha</FieldLabel>
                 <ChoiceGrid<Outcome | ""> label="Quem ganha a disputa" value={outcome} onChange={(v) => { setOutcome(v); setError(""); }}

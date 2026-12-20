@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const rpc = vi.fn();
@@ -14,7 +14,7 @@ vi.mock("@/features/admin-finance/SellerSheet", () => ({
 import { todayInSaoPaulo } from "@/components/period/periodMeta";
 import { presetRange } from "@/pages/admin/adminNav";
 import { FinancialMetricsPanel, MAX_RANGE_DAYS, brDay, rangeToIso, resolveRange } from "@/features/admin-finance/FinancialMetricsPanel";
-import { dailyRows, methodRows, metricsCsv, noSales, outflowTotal, result, sellerRows, type Metrics } from "@/features/admin-finance/financialMetricsModel";
+import { dailyRows, methodRows, metricsCsv, noSales, outflowTotal, result, sellerRows, withdrawalsAllAcquirers, type Metrics } from "@/features/admin-finance/financialMetricsModel";
 
 const metrics: Metrics = {
   totals: { count: 52, all_count: 80, conversion: 65, gross: 18400, platform_fee: 1288, fee_percent: 1012, fee_fixed: 276, acquirer_fee: 410.5, seller_net: 17112, discounts: 320, platform_profit: 953.5 },
@@ -84,6 +84,12 @@ describe("regras dos números", () => {
   it("sem filtro de adquirente o resultado é o lucro do servidor; com filtro é a margem de taxas daquela adquirente", () => {
     expect(result(metrics, false)).toMatchObject({ label: "Lucro da plataforma", value: 953.5 });
     expect(result(metrics, true)).toMatchObject({ label: "Margem de taxas", value: 877.5 });
+    // servidor com `scope`: com adquirente, o lucro dele já vem sem taxa de saque
+    const scoped: Metrics = { ...metrics, totals: { ...metrics.totals, platform_profit: 900 }, scope: { acquirer: "aq1", withdrawals: "all_acquirers", profit_includes_withdrawal_fees: false } };
+    expect(result(scoped, true)).toEqual({ label: "Lucro da plataforma", value: 900, hint: "Taxas − custo e disputas, sem taxa de saque" });
+    expect(withdrawalsAllAcquirers(scoped, true)).toBe(true);
+    expect(withdrawalsAllAcquirers({ ...metrics, scope: { acquirer: null, withdrawals: "filtered", profit_includes_withdrawal_fees: true } }, false)).toBe(false);
+    expect(withdrawalsAllAcquirers(metrics, true)).toBe(true);
   });
 
   it("saídas somam reembolsos, chargebacks e MED perdido; 'sem venda' só olha venda", () => {
@@ -162,6 +168,50 @@ describe("FinancialMetricsPanel", () => {
     setup(() => ({ data: metrics, error: null }));
     fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByText("24/11/2026")).toBeInTheDocument();
+  });
+
+  it("com adquirente escolhida: aviso do escopo, saques de todas as adquirentes e lucro do servidor sem taxa de saque", async () => {
+    const scoped = (acq: unknown): Metrics => (acq
+      ? { ...metrics, totals: { ...metrics.totals, platform_profit: 900 }, scope: { acquirer: String(acq), withdrawals: "all_acquirers", profit_includes_withdrawal_fees: false } }
+      : { ...metrics, scope: { acquirer: null, withdrawals: "filtered", profit_includes_withdrawal_fees: true } });
+    rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
+      if (name === "list_acquirers_basic") return Promise.resolve({ data: [{ id: "aq1", name: "Adquirente Alfa", is_active: true }], error: null });
+      if (name === "get_financial_series") return Promise.resolve({ data: { ...series, withdrawals_included: !args._acquirer }, error: null });
+      return Promise.resolve({ data: scoped(args._acquirer), error: null });
+    });
+    renderPanel();
+    await screen.findByText("24/11/2026");
+    expect(screen.getByText("Taxas de saque")).toBeInTheDocument();
+    expect(screen.queryByText(/os saques são de todas as adquirentes/)).toBeNull();
+    const proto = Element.prototype as unknown as { hasPointerCapture?: () => boolean; releasePointerCapture?: () => void; scrollIntoView?: () => void };
+    proto.hasPointerCapture ??= () => false; proto.releasePointerCapture ??= () => undefined; proto.scrollIntoView ??= () => undefined;
+    await act(async () => { fireEvent.keyDown(screen.getByRole("combobox", { name: "Filtrar por adquirente" }), { key: "Enter" }); });
+    await act(async () => { fireEvent.keyDown(await screen.findByRole("option", { name: "Adquirente Alfa" }), { key: "Enter" }); });
+    await waitFor(() => expect(metricCalls().at(-1)?.[1]).toMatchObject({ _acquirer: "aq1" }));
+    expect(await screen.findByText("Com adquirente escolhida, os saques são de todas as adquirentes e o lucro não soma a taxa de saque.")).toBeInTheDocument();
+    const stats = screen.getByRole("group", { name: "Números do período" });
+    await waitFor(() => expect(within(stats).getByText(/^R\$\s900,00$/)).toBeInTheDocument());
+    expect(within(stats).getByText("Lucro da plataforma")).toBeInTheDocument();
+    expect(screen.getByText("Taxas de saque (todas as adquirentes)")).toBeInTheDocument();
+    expect(screen.getByText("Saques pagos (todas as adquirentes)")).toBeInTheDocument();
+    // a taxa de disputa agora segue a adquirente
+    expect(screen.getByText("Taxas de disputa")).toBeInTheDocument();
+    expect(screen.getByText(/já vêm sem o que foi devolvido/)).toBeInTheDocument();
+  });
+
+  it("gráfico: 'Saídas' diz se os saques entraram (`withdrawals_included`)", async () => {
+    const { FinancialChart: RealChart } = await vi.importActual<typeof import("@/features/admin-finance/FinancialCharts")>("@/features/admin-finance/FinancialCharts");
+    const q = (withdrawals?: boolean) => ({ data: { ...series, ...(withdrawals === undefined ? {} : { withdrawals_included: withdrawals }) }, isError: false, isPending: false, isFetching: false, refetch: vi.fn() }) as never;
+    const client = new QueryClient();
+    const { rerender } = render(<QueryClientProvider client={client}><RealChart q={q(false)} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Saídas" }));
+    expect(screen.getByText(/Os saques ficam de fora: não têm adquirente\./)).toBeInTheDocument();
+    rerender(<QueryClientProvider client={client}><RealChart q={q(true)} /></QueryClientProvider>);
+    expect(screen.getByText(/Reembolsos, chargebacks, MED perdido e saques pagos\./)).toBeInTheDocument();
+    // servidor antigo: sem "Saídas" (a soma antiga estava errada)
+    rerender(<QueryClientProvider client={client}><RealChart q={q(undefined)} /></QueryClientProvider>);
+    expect(screen.queryByRole("button", { name: "Saídas" })).toBeNull();
+    expect(screen.getByText("Entradas por dia")).toBeInTheDocument();
   });
 
   it("um botão de atualizar a menos: o painel não tem o seu (o cabeçalho já relê as consultas)", async () => {

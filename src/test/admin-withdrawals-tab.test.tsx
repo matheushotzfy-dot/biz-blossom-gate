@@ -12,7 +12,9 @@ const state = {
   reveal: [] as Res[],
   auto: { data: [] } as Res,
   adjustments: { data: [] } as Res,
-  rejectResults: {} as Record<string, Res>,
+  /** Resposta de `admin_reject_withdrawal` por saque; uma lista responde uma vez cada item, na ordem. */
+  rejectResults: {} as Record<string, Res | Res[]>,
+  proofRpc: [] as Res[],
   proofUpdate: { data: [{ id: "x" }], error: null } as Res,
   rpcOverride: {} as Record<string, Res>,
 };
@@ -42,6 +44,12 @@ function rpcAnswer(name: string, a: Record<string, unknown>): Res {
   if (state.rpcOverride[name]) return state.rpcOverride[name];
   if (name === "get_admin_withdrawals_page") return state.pageError ? { data: null, error: state.pageError } : { data: pageOf(a), error: null };
   if (name === "admin_crypto_withdrawal_check") return state.checkError ? { data: null, error: state.checkError } : { data: { id: a._id, ...state.check }, error: null };
+  if (name === "admin_reject_withdrawal") {
+    const r = state.rejectResults[String(a._id)];
+    const one = Array.isArray(r) ? r.shift() : r;
+    return one ?? { data: { id: a._id, status: "rejected" }, error: null };
+  }
+  if (name === "admin_set_withdrawal_proof") return state.proofRpc.shift() ?? { data: { id: a._id, payment_proof_url: a._path }, error: null };
   if (name === "admin_reveal_withdrawal_pix_key") return state.reveal.shift() ?? { data: null, error: { message: "sem resposta" } };
   return { data: {}, error: null };
 }
@@ -53,7 +61,7 @@ function chain(table: string) {
       const id = f.eq.find(([c]) => c === "id")?.[1] as string;
       updates.push({ payload: f.payload!, id });
       if ("payment_proof_url" in (f.payload ?? {})) return state.proofUpdate;
-      return state.rejectResults[id] ?? { data: [{ id }], error: null };
+      return { data: [{ id }], error: null }; // a tela não grava mais direto; se gravar, `updates` mostra
     }
     if (table === "withdrawals") { const id = f.eq.find(([c]) => c === "id")?.[1]; return { data: state.items.find((w) => w.id === id) ?? null, error: null }; }
     if (table === "profiles") return { data: [{ user_id: "adm1", full_name: "Admin Teste", email: "admin@exemplo.com", created_at: ago(900 * 1440) }], error: null };
@@ -145,6 +153,7 @@ beforeEach(() => {
   state.auto = { data: [] };
   state.adjustments = { data: [] };
   state.rejectResults = {};
+  state.proofRpc = [];
   state.proofUpdate = { data: [{ id: "x" }], error: null };
   state.rpcOverride = {};
   rpc.mockReset(); upload.mockReset(); confirmSpy.mockReset(); askReason.mockReset(); logAdminAction.mockReset(); onReload.mockReset();
@@ -362,16 +371,31 @@ describe("chave Pix do pedido", () => {
 });
 
 describe("recusar", () => {
-  it("um saque: diz que o seller lê o motivo, grava com quem recusou, audita e atualiza", async () => {
+  it("um saque: diz que o seller lê o motivo, recusa pela função do servidor (que audita) e atualiza", async () => {
     askReason.mockResolvedValue("Chave Pix em nome de terceiros");
     renderTab();
     const sheet = await openSheet(/Abrir saque de Rafael Souza/);
     fireEvent.click(within(sheet).getByRole("button", { name: "Recusar saque" }));
     await waitFor(() => expect(onReload).toHaveBeenCalled());
     expect(askReason.mock.calls[0][0].description).toMatch(/ele vê este motivo/);
-    expect(updates).toEqual([{ id: "w-old", payload: { status: "rejected", rejection_reason: "Chave Pix em nome de terceiros", processed_by: "adm1" } }]);
-    expect(logAdminAction).toHaveBeenCalledWith("reject_withdrawal", "withdrawal", "w-old", { reason: "Chave Pix em nome de terceiros", method: "single" });
+    expect(calls("admin_reject_withdrawal")).toEqual([{ _id: "w-old", _reason: "Chave Pix em nome de terceiros" }]);
+    expect(updates).toHaveLength(0);
+    expect(logAdminAction).not.toHaveBeenCalled();
+    expect(confirmSpy).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("1 saque recusado"));
+  });
+
+  it("se o servidor pedir a senha, pede e repete com o mesmo motivo", async () => {
+    askReason.mockResolvedValue("Chave Pix em nome de terceiros");
+    state.rejectResults = { "w-old": [{ data: null, error: { message: "reautenticação necessária: confirme sua senha" } }] };
+    renderTab();
+    const sheet = await openSheet(/Abrir saque de Rafael Souza/);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Recusar saque" }));
+    await waitFor(() => expect(calls("admin_reject_withdrawal")).toHaveLength(2));
+    expect(confirmSpy).toHaveBeenCalledWith("Recusar o saque e devolver o valor ao saldo do seller.");
+    expect(calls("admin_reject_withdrawal")[1]).toEqual({ _id: "w-old", _reason: "Chave Pix em nome de terceiros" });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("1 saque recusado")));
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("no cripto, o pedido de motivo avisa para só recusar se nada foi enviado", async () => {
@@ -399,7 +423,7 @@ describe("recusar", () => {
 
   it("em lote: conta recusados, já decididos e com erro; o que falhou continua marcado", async () => {
     askReason.mockResolvedValue("Em análise de risco");
-    state.rejectResults = { "w-mid": { data: [], error: null }, "w-new": { data: null, error: { message: "boom" } } };
+    state.rejectResults = { "w-mid": { data: null, error: { message: "este saque já foi decidido" } }, "w-new": { data: null, error: { message: "boom" } } };
     renderTab();
     await table();
     fireEvent.click(await screen.findByRole("button", { name: "Selecionar" }));
@@ -410,13 +434,41 @@ describe("recusar", () => {
     const text = vi.mocked(toast.warning).mock.calls[0][0] as string;
     expect(text).toContain("1 saque recusado");
     expect(text).toContain("1 já tinha sido decidido");
-    expect(text).toContain("1 com erro");
-    expect(logAdminAction).toHaveBeenCalledTimes(1);
+    expect(text).toContain("1 com erro (Boom.)");
+    expect(calls("admin_reject_withdrawal").map((a) => a._id).sort()).toEqual(["w-mid", "w-new", "w-old"]);
+    expect(logAdminAction).not.toHaveBeenCalled();
     expect(screen.getByText(/1 selecionado, R\$\s480,00/)).toBeInTheDocument();
   });
 });
 
 describe("comprovante", () => {
+  const attach = async () => {
+    upload.mockResolvedValue({ error: null });
+    renderTab();
+    fireEvent.click(await screen.findByRole("tab", { name: /Aprovados/ }));
+    const sheet = await openSheet(/Abrir saque de Marina Duarte/);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Anexar comprovante" }));
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["%PDF-1"], "recibo final.pdf", { type: "application/pdf" })] } });
+  };
+
+  it("sobe o arquivo e liga ao saque pela função do servidor, sem gravar direto na tabela", async () => {
+    await attach();
+    await waitFor(() => expect(calls("admin_set_withdrawal_proof")).toHaveLength(1));
+    const path = String(upload.mock.calls[0][0]);
+    expect(path).toMatch(/^w-done\/\d+-recibo_final\.pdf$/);
+    expect(calls("admin_set_withdrawal_proof")[0]).toEqual({ _id: "w-done", _path: path });
+    expect(updates).toHaveLength(0);
+    expect(logAdminAction).not.toHaveBeenCalled();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Comprovante anexado."));
+  });
+
+  it("erro do servidor ao ligar o arquivo aparece em português", async () => {
+    state.proofRpc = [{ data: null, error: { message: "arquivo do comprovante inválido" } }];
+    await attach();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("O arquivo subiu, mas não foi possível ligar ao saque.", { description: "Arquivo do comprovante inválido." }));
+  });
+
   it("recusa formato que o bucket não aceita antes de enviar", async () => {
     renderTab();
     await table();

@@ -14,7 +14,7 @@ import { DecisionDialog, type Outcome } from "./DecisionDialog";
 import { buyerOf, disputeMenu, kitTone } from "./DisputesList";
 import { EvidenceLinks } from "./parts";
 import {
-  dateLabel, deadlineInfo, deadlineTone, disputeError, eventLabel, feeReturned, isActive, keptFeeOf, linkify, methodLabel, statusInfo, typeLabel,
+  dateLabel, deadlineInfo, deadlineTone, disputeError, eventLabel, feeReturned, isActive, keptFeeOf, linkify, saleNumbersOf, methodLabel, statusInfo, typeLabel,
   type DisputeItem,
 } from "./disputesModel";
 import { DISPUTES_KEY, useDisputeEvents, useDisputeOne, useDisputeSale, useFeePolicy } from "./useDisputeData";
@@ -92,7 +92,9 @@ export function DisputeSheet({ seed, onClose, onOpenSale, onOpenSeller }: Props)
   const dl = deadlineInfo(d, now);
   const tx = sale.data ?? null;
   const returned = feeReturned(d.type, policy.data);
-  const keptFee = tx ? keptFeeOf({ amount: Number(tx.amount) || 0, fee_amount: Number(tx.fee_amount) || 0, refunded_amount: Number(tx.refunded_amount) || 0 }) : null;
+  // Números da venda: os que a lista já manda por item (`tx_*`); servidor sem eles, a venda lida de `transactions`.
+  const own = saleNumbersOf(d);
+  const keptFee = own ? keptFeeOf(own) : tx ? keptFeeOf({ amount: Number(tx.amount) || 0, fee_amount: Number(tx.fee_amount) || 0, refunded_amount: Number(tx.refunded_amount) || 0 }) : null;
   const changedElsewhere = openedActive.current === true && !active && !decidedHere.current;
   const refundQueued = d.type === "refund" && d.status === "resolved_buyer";
 

@@ -3,8 +3,6 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { CalendarClock } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import type { TablesInsert } from "@/integrations/supabase/types";
-import { useAuth } from "@/hooks/useAuth";
 import type { ConfirmOptions, ReasonOptions } from "@/components/seller-ui/confirm";
 import {
   AdminButton, DataTable, EmptyState, ErrorState, IdentityCell, InfoList, MoneyCell, Notice, RowActions, RowMenu, SheetSection, SkeletonRows, StatusBadge,
@@ -26,12 +24,13 @@ import { displayPixKey } from "@/lib/financial-input";
 import { logAdminAction } from "@/lib/auditLog";
 import { friendlyError } from "@/lib/friendlyError";
 import { isApprovedTransaction } from "@/lib/utils";
+import { adminWriteError, feeChanges } from "./adminWrites";
 import { BalanceAdjustCard } from "./BalanceAdjustCard";
 import { fmtDateTime } from "./format";
 import { SellerAcquirersSection, SellerRewardsSection, SellerTransactionsSection, SellerWithdrawalsSection } from "./SellerDetailSections";
 import type { Seller360 } from "./types";
 import {
-  CHARGEBACK_STATUSES, FEE_LIMITS, REFUND_STATUSES, disputeTypeFor, documentKind, feeProblems, feesFromRow, isOpenDispute, maskDocument, parseFee, plural, sellerTypeLabel,
+  CHARGEBACK_STATUSES, FEE_LIMITS, REFUND_STATUSES, disputeTypeFor, documentKind, feeProblems, feesFromRow, isOpenDispute, maskDocument, plural, sellerTypeLabel,
   type FeeForm, type FeeKey,
 } from "./sellersModel";
 import { LIMITS, useMaxTicket, usePlatformReleaseDays, useSellerAdminNotes, type ActivityLog, type Adjustment, type IpLog, type SellerDetail, type SellerDispute, type SellerProduct, type SellerProfile, type SellerTx } from "./useSellerRecord";
@@ -260,34 +259,37 @@ const FEE_FIELDS: { title: string; fields: { key: FeeKey; label: string; placeho
   { title: "Saque e limite", fields: [{ key: "withdrawal_fee", label: "Taxa por saque (R$)", placeholder: "5,00" }, { key: "max_ticket", label: "Limite por venda (R$)", placeholder: "10.000,00" }] },
 ];
 
-/** Taxas próprias do seller. Campo vazio segue a plataforma. Salvar pede motivo e senha; os tetos são os da plataforma. */
+/**
+ * Taxas próprias do seller. Campo vazio segue a plataforma. Salvar manda só o que mudou para `admin_set_custom_fees`
+ * (motivo e senha; o servidor confere os tetos e audita antes e depois). Erro do servidor aparece aqui e no aviso.
+ */
 function FeesSection({ userId, initial, tools }: { userId: string; initial: SellerDetail["fees"]; tools: SheetTools }) {
-  const { user } = useAuth();
   const [form, setForm] = useState<FeeForm>(() => feesFromRow(initial as Partial<Record<FeeKey, number | null>>));
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
   const ticket = useMaxTicket(userId);
   const problems = feeProblems(form);
   const hasProblem = Object.keys(problems).length > 0;
 
   const save = async () => {
     setTouched(true);
-    if (hasProblem || !user) return;
+    setServerError(null);
+    if (hasProblem) return;
+    const changes = feeChanges(initial as Partial<Record<FeeKey, number | null>>, form);
+    if (Object.keys(changes).length === 0) { toast.info("Nenhuma taxa mudou."); return; }
     const reason = await tools.askReason({ title: "Salvar as taxas deste seller?", description: "Hoje valem a taxa de saque e o limite por venda. As taxas de venda ficam guardadas para quando houver adquirente.", label: "Motivo (fica na auditoria)", minLength: 5, confirmLabel: "Continuar" });
     if (!reason) return;
     tools.sensitive("Salvar as taxas próprias deste seller.", async () => {
       setSaving(true);
-      const value = (k: FeeKey) => { const v = parseFee(form[k]); return v === null || Number.isNaN(v) ? null : v; };
-      const payload: TablesInsert<"custom_user_fees"> = {
-        user_id: userId, admin_user_id: user.id, updated_at: new Date().toISOString(),
-        pix_percentage: value("pix_percentage"), pix_fixed: value("pix_fixed"), card_percentage: value("card_percentage"), card_fixed: value("card_fixed"),
-        boleto_percentage: value("boleto_percentage"), boleto_fixed: value("boleto_fixed"), withdrawal_fee: value("withdrawal_fee"), max_ticket: value("max_ticket"),
-      };
-      const { error } = await supabase.from("custom_user_fees").upsert(payload, { onConflict: "user_id" });
+      const { error } = await supabase.rpc("admin_set_custom_fees" as never, { _user_id: userId, _fees: changes, _reason: reason } as never);
       setSaving(false);
-      if (error) { toast.error(friendlyError(error, "Não foi possível salvar as taxas. Nada mudou.")); return; }
-      // o gatilho do banco já audita a mudança; aqui fica só o motivo, que ele não recebe
-      await logAdminAction("update_custom_fees", "custom_user_fees", userId, { reason });
+      if (error) {
+        const text = adminWriteError(error, "Não foi possível salvar as taxas. Nada mudou.");
+        setServerError(text);
+        toast.error("As taxas não foram salvas.", { description: text });
+        return;
+      }
       toast.success("Taxas deste seller salvas.");
       void ticket.refetch();
       tools.reload();
@@ -325,6 +327,7 @@ function FeesSection({ userId, initial, tools }: { userId: string; initial: Sell
         <span className="ss-soft">Até {FEE_LIMITS.pix_percentage.max}% e R$ {FEE_LIMITS.pix_fixed.max} por venda; saque até R$ {FEE_LIMITS.withdrawal_fee.max}.</span>
         <AdminButton busy={saving} onClick={() => void save()}>Salvar taxas</AdminButton>
       </div>
+      {serverError && <p className="ss-error" role="alert">{serverError}</p>}
     </SheetSection>
   );
 }

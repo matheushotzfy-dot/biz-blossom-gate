@@ -8,14 +8,13 @@ import type { Tables } from "@/integrations/supabase/types";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DialogBody, DialogError, DialogFoot, DialogHead, dialogBox } from "@/components/seller-ui/form";
-import { useConfirm, useReason } from "@/components/seller-ui/confirm";
+import { useReason, type ReasonOptions } from "@/components/seller-ui/confirm";
 import {
   AdminButton, DetailSheet, EmptyState, ErrorState, InfoList, Notice, SheetSection, SkeletonRows, StatusBadge, money, useAdminShell, useLastValue,
 } from "@/features/admin-ui";
 import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
 import { usePeople } from "@/features/admin-finance/usePeople";
 import { parseAmount, parsePercent } from "@/features/admin-withdrawals/withdrawalsModel";
-import { logAdminAction } from "@/lib/auditLog";
 import { STAFF_COMMISSION_MAX } from "./staffPolicy";
 import { FEE_BASE_SINCE, LEDGER_LABEL, freeBalance, ledgerKind, pctText, staffServerError, when, type CommissionRow } from "./staffModel";
 import { useAssignments } from "./StaffAssignment";
@@ -49,7 +48,9 @@ const PAYOUT_STATUS: Record<string, { tone: "good" | "warn" | "bad" | "neutral";
 
 /**
  * Ficha da comissão de uma conta. Os números vêm da lista (relida a cada mudança); antes de pagar, o saldo é lido
- * de novo no servidor, porque o banco não confere saldo quando quem paga é o admin.
+ * de novo para a tela dizer o valor certo. Toda escrita passa por função do servidor com senha recente e auditoria
+ * (`admin_decide_commission_payout`, `admin_create_commission_payout`, `admin_set_commission_override`,
+ * `admin_remove_commission_override`); o gatilho do banco também confere o saldo.
  */
 export function CommissionSheet({ row, profiles, onClose }: { row: CommissionRow | null; profiles: Tables<"profiles">[]; onClose: () => void }) {
   const r = useLastValue(row);
@@ -58,7 +59,6 @@ export function CommissionSheet({ row, profiles, onClose }: { row: CommissionRow
   const detail = useDetail(row?.user_id ?? null);
   const sensitive = useSensitiveConfirm("Confirme sua senha");
   const { ask: askReason, dialog: reasonDialog } = useReason();
-  const { ask: askConfirm, dialog: confirmDialog } = useConfirm();
   const [registering, setRegistering] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const running = useRef(false);
@@ -92,10 +92,10 @@ export function CommissionSheet({ row, profiles, onClose }: { row: CommissionRow
       return;
     }
     sensitive.confirm(`Marcar como pago ${money(p.amount)} para ${r.name}. O saldo cai de ${money(fresh.balance)} para ${money(fresh.balance - Number(p.amount))} e isso não dá para desfazer aqui.`, () => guarded(`paid:${p.id}`, async () => {
-      const { error } = await supabase.from("staff_commission_payouts").update({ status: "paid" }).eq("id", p.id).eq("status", "pending");
-      if (error) { toast.error(staffServerError(error)); return; }
+      // o servidor confere o saldo de novo, debita o extrato e audita (`commission_payout_paid`)
+      const { error } = await supabase.rpc("admin_decide_commission_payout" as never, { _id: p.id, _outcome: "paid", _note: null } as never);
+      if (error) { toast.error(staffServerError(error)); refresh(); return; }
       toast.success("Pagamento marcado como pago.");
-      await logAdminAction("commission_payout_paid", "staff_commission_payout", p.id, { staff_user_id: r.user_id, amount: Number(p.amount) });
       refresh();
     }));
   };
@@ -107,27 +107,28 @@ export function CommissionSheet({ row, profiles, onClose }: { row: CommissionRow
       label: "Motivo", minLength: 5, maxLength: 200, confirmLabel: "Recusar pedido", tone: "danger",
     });
     if (!reason) return;
-    await guarded(`rej:${p.id}`, async () => {
-      const notes = `${p.notes ? `${p.notes}\n` : ""}Recusado: ${reason}`.slice(0, 300);
-      const { error } = await supabase.from("staff_commission_payouts").update({ status: "rejected", processed_at: new Date().toISOString(), notes }).eq("id", p.id).eq("status", "pending");
-      if (error) { toast.error(staffServerError(error)); return; }
+    sensitive.confirm(`Recusar o pedido de ${money(p.amount)} de ${r.name}.`, () => guarded(`rej:${p.id}`, async () => {
+      // o servidor junta o motivo à observação do gerente e audita (`commission_payout_rejected`)
+      const { error } = await supabase.rpc("admin_decide_commission_payout" as never, { _id: p.id, _outcome: "rejected", _note: reason } as never);
+      if (error) { toast.error(staffServerError(error)); refresh(); return; }
       toast.success("Pedido recusado.");
-      await logAdminAction("commission_payout_rejected", "staff_commission_payout", p.id, { staff_user_id: r.user_id, amount: Number(p.amount), reason });
       refresh();
-    });
+    }));
   };
 
   const removeOverride = async (o: Override) => {
     if (running.current) return;
-    const ok = await askConfirm({ title: `Tirar a exceção de ${nameOf(o.seller_user_id)}?`, description: `As próximas vendas desse seller voltam a pagar ${pctText(r.pct)} da taxa.`, confirmLabel: "Tirar exceção", tone: "danger" });
-    if (!ok) return;
-    await guarded(`ov:${o.id}`, async () => {
-      const { error } = await supabase.from("staff_commission_overrides").delete().eq("id", o.id);
-      if (error) { toast.error(staffServerError(error)); return; }
-      toast.success("Exceção removida.");
-      await logAdminAction("commission_override_removed", "staff", r.user_id, { seller_user_id: o.seller_user_id, pct: Number(o.pct) });
-      refresh();
+    const reason = await askReason({
+      title: `Tirar a exceção de ${nameOf(o.seller_user_id)}?`, description: `As próximas vendas desse seller voltam a pagar ${pctText(r.pct)} da taxa.`,
+      label: "Motivo (fica na auditoria)", minLength: 5, maxLength: 500, confirmLabel: "Tirar exceção", tone: "danger",
     });
+    if (!reason) return;
+    sensitive.confirm(`Tirar a exceção de ${nameOf(o.seller_user_id)} na comissão de ${r.name}.`, () => guarded(`ov:${o.id}`, async () => {
+      const { error } = await supabase.rpc("admin_remove_commission_override" as never, { _id: o.id, _reason: reason } as never);
+      if (error) { toast.error(staffServerError(error)); refresh(); return; }
+      toast.success("Exceção removida.");
+      refresh();
+    }));
   };
 
   const pending = (detail.data?.payouts ?? []).filter((p) => p.status === "pending");
@@ -215,7 +216,8 @@ export function CommissionSheet({ row, profiles, onClose }: { row: CommissionRow
               {isManager && (
                 <SheetSection title="Exceções por seller" description="Uma porcentagem diferente para um seller da carteira. Vale para as próximas vendas.">
                   <OverrideForm staffId={r.user_id} portfolio={portfolio.map((a) => a.seller_user_id)} taken={overrides.map((o) => o.seller_user_id)} nameOf={nameOf}
-                    loading={assignments.isPending} failed={assignments.isError} busy={!!busy} onDone={refresh} />
+                    loading={assignments.isPending} failed={assignments.isError} busy={!!busy} onDone={refresh}
+                    askReason={askReason} confirmPassword={sensitive.confirm} staffName={r.name} />
                   {overrides.length > 0 && (
                     <ul className="ae-list" aria-label="Exceções por seller" style={{ marginTop: 8 }}>
                       {overrides.map((o) => (
@@ -231,13 +233,14 @@ export function CommissionSheet({ row, profiles, onClose }: { row: CommissionRow
             </>}
       </DetailSheet>
       <RegisterPayoutDialog open={registering} row={r} onClose={() => setRegistering(false)} onDone={refresh} />
-      {sensitive.dialog}{reasonDialog}{confirmDialog}
+      {sensitive.dialog}{reasonDialog}
     </>
   );
 }
 
-function OverrideForm({ staffId, portfolio, taken, nameOf, loading, failed, busy, onDone }: {
+function OverrideForm({ staffId, portfolio, taken, nameOf, loading, failed, busy, onDone, askReason, confirmPassword, staffName }: {
   staffId: string; portfolio: string[]; taken: string[]; nameOf: (id: string) => string; loading: boolean; failed: boolean; busy: boolean; onDone: () => void;
+  askReason: (o: ReasonOptions) => Promise<string | null>; confirmPassword: (description: string, action: () => Promise<void>) => void; staffName: string;
 }) {
   const [seller, setSeller] = useState("");
   const [pct, setPct] = useState("");
@@ -253,14 +256,22 @@ function OverrideForm({ staffId, portfolio, taken, nameOf, loading, failed, busy
     const v = parsePercent(pct);
     if (!seller) { setError("Escolha o seller."); return; }
     if (v === null || v > STAFF_COMMISSION_MAX) { setError(`Informe de 0 a ${STAFF_COMMISSION_MAX}%, com até 2 casas.`); return; }
-    setError(null); setSaving(true);
-    const { error: e } = await supabase.from("staff_commission_overrides").insert({ staff_user_id: staffId, seller_user_id: seller, pct: v });
-    setSaving(false);
-    if (e) { setError(staffServerError(e)); return; }
-    toast.success("Exceção adicionada.");
-    await logAdminAction("commission_override_added", "staff", staffId, { seller_user_id: seller, pct: v });
-    setSeller(""); setPct("");
-    onDone();
+    setError(null);
+    const who = nameOf(seller);
+    const reason = await askReason({
+      title: `Comissão de ${pctText(v)} para as vendas de ${who}?`, description: `Vale para as próximas vendas desse seller na carteira de ${staffName}.`,
+      label: "Motivo (fica na auditoria)", minLength: 5, maxLength: 500, confirmLabel: "Continuar", tone: "default",
+    });
+    if (!reason) return;
+    confirmPassword(`Dar ${pctText(v)} de comissão a ${staffName} nas vendas de ${who}.`, async () => {
+      setSaving(true);
+      const { error: e } = await supabase.rpc("admin_set_commission_override" as never, { _staff: staffId, _seller: seller, _pct: v, _reason: reason } as never);
+      setSaving(false);
+      if (e) { setError(staffServerError(e)); return; }
+      toast.success("Exceção adicionada.");
+      setSeller(""); setPct("");
+      onDone();
+    });
   };
 
   return (
@@ -315,13 +326,13 @@ export function RegisterPayoutDialog({ open, row, onClose, onDone }: { open: boo
       if (running.current) return;
       running.current = true; setBusy(true);
       try {
-        const ins = await supabase.from("staff_commission_payouts").insert({ staff_user_id: row.user_id, amount: v, method: method.trim() || "Pix", notes: notes.trim() || null, status: "pending" }).select("id").single();
-        if (ins.error || !ins.data) { setError(staffServerError(ins.error)); return; }
-        const id = (ins.data as { id: string }).id;
-        const upd = await supabase.from("staff_commission_payouts").update({ status: "paid" }).eq("id", id).eq("status", "pending");
+        // cria o pagamento e já o marca como pago, as duas pelo servidor (saldo conferido e auditoria em cada uma)
+        const ins = await supabase.rpc("admin_create_commission_payout" as never, { _staff: row.user_id, _amount: v, _method: method.trim() || "Pix", _notes: notes.trim() || null } as never);
+        const id = (ins.data as { id?: string } | null)?.id;
+        if (ins.error || !id) { setError(staffServerError(ins.error)); return; }
+        const upd = await supabase.rpc("admin_decide_commission_payout" as never, { _id: id, _outcome: "paid", _note: null } as never);
         onDone();
         if (upd.error) { setError(`O pagamento ficou registrado como pedido, mas não foi marcado como pago: ${staffServerError(upd.error)} Marque pela lista de pedidos.`); return; }
-        await logAdminAction("commission_payout_paid", "staff_commission_payout", id, { staff_user_id: row.user_id, amount: v, method: method.trim() || "Pix" });
         toast.success(`${money(v)} registrados como pagos.`);
         onClose();
       } finally { running.current = false; setBusy(false); }

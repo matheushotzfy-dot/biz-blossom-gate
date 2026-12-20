@@ -9,9 +9,9 @@ import {
 } from "@/features/admin-ui";
 import { TransactionSheet } from "@/features/admin-transactions/TransactionSheet";
 import { methodLabel, txSituation, type Tx } from "@/features/admin-transactions/transactionsModel";
-import { logAdminAction } from "@/lib/auditLog";
 import { friendlyError } from "@/lib/friendlyError";
 import { fmtDateTime } from "./format";
+import { adminWriteError, alreadyDecided } from "./adminWrites";
 import { rpcErrorMessage } from "./types";
 import { useSensitiveConfirm } from "./useSensitiveConfirm";
 
@@ -124,11 +124,14 @@ export function SellerWithdrawalsSection({ userId, onChanged }: { userId: string
     if (!reason) return;
     confirm(`Recusar o saque de ${money(w.amount)} e devolver o valor ao saldo do seller.`, async () => {
       setBusy(w.id);
-      const { data, error } = await supabase.from("withdrawals").update({ status: "rejected", rejection_reason: reason.slice(0, 500), processed_by: user.id })
-        .eq("id", w.id).eq("user_id", userId).eq("status", "pending").select("id");
+      // o servidor confere a situação, devolve o saldo e audita (`withdrawal_reject`)
+      const { error } = await supabase.rpc("admin_reject_withdrawal" as never, { _id: w.id, _reason: reason.slice(0, 500) } as never);
       setBusy(null);
-      if (error || !data?.length) { toast.error(error ? rpcErrorMessage(error) : "Este saque não está mais pendente."); return; }
-      await logAdminAction("reject_withdrawal", "withdrawal", w.id, { reason: reason.slice(0, 500) });
+      if (error) {
+        toast.error(alreadyDecided(error) ? "Este saque já foi decidido." : adminWriteError(error, "Não foi possível recusar o saque. Tente de novo."));
+        if (alreadyDecided(error)) void qc.invalidateQueries({ queryKey: ["seller-wd", user.id, userId] });
+        return;
+      }
       toast.success("Saque recusado. O valor voltou para o saldo do seller.");
       void qc.invalidateQueries({ queryKey: ["seller-wd", user.id, userId] });
       onChanged?.();

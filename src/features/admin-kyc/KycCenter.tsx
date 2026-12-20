@@ -106,6 +106,11 @@ export default function KycCenter(_props: { isAdmin?: boolean } = {}) {
   };
 
   const openSeller = (id: string) => { close(); setSellerSheet(id); };
+  // Outra pessoa decidiu antes: a fila e as contagens do menu são relidas (a ficha não, porque reler grava auditoria).
+  const onStale = () => {
+    void qc.invalidateQueries({ queryKey: ["admin-kyc"] });
+    void qc.invalidateQueries({ queryKey: ["admin-queues"] });
+  };
 
   const columns = kycColumns({ onAnalyze: open });
   const failedWithData = q.isError && !!q.data;
@@ -143,12 +148,12 @@ export default function KycCenter(_props: { isAdmin?: boolean } = {}) {
       <ViewTabs<QueueFilter> label="Situação da verificação" value={view} onChange={changeView} panelId="ak-lista"
         tabs={QUEUE_FILTERS.map((f) => ({
           value: f.value, label: f.label,
-          // "Todas" inclui as bloqueadas, que o resumo do servidor não conta: sem número em vez de um número errado.
-          count: !s ? null : f.value === "pending_review" ? s.pendingReview : f.value === "pending" ? s.pending : f.value === "rejected" ? s.rejected : f.value === "approved" ? s.approved : null,
+          // "Todas" = `summary.all` (inclui as bloqueadas). Servidor sem esse campo: sem número em vez de um número errado.
+          count: !s ? null : f.value === "pending_review" ? s.pendingReview : f.value === "pending" ? s.pending : f.value === "rejected" ? s.rejected : f.value === "approved" ? s.approved : s.all,
         }))} />
 
       <Toolbar end={<ResultCount>{q.data ? `${count(total)} ${total === 1 ? "conta" : "contas"}` : ""}</ResultCount>}>
-        <SearchInput label="Buscar verificação" placeholder="Nome ou e-mail" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
+        <SearchInput label="Buscar verificação" placeholder="Nome, e-mail, CPF ou CNPJ" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
       </Toolbar>
 
       <div id="ak-lista" role="tabpanel">
@@ -170,7 +175,7 @@ export default function KycCenter(_props: { isAdmin?: boolean } = {}) {
       </div>
 
       <KycReviewSheet sellerId={openId} seed={seed?.userId === openId ? seed : items.find((i) => i.userId === openId) ?? null} result={shownResult}
-        onClose={close} onOpenSeller={openSeller} onDecided={onDecided} onNext={open} />
+        onClose={close} onOpenSeller={openSeller} onDecided={onDecided} onNext={open} onStale={onStale} />
       <SellerSheet userId={sellerSheet} onClose={() => { setSellerSheet(null); void qc.invalidateQueries({ queryKey: ["admin-kyc"] }); }} />
     </AdminPage>
   );
