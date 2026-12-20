@@ -181,6 +181,9 @@
 .ma-suffix > input { padding-right: 46px !important; }
 .ma-num { flex: none; width: 118px; }
 .ma-num > input { padding-left: 12px !important; }
+/* Interruptor "Aula grátis": o desenho tem 24px, a área de toque chega a 40px. */
+.ma-free-switch { position: relative; }
+.ma-free-switch::after { content: ""; position: absolute; inset: -8px -4px; }
 
 .ma-opts { overflow: hidden; border-radius: 16px; border: 1px solid hsl(var(--border)); }
 .ma-opt { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; }

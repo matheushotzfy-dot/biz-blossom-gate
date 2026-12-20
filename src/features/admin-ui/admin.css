@@ -675,13 +675,20 @@ html.vp-noir .au-sheet-scrim { background: hsl(0 0% 0% / .6); }
   .au-sheet-body { padding: 0 16px 20px; }
   .au-sheet-foot { padding-left: 16px; padding-right: 16px; }
   .au-sheet-foot > .au-btn { flex: 1 1 0; }
-  .au-info > div { grid-template-columns: 112px minmax(0, 1fr); }
+  /* Rótulo do tamanho do texto, até a metade da linha: com 112px fixos "Taxa da plataforma" e "Tipo de documento" quebravam
+     ao lado de um valor curto. Valor comprido (código, endereço) continua com a outra metade e quebra. */
+  .au-info > div { grid-template-columns: fit-content(52%) minmax(0, 1fr); }
   .au-sheet-hero b { font-size: 26px; }
   .au-table-foot { justify-content: center; }
   /* Aviso que quebra em várias linhas: o ícone acompanha a primeira linha e "Entenda"/a ação descem alinhados ao texto. */
   .au-notice > svg { align-self: flex-start; margin-top: 2px; }
   .au-notice-acts { padding-left: 28px; }
 
+}
+
+/* Tabela vira ficha abaixo de 1024px (celular e tablet). Entre 768 e 1023px a tabela de 6 a 8 colunas não cabia nos
+   ~780px e rolava de lado dentro da caixa, cortando valores e ações; agora as fichas ficam em duas colunas. */
+@media (max-width: 1023px) {
   /* Tabela vira ficha: `useTableCards` põe `data-cards` na tabela e o nome da coluna em `data-label` de cada célula.
      A primeira célula é o título; as outras mostram "rótulo ... valor". Vale para `DataTable` e para tabela antiga. */
   html.vp-admin table[data-cards] { display: block; width: 100% !important; min-width: 0 !important; }
@@ -721,6 +728,13 @@ html.vp-noir .au-sheet-scrim { background: hsl(0 0% 0% / .6); }
   /* Nome e linha de apoio (produto, código, e-mail) quebram em qualquer célula: no cartão há espaço na altura, não na largura. */
   html.vp-admin table[data-cards] :is(.au-ident-main, .au-ident-sub) { white-space: normal; overflow-wrap: anywhere; }
   html.vp-admin table[data-cards] .au-money { align-items: flex-end; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  /* Duas fichas por linha, com fio entre elas. Linha que ocupa a tabela toda (aviso com colspan) fica na largura inteira. */
+  html.vp-admin table[data-cards] > tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html.vp-admin table[data-cards] > tbody > tr:nth-child(odd):not(:last-child) { border-right: 1px solid hsl(var(--border) / .8) !important; }
+  html.vp-admin table[data-cards] > tbody > tr:nth-last-child(2):nth-child(odd) { border-bottom: 0 !important; }
+  html.vp-admin table[data-cards] > tbody > tr:has(> td[colspan]) { grid-column: 1 / -1; }
 }
 
 /* Miudezas da casca e do cabeçalho */

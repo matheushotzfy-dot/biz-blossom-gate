@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ChoiceGrid, FieldLabel } from "@/components/seller-ui/form";
@@ -14,7 +14,15 @@ export function DeleteDialog({ open, onClose, resolved, oldPossible }: { open: b
   const refresh = useRefreshErrors();
   const first: DeleteScope = oldPossible ? "resolved_old" : "resolved";
   const [scope, setScope] = useState<DeleteScope>(first);
-  useEffect(() => { if (open) setScope(first); }, [open, first]);
+  // A escolha volta à primeira opção NA MESMA renderização em que o popup abre. Com `useEffect` o popup abria com a
+  // escolha antiga, o foco automático caía nela e, depois que a escolha mudava, o contorno de foco ficava na opção
+  // que não estava marcada (parecia haver duas marcadas).
+  const [shownFor, setShownFor] = useState<string | null>(null);
+  const openKey = open ? first : null;
+  if (openKey !== shownFor) {
+    setShownFor(openKey);
+    if (openKey) setScope(first);
+  }
   const current = DELETE_SCOPES.find((s) => s.value === scope)!;
 
   return (

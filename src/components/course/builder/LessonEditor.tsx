@@ -3,7 +3,8 @@ import "../membros.css";
 import { ArrowLeft, Trash2 } from "lucide-react";
 
 import { MAX_DRIP_DAYS, MAX_DURATION_MINUTES, MAX_LESSON_TITLE } from "./builderModel";
-import { FREE_LESSON_CONTROL } from "./features";
+import { Switch } from "@/components/ui/switch";
+import { FREE_LESSON_CONTROL, freeHint } from "./features";
 import { MaterialsSection, type AttachmentUpload } from "./MaterialsSection";
 import { QuizSection } from "./QuizSection";
 import { VideoSection, type VideoUpload } from "./VideoSection";
@@ -20,6 +21,10 @@ export interface LessonEditorProps {
   onDuration: (v: number) => void;
   onDrip: (v: number) => void;
   onUnsetFree: () => void;
+  /** Liga ou desliga "Aula grátis" (salva na hora, como os outros campos). */
+  onFree: (v: boolean) => void;
+  /** O banco tem a vitrine de aula grátis (mesma migration da liberação programada). */
+  showFree: boolean;
   showDrip: boolean;
   showQuiz: boolean;
   onQuizDirty: (dirty: boolean) => void;
@@ -61,6 +66,7 @@ export function LessonEditor(p: LessonEditorProps) {
   const [duration, setDuration] = useState(p.lesson.duration_minutes ?? 0);
   const [drip, setDrip] = useState(p.lesson.drip_days ?? 0);
   const titleEmpty = title.trim() === "";
+  const freeControl = FREE_LESSON_CONTROL && p.showFree;
   const id = p.lesson.id;
 
   return (
@@ -162,7 +168,16 @@ export function LessonEditor(p: LessonEditorProps) {
               </div>
             </div>
           )}
-          {!FREE_LESSON_CONTROL && p.lesson.is_free && (
+          {freeControl && (
+            <div className="ma-opt">
+              <div className="min-w-0">
+                <label htmlFor="lesson-free" className="text-[14.5px] font-semibold text-foreground">Aula grátis</label>
+                <p id="lesson-free-hint" className="text-[13px] leading-snug text-muted-foreground">{freeHint(p.lesson.is_free, drip)}</p>
+              </div>
+              <Switch id="lesson-free" checked={p.lesson.is_free} onCheckedChange={p.onFree} aria-describedby="lesson-free-hint" className="ma-free-switch" />
+            </div>
+          )}
+          {!freeControl && p.lesson.is_free && (
             <div className="ma-opt">
               <div className="min-w-0">
                 <p className="text-[14.5px] font-semibold text-foreground">Marcada como aula grátis</p>

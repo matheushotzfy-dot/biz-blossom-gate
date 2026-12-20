@@ -41,12 +41,16 @@ export function CoverThumb({ url, name, size = 36, icon: Icon = Package }: { url
   );
 }
 
-/** Célula de item com capa: nome em cima, apoio embaixo. */
+/**
+ * Célula de item com capa: nome em cima, apoio embaixo. A coluna tem largura fixa (a tabela não pode rolar de lado),
+ * então o nome quebra em até 2 linhas e o resto some com reticências; o nome inteiro continua no texto (o leitor de
+ * tela lê tudo) e aparece no balão do mouse.
+ */
 export function ItemCell({ url, name, sub, icon }: { url: string | null; name: string; sub?: ReactNode; icon?: LucideIcon }) {
   return (
-    <span className="cat-item">
+    <span className="cat-item" title={typeof sub === "string" ? `${name}\n${sub}` : name}>
       <CoverThumb url={url} name={name} icon={icon} />
-      <IdentityCell primary={name} secondary={sub} />
+      <IdentityCell primary={<span className="cat-name">{name}</span>} secondary={sub} />
     </span>
   );
 }

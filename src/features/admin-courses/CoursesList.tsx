@@ -21,7 +21,9 @@ export const courseColumns: Column<CourseItem>[] = [
   {
     key: "owner", header: "Seller e produto", cell: (c) => {
       const off = productStateLabel(c.product_id ? { status: c.product_status, deleted: c.product_deleted } : null);
-      return <span className="cat-tight"><IdentityCell primary={<span style={{ fontWeight: 500 }}>{c.seller_name}</span>} secondary={c.product_id ? `${c.product_name ?? "Produto"}${off ? ` (${off})` : ""}` : "Sem produto ligado"} /></span>;
+      const product = c.product_id ? `${c.product_name ?? "Produto"}${off ? ` (${off})` : ""}` : "Sem produto ligado";
+      // O produto pode ser cortado com reticências: o nome inteiro fica no texto (leitor de tela) e no balão do mouse.
+      return <span className="cat-tight" title={`${c.seller_name}, ${product}`}><IdentityCell primary={<span style={{ fontWeight: 500 }}>{c.seller_name}</span>} secondary={product} /></span>;
     },
   },
   { key: "state", header: "Situação", card: "hide", cell: (c) => <CourseStateCell c={c} /> },

@@ -14,7 +14,7 @@
 .au-card-meta > .asp-card-subj { flex: 1 1 100%; max-width: none; margin-bottom: 2px; }
 .asp-last { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; font-size: 13px; color: var(--au-soft); }
 .asp-new { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--au-green); color: hsl(var(--primary-foreground)); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
-@media (max-width: 767px) { .asp-subj { max-width: none; } .asp-subj > b, .asp-subj > span { white-space: normal; } }
+@media (max-width: 1023px) { .asp-subj { max-width: none; } .asp-subj > b, .asp-subj > span { white-space: normal; } }
 
 /* ───────── Ficha do chamado ───────── */
 .asp-sheet-sub { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }

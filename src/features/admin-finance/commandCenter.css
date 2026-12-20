@@ -5,4 +5,4 @@
 @media (max-width: 767px) { .cc-clip { max-width: 100%; } }
 /* No Centro de comando a linha de apoio é o próprio conteúdo (o número que disparou, a mensagem do erro). */
 .cc-panel .au-ident { max-width: 620px; }
-@media (max-width: 767px) { html.vp-admin .cc-panel table[data-cards] .au-ident-sub { white-space: normal; } }
+@media (max-width: 1023px) { html.vp-admin .cc-panel table[data-cards] .au-ident-sub { white-space: normal; } }

@@ -240,6 +240,7 @@ export default function CourseBuilder() {
   const onDuration = (value: number) => { const id = selectedIdRef.current; if (!id) return; applyLocal(id, { duration_minutes: value }); queueField(id, "duration_minutes", value); };
   const onDrip = (value: number) => { const id = selectedIdRef.current; if (!id) return; applyLocal(id, { drip_days: value }); queueField(id, "drip_days", value); };
   const onUnsetFree = () => { const id = selectedIdRef.current; if (!id) return; applyLocal(id, { is_free: false }); queueField(id, "is_free", false, 0); };
+  const onFree = (value: boolean) => { const id = selectedIdRef.current; if (!id) return; applyLocal(id, { is_free: value }); queueField(id, "is_free", value, 0); };
 
   // ─── Vídeo ───────────────────────────────────────────────────────
   const setVideoError = (lessonId: string, message: string | null) => setVideoErrors((prev) => { const n = { ...prev }; if (message) n[lessonId] = message; else delete n[lessonId]; return n; });
@@ -804,6 +805,8 @@ export default function CourseBuilder() {
               onDuration={onDuration}
               onDrip={onDrip}
               onUnsetFree={onUnsetFree}
+              onFree={onFree}
+              showFree={caps.drip}
               showDrip={caps.drip}
               showQuiz={caps.quiz}
               onQuizDirty={(d) => { quizDirtyRef.current = d; }}

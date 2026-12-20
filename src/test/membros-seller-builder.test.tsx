@@ -470,4 +470,41 @@ describe("construtor: publicar, produto e retenção", () => {
     expect(h.db.rpc.find(([n]) => n === "save_lesson_quiz")![1]).toEqual({ _lesson_id: "a1", _quiz: { title: "Questionário da aula", passing_score: 70, max_attempts: 0, questions: [{ question: "Qual o primeiro passo?", options: ["Oferta", "Anúncio"], correct_index: 0, explanation: null }] } });
     delete h.rpcHandlers.save_lesson_quiz;
   });
+
+  it("aula grátis: com a vitrine no banco, o interruptor grava is_free e o texto diz o que acontece", async () => {
+    h.rpcHandlers.get_member_area_capabilities = () => ({ data: { students: true, insights: true, quiz: true, drip: true }, error: null });
+    try {
+      await ready();
+      const sw = await screen.findByRole("switch", { name: "Aula grátis" });
+      expect(sw).toHaveAttribute("aria-checked", "false");
+      expect(sw).toHaveAccessibleDescription(/só quem comprou assiste/);
+      await act(async () => { fireEvent.click(sw); });
+      await waitFor(() => expect(h.db.tables.lessons.find((l) => l.id === "a1")!.is_free).toBe(true));
+      expect(h.db.writes).toContainEqual(["lessons", "update", { is_free: true }]);
+      expect(screen.getByRole("switch", { name: "Aula grátis" })).toHaveAccessibleDescription(/assiste a esta aula sem comprar, com a área publicada.*Materiais, questionário e dúvidas continuam só para quem comprou/);
+      await act(async () => { fireEvent.click(screen.getByRole("switch", { name: "Aula grátis" })); });
+      await waitFor(() => expect(h.db.tables.lessons.find((l) => l.id === "a1")!.is_free).toBe(false));
+    } finally {
+      h.rpcHandlers.get_member_area_capabilities = () => ({ data: { students: true, insights: true, quiz: true, drip: false }, error: null });
+    }
+  });
+
+  it("aula grátis: sem a vitrine no banco não há interruptor; aula já marcada mostra o aviso com Desmarcar", async () => {
+    h.db.tables.lessons.find((l) => l.id === "a1")!.is_free = true;
+    await ready();
+    expect(screen.queryByRole("switch", { name: "Aula grátis" })).toBeNull();
+    expect(screen.getByText("Marcada como aula grátis")).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Desmarcar" })); });
+    await waitFor(() => expect(h.db.tables.lessons.find((l) => l.id === "a1")!.is_free).toBe(false));
+  });
+});
+
+describe("freeHint", () => {
+  it("avisa quando a liberação programada continua valendo para quem comprou", async () => {
+    const { freeHint } = await import("@/components/course/builder/features");
+    expect(freeHint(false, 3)).toMatch(/^Desligada: só quem comprou assiste/);
+    expect(freeHint(true, 0)).not.toMatch(/liberação programada/);
+    expect(freeHint(true, 1)).toMatch(/Aula grátis não segue a liberação programada: abre na hora para todos, inclusive para quem comprou\.$/);
+    expect(freeHint(true, 7)).not.toMatch(/espera/);
+  });
 });

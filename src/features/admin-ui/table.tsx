@@ -50,7 +50,7 @@ export interface DataTableProps<T> {
 const fromControl = (e: MouseEvent) => !!(e.target as HTMLElement).closest("button:not(.au-row-open), a, input, select, textarea, label, [role='menuitem'], [role='menu']");
 
 /**
- * Tabela padrão: cabeçalho discreto, linha de 52px, linha clicável. Abaixo de 768px vira ficha sozinha
+ * Tabela padrão: cabeçalho discreto, linha de 52px, linha clicável. Abaixo de 1024px vira ficha sozinha
  * (`useTableCards`, já ligado na casca): a primeira coluna é o título da ficha.
  * A linha tem no máximo uma ação escrita e um `RowMenu` com o resto.
  */

@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 
 /**
- * Tabelas do admin no celular. Abaixo de 768px o CSS (`table[data-cards]`, fim do `index.css`) desenha cada linha
- * como uma ficha: a primeira célula vira o título e as outras viram "rótulo ... valor". O rótulo vem do cabeçalho da
+ * Tabelas do admin no celular e no tablet. Abaixo de 1024px o CSS (`table[data-cards]`, `admin-ui/admin.css`) desenha cada
+ * linha como uma ficha (duas por linha entre 768 e 1023px): a primeira célula vira o título e as outras viram "rótulo ... valor". O rótulo vem do cabeçalho da
  * coluna, e é isto que esta função faz: copia o texto de cada `th` para o `data-label` das células daquela coluna.
  * Assim nenhuma tela precisa de uma segunda lista só para o celular e a tabela nova já nasce funcionando.
  *

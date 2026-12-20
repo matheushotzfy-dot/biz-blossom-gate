@@ -1562,3 +1562,69 @@ Nada de regra, RPC, permissão ou texto sobre dinheiro mudou. Nada foi escrito n
 - `Toolbar` separa os filhos do tipo `SearchInput` (filhos diretos). Busca embrulhada em outro componente continua dentro do grupo que desliza, como antes.
 - Tela com período próprio usa `periodSlot` no `AdminPage`, não `actions`.
 - Ids que não são telas ("today", "yesterday" em `adminNav.ts` são atalhos de período) caem na Visão geral.
+
+
+## Admin e construtor do curso: rodada "100%" (2026-12-20)
+
+## 1. Aula grátis no construtor do curso
+
+**O que `is_free` faz hoje (conferido nas migrations):**
+- `lessons` SELECT (`20261219040000_membros_liberacao_programada.sql`, aplicada em 2026-12-20 segundo o cabeçalho): aula `is_free` de área publicada é legível por qualquer conta logada.
+- `get_course_showcase(_course_id)`: conta logada sem compra recebe a vitrine (área publicada com pelo menos uma aula grátis): módulos, títulos; descrição e vídeo só das grátis. Política do storage libera o arquivo de vídeo da aula grátis.
+- Área do aluno: `fetchMemberCourse` cai em `readShowcase` quando a conta não tem acesso; `MemberCourse` mostra "Você está vendo as aulas grátis deste curso...", a aula grátis abre com vídeo e descrição; as outras ficam trancadas. Materiais, questionário, dúvidas e anotações não aparecem na vitrine. Quem não tem conta cria em "Primeiro acesso". O seller copia o link da área em Conteúdo.
+- Checkout: não usa `is_free` (nenhuma referência em `src/features/public-checkout`).
+
+Conclusão: há tela do aluno para quem não comprou, então o controle foi criado e `FREE_LESSON_CONTROL = true`.
+
+**O que mudou:**
+- `LessonEditor.tsx`: interruptor "Aula grátis" (`Switch` com `id="lesson-free"`, rótulo e descrição ligados) na seção Opções, salvo na hora como os outros campos (`onFree` → `queueField(id, "is_free", v, 0)` em `CourseBuilder.tsx`).
+- O interruptor só aparece quando `capabilities.drip` é verdadeiro (a vitrine nasceu na mesma migration). Sem ela continua o aviso antigo "Marcada como aula grátis" + "Desmarcar".
+- Texto (`freeHint` em `builder/features.ts`): desligada "só quem comprou assiste"; ligada "quem tem conta e abre o link da área assiste sem comprar, com a área publicada; as outras trancadas; materiais, questionário e dúvidas só para quem comprou". Com liberação programada > 0 acrescenta "Quem comprou ainda espera N dias pela liberação programada".
+- `membros.css`: `.ma-free-switch::after` aumenta a área de toque do interruptor de 24 para 40px.
+
+**Inconsistência encontrada (não corrigida: é RPC):** `get_course_release_schedule` não olha `is_free`. Aula grátis com `drip_days > 0` abre na hora para quem NÃO comprou (vitrine) e fica trancada N dias para quem comprou. O texto do interruptor diz isso. Sugestão para o coordenador: excluir `is_free` do cronograma (`AND NOT l.is_free`) numa migration.
+
+Capturas: `capturas/admin100-aula-gratis-antes.png` → `admin100-aula-gratis-depois.png` e `admin100-aula-gratis-depois-390.png`; vitrine do aluno: `admin100-vitrine-aluno.png` (preview com `?mcap=drip`; vitrine com `?aluno=novo&vitrine=1`).
+
+## 2. Nomes longos em Produtos, Ranking de produtos e Cursos
+
+- `ItemCell` (`admin-products/catalog.tsx`, usado pelas três): o nome vai em `.cat-name` (até 2 linhas, `line-clamp`, quebra em qualquer ponto) e a célula ganha `title` com nome e apoio. O texto inteiro continua no DOM, então o leitor de tela lê tudo. Largura da coluna não mudou (220px).
+- Nas fichas do celular/tablet (`table[data-cards]`, abaixo de 1024px) o nome aparece inteiro.
+- Cursos, coluna "Seller e produto": `title` com seller e produto (o produto continua cortado com reticências numa linha).
+- Capturas: `admin100-nome-{products,top-products,courses}-antes.png` → `-depois.png`; celular `admin100-nome-products-390-depois.png`.
+
+## 3. O que a conferência anterior não olhou
+
+**Tablet (820px), 38 abas:** `capturas/admin100-820-<id>.png` (antes) e `admin100-820-<id>-depois.png`.
+- Achado: em 17 abas a tabela não cabia nos ~780px e rolava de lado dentro da caixa, cortando valores e ações (Entregas, Cupons, Cursos, Disputas, Auditoria, Sellers inativos, Produtos, Indicações, Reembolsos, Premiações, Sellers, Comissões, Pedidos da equipe, Assinaturas, Ranking de produtos e de sellers, Saques); Suporte estourava a página (279px de rolagem lateral).
+- Correção (`admin-ui/admin.css`): as regras que transformam tabela em ficha (`table[data-cards]`) passaram de `max-width: 767px` para `max-width: 1023px`, e entre 768 e 1023px as fichas ficam em duas colunas (`tbody` em grade, fio entre elas, linha com `colspan` na largura toda). Mesmo corte do painel do seller (tabela vira lista abaixo de `lg`). As regras de ficha de outras telas acompanharam: `commandCenter.css`, `sistema.css`, `catalog.css`, `corridas.css` (`.co-cell`), `crescimento.css` (`.cr-narrow`), `adminSupport.css` (`.asp-subj`). Comentários de `useTableCards.ts` e `DataTable` atualizados.
+- Depois: 38 abas sem rolagem lateral e sem coluna cortada.
+
+**Fichas no celular** (`admin100-ficha-<id>-390.png`): Saques, Transações, Sellers, Disputas, Produtos, Suporte.
+- Achado: rótulos da `InfoList` quebravam em duas linhas ao lado de valores curtos ("Taxa da plataforma", "Tipo de documento", "Congelado no saldo do seller"), porque a coluna era 112px fixa.
+- Correção: no celular a coluna do rótulo é `fit-content(52%)`. Depois: `admin100-ficha-{transactions,disputes,withdrawals}-390-depois.png`.
+
+**Fichas das quatro telas sem captura:**
+- Ferramentas: ficha de notas (`admin100-ficha-tools.png`), ok.
+- Configurações: ficha Histórico (`admin100-ficha-settings.png`), ok. A ficha de seller das exceções é a `SellerSheet` (a mesma de Sellers).
+- Métricas financeiras: a ficha é a `SellerSheet` aberta pela visão "Por seller". O `foto --clicar "Por seller"` acerta o botão "Filtrar por seller" antes da aba, então não capturei essa ficha nessa tela (é o mesmo componente capturado em Sellers).
+- Abuso e logins: não tem ficha; as ações abrem popups (abaixo).
+
+**Popups** (`admin100-popup-{motivo,senha,apagar}.png` e `-390.png`): motivo (Liberar login), senha (`useSensitiveConfirm` depois do motivo) e apagar (Erros do site).
+- Achado: em "Apagar erros resolvidos?" a opção NÃO marcada abria com o contorno de foco (pareciam duas marcadas). Causa: o `useEffect` que volta à primeira opção roda depois do foco automático do Radix. Correção em `admin-errors/DeleteDialog.tsx`: a escolha é reposta na própria renderização em que o popup abre. Depois: `admin100-popup-apagar-depois.png`.
+
+## 4. Verificação
+
+- `/home/claude/bin/tipos`: sem erros.
+- Testes: `src/test/admin-*.test.tsx` (45 arquivos, inclui o novo `admin-100.test.tsx`) + `membros-seller-builder`, `member-area`, `course-files`, `membros-seller-model`, `staff-panel`: 50 arquivos, 1045 testes passaram. Não existe `src/test/course*.test.tsx`.
+  - Novos: `admin-100.test.tsx` (ItemCell: nome inteiro no texto e no `title`; DeleteDialog: opção marcada e foco ao abrir; falha com o código antigo, conferido) e 3 testes no fim de `membros-seller-builder.test.tsx` (interruptor grava `is_free` e diz o que acontece; sem a vitrine no banco não há interruptor e "Desmarcar" grava; `freeHint`).
+- `/home/claude/bin/lint` nos arquivos tocados: 0 erros; avisos só em `admin-products/catalog.tsx` (4) e `admin-courses/CoursesList.tsx` (2). O script mostra só a contagem; são arquivos que exportam funções junto de componentes (provável `react-refresh`), não conferi se já existiam antes.
+
+## Não feito / não conferido
+
+- Larguras entre 1024 e 1279px (sem menu lateral, conteúdo ~980px): as tabelas largas podem ainda rolar de lado ali. `foto` só tem 1440, 820 e 390.
+- Tema escuro das peças novas (interruptor "Aula grátis", fichas em duas colunas): usam tokens, mas não fotografei no escuro.
+- Nada de regra de dinheiro, RPC, permissão ou banco mudou. Nenhuma migration escrita. `AdminDashboard.tsx` e `adminNav.ts` intocados. Sem commit.
+- Preview: subi `vite --config vite.preview.config.ts --port 5199` (estava fora do ar; PIDs 768/780/781), deixei rodando.
+
+- 2026-12-20: aula grátis saiu da agenda de liberação (migration `20261227010000_aula_gratis_fora_da_agenda.sql`, aplicada em produção com teste): a política de `lessons` já mostrava a aula `is_free` na hora para todos; o texto do interruptor (`freeHint`) agora diz isso.
