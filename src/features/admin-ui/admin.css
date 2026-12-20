@@ -650,12 +650,16 @@ html.vp-noir .au-sheet-scrim { background: hsl(0 0% 0% / .6); }
   input.au-input.au-input.au-input, textarea.au-input.au-input.au-input { font-size: 16px; }
   .au-search { flex: 1 1 100%; max-width: none; }
   /* Filtros numa linha que desliza. */
-  .au-toolbar-main { flex-wrap: nowrap; flex: 1 1 100%; margin: 0 calc(var(--au-pad) * -1); padding: 0 var(--au-pad); overflow-x: auto; scrollbar-width: none; }
+  /* Filtros e abas deslizam de lado com o recuo da página dos dois lados. O recuo da direita é um espaçador
+     (`::after`): `padding-right` de um contêiner que rola não conta no fim da rolagem em todo navegador. */
+  .au-toolbar-main { flex-wrap: nowrap; flex: 1 1 100%; margin: 0 calc(var(--au-pad) * -1); padding: 0 0 0 var(--au-pad); overflow-x: auto; scrollbar-width: none; }
+  .au-toolbar-main::after { content: ""; flex: 0 0 max(1px, calc(var(--au-pad) - 8px)); align-self: stretch; }
   .au-toolbar-main::-webkit-scrollbar { display: none; }
   .au-toolbar-main > .au-search { flex: 0 0 min(78vw, 320px); }
   .au-toolbar-end { width: 100%; justify-content: space-between; margin-left: 0; }
   /* A regra global do celular põe `scroll-snap` em toda lista de abas: a primeira aba grudava na borda da tela, por cima do respiro. */
-  .au-tabs { gap: 20px; margin: 0 calc(var(--au-pad) * -1); padding: 0 var(--au-pad) !important; scroll-snap-type: none; scroll-padding-inline: var(--au-pad); }
+  .au-tabs { gap: 20px; margin: 0 calc(var(--au-pad) * -1); padding: 0 0 0 var(--au-pad) !important; scroll-snap-type: none; scroll-padding-inline: var(--au-pad); }
+  .au-tabs::after { content: ""; flex: 0 0 max(1px, calc(var(--au-pad) - 20px)); }
   .au-tab { height: 44px; }
   .au-sheet.au-sheet, .au-sheet.au-sheet[data-wide="true"] { width: 100vw; border-left: 0; }
   .au-sheet-head { padding: 16px 12px 14px 16px; }
