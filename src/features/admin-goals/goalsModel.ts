@@ -1,10 +1,10 @@
-import type { Tone } from "@/features/admin-disputes/disputesModel";
+import type { BadgeSpec, Tone } from "@/features/admin-ui";
 import { fmtDateTime } from "@/features/admin-finance/format";
 import { parseBRL } from "@/components/seller-ui/money";
-import { fromSpInput, phaseLine, phaseOf, plural, shortDate, toSpInput } from "@/features/admin-race/raceModel";
+import { fromSpInput, periodText, phaseLine, phaseOf, plural, shortDate, stamp, toSpInput } from "@/features/admin-race/raceModel";
 
 export type { Tone };
-export { fromSpInput, phaseLine, phaseOf, plural, shortDate, toSpInput };
+export { fromSpInput, periodText, phaseLine, phaseOf, plural, shortDate, stamp, toSpInput };
 export const dateLabel = fmtDateTime;
 
 /** Limites que o banco confere de novo (CHECKs e `admin_save_goal`). */
@@ -87,24 +87,21 @@ export const brl = (reais: number): string => f2.format(Number.isFinite(reais) ?
 
 /* ───────── situação ───────── */
 
-export type GoalFilter = "all" | "live" | "scheduled" | "ended" | "hidden";
+/**
+ * Os sellers não têm tela de metas: "no ar" e "oculta" prometiam uma visibilidade que não existe.
+ * Meta ativa vira Em andamento, Agendada ou Encerrada pela fase; inativa é Inativa. As cinco não se sobrepõem.
+ */
+export type GoalFilter = "all" | "running" | "upcoming" | "ended" | "inactive";
 
-/** Oculta: os sellers não veem. No ar / Agendada / Encerrada, visível: a meta está marcada como ativa e cada uma está numa fase. */
-export function goalTag(g: Pick<GoalCore, "is_active" | "starts_at" | "ends_at">, now = Date.now()): { label: string; tone: Tone } {
-  if (!g.is_active) return { label: "Oculta", tone: "neutral" };
+export function goalTag(g: Pick<GoalCore, "is_active" | "starts_at" | "ends_at">, now = Date.now()): { label: string; tone: Tone; key: Exclude<GoalFilter, "all"> } {
+  if (!g.is_active) return { label: "Inativa", tone: "neutral", key: "inactive" };
   const phase = phaseOf(g, now);
-  if (phase === "running") return { label: "No ar", tone: "success" };
-  if (phase === "upcoming") return { label: "Agendada", tone: "info" };
-  return { label: "Encerrada, visível", tone: "warning" };
+  if (phase === "running") return { label: "Em andamento", tone: "good", key: "running" };
+  if (phase === "upcoming") return { label: "Agendada", tone: "info", key: "upcoming" };
+  return { label: "Encerrada", tone: "neutral", key: "ended" };
 }
 
-export function matchesFilter(g: GoalCore, f: GoalFilter, now = Date.now()): boolean {
-  if (f === "all") return true;
-  if (f === "hidden") return !g.is_active;
-  if (f === "ended") return phaseOf(g, now) === "ended";
-  const tag = goalTag(g, now).label;
-  return f === "live" ? tag === "No ar" : tag === "Agendada";
-}
+export const matchesFilter = (g: GoalCore, f: GoalFilter, now = Date.now()): boolean => f === "all" || goalTag(g, now).key === f;
 
 export const isLive = (g: GoalCore, now = Date.now()) => g.is_active && phaseOf(g, now) === "running";
 
@@ -118,13 +115,14 @@ export function statsOf(items: GoalItem[], now = Date.now()): GoalStats {
   }), { live: 0, reachedLive: 0, toDeliver: 0, delivered: 0 });
 }
 
-export function heroStatus(data: GoalsData | undefined, failed: boolean, now = Date.now()): { tone: Tone; label: string; pulse?: boolean } {
-  if (!data) return failed ? { tone: "destructive", label: "Não foi possível carregar" } : { tone: "neutral", label: "Carregando…" };
+/** Etiqueta ao lado do título da página. Carregando, não mostra nada. */
+export function heroStatus(data: GoalsData | undefined, failed: boolean, now = Date.now()): BadgeSpec | null {
+  if (!data) return failed ? { tone: "bad", label: "Não foi possível carregar" } : null;
   if (data.items.length === 0) return { tone: "neutral", label: "Nenhuma meta criada" };
   const s = statsOf(data.items, now);
-  if (s.toDeliver > 0) return { tone: "warning", label: `${plural(s.toDeliver, "prêmio", "prêmios")} a entregar` };
-  if (s.live > 0) return { tone: "success", label: `${plural(s.live, "meta no ar", "metas no ar")}`, pulse: true };
-  return { tone: "neutral", label: "Nenhuma meta no ar" };
+  if (s.toDeliver > 0) return { tone: "warn", label: `${plural(s.toDeliver, "prêmio", "prêmios")} a entregar` };
+  if (s.live > 0) return { tone: "good", label: `${plural(s.live, "meta em andamento", "metas em andamento")}`, pulse: true };
+  return { tone: "neutral", label: "Nenhuma meta em andamento" };
 }
 
 /** Quanto da meta já foi batido, em % inteiro; nunca mostra 100% antes de bater. */
@@ -170,7 +168,11 @@ export function goalNeedsPassword(goal: Pick<GoalCore, "starts_at" | "ends_at" |
 
 /* ───────── prêmios ───────── */
 
-export interface AwardStep { to: AwardStatus; label: string; field: string; tone: "default" | "danger"; title: (name: string) => string; description: (reward: string) => string; placeholder: string; confirm: string }
+export interface AwardStep {
+  to: AwardStatus; label: string; field: string; tone: "default" | "danger"; title: (name: string) => string; description: (reward: string) => string; placeholder: string; confirm: string;
+  /** Frase da janela da senha: uma por ação (antes as três diziam "Registrar o prêmio"). */
+  password: (name: string, reward: string, goal: string) => string;
+}
 
 /** O que dá para fazer com o prêmio de quem bateu a meta. Espelha `admin_set_goal_award`: entregue é definitivo, cancelado pode ser reaberto. */
 export function awardSteps(status: AwardStatus | null): AwardStep[] {
@@ -179,18 +181,21 @@ export function awardSteps(status: AwardStatus | null): AwardStep[] {
     title: (n) => `Marcar o prêmio de ${n} como entregue?`,
     description: (r) => `Prêmio: ${r}. Registre como foi entregue (Pix, código de rastreio, quem entregou). Depois disso o registro não muda mais.`,
     placeholder: "Ex.: Pix enviado em 25/11",
+    password: (n, r, g) => `Marcar como entregue o prêmio “${r}” de ${n} na meta “${g}”. Depois disso o registro não muda mais.`,
   };
   const cancel: AwardStep = {
     to: "cancelled", label: "Não vai receber", field: "Motivo", tone: "danger", confirm: "Continuar",
     title: (n) => `Cancelar o prêmio de ${n}?`,
     description: (r) => `Prêmio: ${r}. Conte por que esta pessoa não vai receber. Dá para reabrir depois.`,
     placeholder: "Ex.: pediu para não receber",
+    password: (n, r, g) => `Cancelar o prêmio “${r}” de ${n} na meta “${g}”. ${n} deixa de constar como a entregar.`,
   };
   const reopen: AwardStep = {
     to: "pending", label: "Reabrir", field: "Motivo", tone: "default", confirm: "Continuar",
     title: (n) => `Reabrir o prêmio de ${n}?`,
     description: (r) => `Prêmio: ${r}. Ele volta a ficar a entregar.`,
     placeholder: "Ex.: o seller voltou atrás",
+    password: (n, r, g) => `Reabrir o prêmio “${r}” de ${n} na meta “${g}”. Ele volta a ficar a entregar.`,
   };
   if (status === "paid") return [];
   if (status === "cancelled") return [reopen];
@@ -199,10 +204,10 @@ export function awardSteps(status: AwardStatus | null): AwardStep[] {
 
 export function awardTag(row: Pick<RankRow, "reached" | "award">): { label: string; tone: Tone } | null {
   const a = row.award;
-  if (a?.status === "paid") return { label: "Entregue", tone: "success" };
+  if (a?.status === "paid") return { label: "Entregue", tone: "good" };
   if (a?.status === "cancelled") return { label: "Cancelado", tone: "neutral" };
-  if (a?.status === "pending") return { label: "A entregar", tone: "warning" };
-  if (row.reached) return { label: "A entregar", tone: "warning" };
+  if (a?.status === "pending") return { label: "A entregar", tone: "warn" };
+  if (row.reached) return { label: "A entregar", tone: "warn" };
   return null;
 }
 
@@ -216,14 +221,14 @@ export function historyEntry(h: HistoryItem): { title: string; text: string | nu
   const win = (label: string, from: unknown, to: unknown) => (from && to ? `${label}: ${dateLabel(String(from))} para ${dateLabel(String(to))}` : "");
   const who = (verb: string) => join(d(x.seller_name) && `${d(x.seller_name)}, ${brl(typeof x.amount === "number" ? x.amount : 0)} na meta`, d(x.note) && `${verb}: ${d(x.note)}`);
   switch (h.action) {
-    case "goal_create": return { title: "Meta criada", text: join(d(x.title) && `“${d(x.title)}”`, typeof x.target === "number" && `Meta de ${brl(x.target)}`, d(x.reward) && `Prêmio: ${d(x.reward)}`, "Nasceu oculta.") };
+    case "goal_create": return { title: "Meta criada", text: join(d(x.title) && `“${d(x.title)}”`, typeof x.target === "number" && `Meta de ${brl(x.target)}`, d(x.reward) && `Prêmio: ${d(x.reward)}`, "Nasceu inativa.") };
     case "goal_update": return { title: "Meta editada", text: join(
       d(x.title_from) && `Nome: “${d(x.title_from)}” para “${d(x.title)}”`,
       typeof x.target_from === "number" && typeof x.target_to === "number" && `Valor: ${brl(x.target_from)} para ${brl(x.target_to)}`,
       win("Início", x.starts_from, x.starts_to), win("Fim", x.ends_from, x.ends_to),
       d(x.reward_from) && `Prêmio: ${d(x.reward_from)} para ${d(x.reward_to)}`) ?? (d(x.title) ? `“${d(x.title)}”` : null) };
-    case "goal_activate": return { title: "Colocada no ar", text: null };
-    case "goal_deactivate": return { title: "Ocultada", text: null };
+    case "goal_activate": return { title: "Meta ativada", text: null };
+    case "goal_deactivate": return { title: "Meta desativada", text: null };
     case "goal_delete": return { title: "Meta apagada", text: join(d(x.title) && `“${d(x.title)}”`, d(x.reason) && `Motivo: ${d(x.reason)}`) };
     case "goal_award_paid": return { title: "Prêmio entregue", text: who("Entrega") };
     case "goal_award_cancelled": return { title: "Prêmio cancelado", text: who("Motivo") };

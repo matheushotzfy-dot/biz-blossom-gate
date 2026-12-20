@@ -21,8 +21,8 @@ import { openExternal, safeNavigationUrl } from "@/lib/safeUrl";
 import { HistoryLog, kitTone, plural, useSaleRow, CoverThumb } from "./catalog";
 import {
   CLASS_INFO, CLASS_NOTE, actionEffect, actionIsDanger, actionLabel, actionNeedsReason, actionPlan, actionSuccess, approvalOf, approvalText, deliveryLabel,
-  historyLabel, isDeleted, parseProductDetail, paymentLabel, saleStatus, statusInfo, takenDownByTeam, REASON_PRESETS,
-  type Approval, type Classification, type PostOffer, type ProductAction, type ProductDetail, type ProductItem,
+  historyLabel, isDeleted, offerHiddenReason, parseProductDetail, paymentLabel, productApproval, saleStatus, statusInfo, takenDownByTeam, REASON_PRESETS,
+  type Approval, type Classification, type MethodSet, type PostOffer, type ProductAction, type ProductDetail, type ProductItem,
 } from "./productsModel";
 
 export type ProductView = "summary" | "sales" | "checkout" | "history";
@@ -261,8 +261,11 @@ function SummaryPanel({ d, approval, busyClass, onClass, onSeller }: { d: Produc
 
 function SalesPanel({ d, period, onSale }: { d: ProductDetail; period: PeriodFigures | null; onSale: (id: string) => void }) {
   const x = d.stats;
+  const rate = productApproval(x);
   const totals: InfoItem[] = [
     { label: "Vendas pagas", value: x.attempts === 0 ? "Nenhuma tentativa ainda" : `${count(x.sales)} de ${plural(x.attempts, "tentativa", "tentativas")}`, strong: true },
+    // aprovação = já pagas (inclusive as reembolsadas inteiras e as com chargeback) ÷ tentativas
+    { label: "Aprovação", value: rate === null ? "" : `${percent(rate)}, ${count(x.ever_paid ?? 0)} já ${x.ever_paid === 1 ? "paga" : "pagas"}`, hidden: rate === null },
     { label: "Faturado", value: money(x.gross) },
     { label: "Líquido do seller", value: money(x.net) },
     { label: "Taxas pagas", value: money(x.fees) },
@@ -274,7 +277,7 @@ function SalesPanel({ d, period, onSale }: { d: ProductDetail; period: PeriodFig
   return (
     <>
       {period && <SheetSection title={period.title}><InfoList items={period.items} /></SheetSection>}
-      <SheetSection title="Desde a criação" description="Vendas reais, sem simulações. Vendas pagas contam também as em disputa e as com reembolso parcial."><InfoList items={totals} /></SheetSection>
+      <SheetSection title="Desde a criação" description="Vendas reais, sem simulações. Vendas pagas contam também as em disputa e as com reembolso parcial. Aprovação conta as tentativas que chegaram a ser pagas, mesmo que depois reembolsadas ou contestadas."><InfoList items={totals} /></SheetSection>
       {d.methods.length > 0 && (
         <SheetSection title="Como pagam">
           <InfoList items={d.methods.map((m) => ({ label: paymentLabel(m.method), value: `${plural(m.count, "venda", "vendas")}, ${money(m.gross)}` }))} />
@@ -318,23 +321,53 @@ function SalesPanel({ d, period, onSale }: { d: ProductDetail; period: PeriodFig
 
 const onOff = (v: boolean) => (v ? "Ligado" : "Desligado");
 
-function offerValue(enabled: boolean, offer: PostOffer | null | undefined) {
-  if (!enabled) return "Desligado";
-  if (!offer) return "Ligado: aparece depois do pagamento aprovado";
+/**
+ * Upsell/downsell como o servidor descreve (rodada 5): nulo = não configurado; `shown` diz se o comprador vê.
+ * Sem a chave (servidor antigo) cai na leitura de antes, só pelo interruptor.
+ */
+function offerValue(kind: "upsell" | "downsell", enabled: boolean, offer: PostOffer | null | undefined, upsell: PostOffer | null | undefined, live: boolean) {
+  if (offer === undefined) return enabled ? "Ligado" : "Desligado";
+  if (offer === null) return "Não configurado";
   const safe = offer.url ? safeNavigationUrl(offer.url) : null;
+  const terms = [
+    offer.name,
+    offer.price != null ? money(offer.price) : null,
+    offer.discount != null ? `${percent(offer.discount, 0)} de desconto` : null,
+    // `delay` do downsell não aparece: nenhuma tela grava nem usa esse tempo, e a unidade não está definida
+  ].filter(Boolean).join(", ");
+  const state = !offer.enabled ? "Desligado" : offer.shown ? "Ligado: o comprador vê depois do pagamento aprovado" : `Ligado, mas o comprador não vê: ${offerHiddenReason(kind, offer, upsell, live)}`;
   return (
     <span>
-      {[offer.name, offer.price != null ? money(offer.price) : null].filter(Boolean).join(", ") || "Ligado"}
+      {state}
+      {terms && <><br />{terms}</>}
       {safe && <><br /><a className="au-link" href={safe} target="_blank" rel="noopener noreferrer">{safe}</a></>}
     </span>
   );
 }
 
+/** Forma de pagamento: o que o comprador vê é produto E conta; sem os dados da conta (servidor antigo), só o produto. */
+function methodValue(key: keyof MethodSet, product: boolean, account: MethodSet | undefined, buyer: MethodSet | undefined): string {
+  if (!account || !buyer) return onOff(product);
+  if (buyer[key]) return "Ligado";
+  if (!product && !account[key]) return "Desligado no produto e bloqueado na conta";
+  if (!product) return "Desligado no produto";
+  return "Ligado no produto, bloqueado na conta do seller";
+}
+
+/** Só vendas aprovadas contam (igual à aba Afiliados); as estornadas aparecem à parte, com a comissão devolvida. */
+function affiliateValue(a: ProductDetail["affiliate"]): string {
+  const paid = a.sales === 0 ? "Nenhuma" : `${count(a.sales)}, ${money(a.commission)} de comissão`;
+  if (a.refunded_sales === 0) return paid;
+  return `${paid}; ${plural(a.refunded_sales, "estornada", "estornadas")}, ${money(a.reversed_commission)} de comissão devolvida`;
+}
+
 function CheckoutPanel({ d }: { d: ProductDetail }) {
   const p = d.product;
+  const am = p.account_methods, bm = p.buyer_methods;
   const methods: InfoItem[] = [
-    { label: "Pix", value: onOff(p.pix) }, { label: "Cartão", value: onOff(p.card) }, { label: "Boleto", value: onOff(p.boleto) },
+    { label: "Pix", value: methodValue("pix", p.pix, am, bm) }, { label: "Cartão", value: methodValue("card", p.card, am, bm) }, { label: "Boleto", value: methodValue("boleto", p.boleto, am, bm) },
   ];
+  const live = p.status === "active" && !isDeleted(p);
   const page: InfoItem[] = [
     { label: "Cronômetro", value: p.timer !== null ? `${count(p.timer)} min` : "Desligado" },
     { label: "Garantia", value: onOff(p.guarantee) },
@@ -342,18 +375,18 @@ function CheckoutPanel({ d }: { d: ProductDetail }) {
   ];
   const offers: InfoItem[] = [
     { label: "Order bumps", value: d.bumps.length === 0 ? "Nenhum" : <span>{d.bumps.map((b) => <span key={b.id} style={{ display: "block" }}>{b.name}, {money(b.price)}{b.is_active ? "" : " (desligado)"}</span>)}</span> },
-    { label: "Upsell", value: offerValue(p.upsell_enabled, p.upsell) },
-    { label: "Downsell", value: offerValue(p.downsell_enabled, p.downsell) },
+    { label: "Upsell", value: offerValue("upsell", p.upsell_enabled, p.upsell, p.upsell, live) },
+    { label: "Downsell", value: offerValue("downsell", p.downsell_enabled, p.downsell, p.upsell, live) },
   ];
   const partners: InfoItem[] = [
     { label: "Programa de afiliados", value: p.affiliate_enabled ? `Aberto, ${percent(p.affiliate_commission, 0)} de comissão` : "Fechado" },
-    { label: "Vendas por afiliados", value: d.affiliate.sales === 0 ? "Nenhuma" : `${count(d.affiliate.sales)}, ${money(d.affiliate.commission)} de comissão` },
+    { label: "Vendas por afiliados", value: affiliateValue(d.affiliate) },
     { label: "Coprodução", value: onOff(p.co_production_enabled) },
     { label: "Área de membros", value: d.courses.length === 0 ? "Sem curso ligado" : <span>{d.courses.map((c) => <span key={c.id} style={{ display: "block" }}>{c.title}{c.is_published ? "" : " (rascunho)"}</span>)}</span> },
   ];
   return (
     <>
-      <SheetSection title="Formas de pagamento" description="Como estão no produto. Um bloqueio na conta do seller não aparece aqui: confira na ficha dele."><InfoList items={methods} /></SheetSection>
+      <SheetSection title="Formas de pagamento" description={am && bm ? "O que o comprador vê: ligado no produto e liberado na conta do seller." : "Como estão no produto. Um bloqueio na conta do seller não aparece aqui: confira na ficha dele."}><InfoList items={methods} /></SheetSection>
       <SheetSection title="Página de pagamento"><InfoList items={page} /></SheetSection>
       <SheetSection title="Ofertas"><InfoList items={offers} /></SheetSection>
       <SheetSection title="Parceiros e conteúdo"><InfoList items={partners} /></SheetSection>

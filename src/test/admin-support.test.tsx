@@ -6,11 +6,14 @@ type Res = { data?: unknown; error?: unknown };
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => {
   const ch: Record<string, unknown> = {};
-  ch.on = () => ch; ch.subscribe = () => ch;
+  ch.on = (_e: string, f: { table: string }, fn: (p: unknown) => void) => { listeners.push({ table: f.table, fn }); return ch; }; ch.subscribe = () => ch;
   return { supabase: { rpc: (...a: unknown[]) => rpc(...a), from: () => ({}), channel: () => ch, removeChannel: vi.fn(), functions: { invoke: vi.fn() } } };
 });
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
-vi.mock("@/hooks/useTicketTyping", () => ({ useTicketTyping: () => ({ others: [], notifyTyping: vi.fn() }) }));
+let typingOthers: { role: string; name: string }[] = [];
+vi.mock("@/hooks/useTicketTyping", () => ({ useTicketTyping: () => ({ others: typingOthers, notifyTyping: vi.fn() }) }));
+// o canal de tempo real guarda os ouvintes para o teste disparar eventos
+const listeners: { table: string; fn: (p: unknown) => void }[] = [];
 const upload = vi.fn();
 const discard = vi.fn();
 vi.mock("@/lib/ticketAttachments", async (orig) => ({
@@ -21,10 +24,11 @@ vi.mock("@/lib/ticketAttachments", async (orig) => ({
 }));
 
 import { toast } from "sonner";
+import { playIncomingBeep } from "@/lib/ticketAttachments";
 import SupportCenter from "@/features/admin-support/SupportCenter";
 import {
-  durationLabel, emptyCopy, parseSupportPage, parseTicketDetail, previewLine, priorityInfo, replyProblem, salesText, sellerName, ticketRef, withQuickReply,
-  messageLabel, accountStatusLabel, MESSAGE_MAX,
+  durationLabel, emptyCopy, parseSupportPage, parseTicketDetail, previewLine, priorityInfo, replyProblem, sellerName, ticketRef, withQuickReply,
+  messageLabel, accountStatusLabel, accountStatusInfo, bucketImageProblem, isIncomingCustomerMessage, messageText, typingState, MESSAGE_MAX,
 } from "@/features/admin-support/supportAdminModel";
 
 /* ───────── dados ───────── */
@@ -72,7 +76,7 @@ function wrap(ui: React.ReactElement) {
 }
 
 beforeEach(() => {
-  rpc.mockReset(); upload.mockReset(); discard.mockReset();
+  rpc.mockReset(); upload.mockReset(); discard.mockReset(); typingOthers = []; listeners.length = 0; vi.mocked(playIncomingBeep).mockClear();
   upload.mockResolvedValue([]); discard.mockResolvedValue(undefined);
   for (const k of Object.keys(handlers)) delete handlers[k];
   vi.mocked(toast.error).mockClear(); vi.mocked(toast.success).mockClear();
@@ -81,11 +85,16 @@ beforeEach(() => {
   rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => (handlers[name] ? handlers[name](args) : { data: { ok: true }, error: null }));
 });
 
-const open = async (name = /Saque pendente há 3 dias/) => {
+const open = async (name: RegExp = /Saque pendente há 3 dias/) => {
   fireEvent.click(await screen.findByRole("button", { name }));
   await screen.findByRole("log", { name: "Mensagens do chamado" });
 };
 const textbox = () => screen.getByRole("textbox", { name: "Resposta ao seller" }) as HTMLTextAreaElement;
+const menu = async (item: string) => {
+  fireEvent.keyDown(screen.getByRole("button", { name: "Mais ações do chamado" }), { key: "Enter" });
+  return screen.findByRole("menuitem", { name: item });
+};
+const closeSheet = () => fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
 
 /* ───────── modelo ───────── */
 
@@ -124,15 +133,45 @@ describe("modelo do suporte do admin", () => {
     expect(sellerName({ name: null, email: null })).toBe("Seller sem nome");
     expect(previewLine({ last_sender: "staff", last_body: "Tudo certo\n\nobrigado" })).toBe("Equipe: Tudo certo obrigado");
     expect(previewLine({ last_sender: "customer", last_body: "Categoria: Saques e financeiro\nReferência: x\n\nOlá" })).toBe("Olá");
-    expect(salesText(1)).toBe("1 venda paga");
-    expect(salesText(2)).toBe("2 vendas pagas");
-    expect(priorityInfo("urgent").label).toBe("Urgente");
+    expect(priorityInfo("urgent")).toEqual({ label: "Urgente", tone: "bad" });
     expect(priorityInfo("qualquer").label).toBe("Normal");
-    expect(accountStatusLabel("approved")).toBe("Cadastro aprovado");
-    expect(accountStatusLabel(null)).toBe("Sem cadastro");
     expect(emptyCopy("waiting", false, true).title).toBe("Todos os chamados foram respondidos");
     expect(emptyCopy("all", false, false).title).toBe("Nenhum chamado ainda");
     expect(emptyCopy("done", true, true).title).toBe("Nada por aqui");
+  });
+
+  it("situação do cadastro usa os nomes do produto: pendente é quem não enviou, em análise é quem enviou", () => {
+    expect(accountStatusLabel("approved")).toBe("Cadastro aprovado");
+    expect(accountStatusLabel("pending")).toBe("Documentos ainda não enviados");
+    expect(accountStatusInfo("pending_review")).toEqual({ label: "Documentos em análise", tone: "warn" });
+    expect(accountStatusInfo("blocked").tone).toBe("bad");
+    expect(accountStatusLabel(null)).toBe("Sem cadastro");
+    expect(accountStatusLabel("frozen_x")).toBe("Situação do cadastro não reconhecida");
+  });
+
+  it("resposta só com arquivo não mostra o texto que o servidor grava no lugar", () => {
+    const att = [{ path: "a/b.png", name: "b.png", size: 1, type: "image/png" }];
+    expect(messageText({ body: "(anexo)", attachments: att })).toBe("");
+    expect(messageText({ body: "(anexo)", attachments: [] })).toBe("(anexo)");
+    expect(previewLine({ last_sender: "staff", last_body: "(anexo)" })).toBe("Equipe: Arquivo anexado");
+  });
+
+  it("recusa na tela a imagem que o bucket não aceita, com o motivo", () => {
+    expect(bucketImageProblem({ name: "foto.bmp", type: "image/bmp" })).toMatch(/foto\.bmp.*não é aceito/);
+    expect(bucketImageProblem({ name: "foto.tiff", type: "image/tiff" })).not.toBeNull();
+    expect(bucketImageProblem({ name: "foto.png", type: "image/png" })).toBeNull();
+    expect(bucketImageProblem({ name: "a.pdf", type: "application/pdf" })).toBeNull();
+  });
+
+  it("separa o seller digitando de outro atendente, e o aviso sonoro é só para mensagem que chega", () => {
+    expect(typingState([{ role: "staff" }])).toEqual({ seller: false, staff: true });
+    expect(typingState([{ role: "customer" }])).toEqual({ seller: true, staff: false });
+    const m = { sender_type: "customer", ticket_id: ID1 };
+    expect(isIncomingCustomerMessage({ eventType: "INSERT", new: m }, ID1)).toBe(true);
+    expect(isIncomingCustomerMessage({ eventType: "UPDATE", new: m }, ID1)).toBe(false);
+    expect(isIncomingCustomerMessage({ eventType: "INSERT", new: { ...m, sender_type: "staff" } }, ID1)).toBe(false);
+    expect(isIncomingCustomerMessage({ eventType: "INSERT", new: m }, ID2)).toBe(false);
+    expect(isIncomingCustomerMessage({ eventType: "INSERT", new: m }, null)).toBe(false);
   });
 
   it("valida a resposta antes de enviar e junta textos prontos ao rascunho", () => {
@@ -156,29 +195,32 @@ describe("modelo do suporte do admin", () => {
 /* ───────── tela ───────── */
 
 describe("Suporte do admin", () => {
-  it("quem não é admin e não tem a permissão não chama o servidor", () => {
+  it("quem não é admin e não tem a permissão não chama o servidor e vê o nome certo da permissão", () => {
     wrap(<SupportCenter isAdmin={false} hasSupportAccess={false} />);
     expect(screen.getByText("Você não tem acesso ao suporte")).toBeInTheDocument();
+    expect(screen.getByText(/Ver chamados de suporte/)).toBeInTheDocument();
     expect(rpc).not.toHaveBeenCalled();
   });
 
   it("mostra a fila com as contagens e começa pelos que esperam a equipe", async () => {
     wrap(<SupportCenter />);
-    expect(await screen.findByRole("button", { name: /Saque pendente há 3 dias, de Marina Duarte, 2 mensagens novas/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Como configurar o webhook, de Loja do Caio$/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Aguardando · 2" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Encerrados · 4" })).toHaveAttribute("aria-pressed", "false");
+    expect(await screen.findByRole("button", { name: /Saque pendente há 3 dias” de Marina Duarte, 2 mensagens novas/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Como configurar o webhook” de Loja do Caio$/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Aguardando 2" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Encerrados 4" })).toHaveAttribute("aria-selected", "false");
     expect(screen.getByText("25 min")).toBeInTheDocument();
     expect(calls("get_admin_support_page")[0]).toMatchObject({ _filter: "waiting", _search: null, _page: 1 });
   });
 
-  it("troca o filtro e pede a lista certa ao servidor; limpar volta ao começo", async () => {
+  it("troca a visão pelas abas e pelos números do topo", async () => {
     wrap(<SupportCenter />);
     await screen.findByRole("button", { name: /Saque pendente/ });
-    fireEvent.click(screen.getByRole("button", { name: "Urgentes · 1" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Urgentes 1" }));
     await waitFor(() => expect(calls("get_admin_support_page").some((c) => c._filter === "urgent")).toBe(true));
-    fireEvent.click(await screen.findByRole("button", { name: /Limpar filtros/ }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Aguardando · 2" })).toHaveAttribute("aria-pressed", "true"));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Urgentes 1" })).toHaveAttribute("aria-selected", "true"));
+    fireEvent.click(screen.getByRole("button", { name: /Mensagens sem ler/ }));
+    await waitFor(() => expect(calls("get_admin_support_page").some((c) => c._filter === "unread")).toBe(true));
+    expect(screen.queryByRole("button", { name: /Limpar filtros/ })).not.toBeInTheDocument();
   });
 
   it("a busca vai ao servidor depois de uma pausa", async () => {
@@ -199,9 +241,20 @@ describe("Suporte do admin", () => {
     wrap(<SupportCenter />);
     expect(await screen.findByText("Não foi possível carregar os chamados.")).toBeInTheDocument();
     expect(screen.queryByText(/permission denied/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Nenhum chamado/)).not.toBeInTheDocument();
     handlers.get_admin_support_page = () => ({ data: page(), error: null });
     fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByRole("button", { name: /Saque pendente/ })).toBeInTheDocument();
+  });
+
+  it("uma recarga que falha mantém a lista na tela e avisa", async () => {
+    wrap(<SupportCenter />);
+    await screen.findByRole("button", { name: /Saque pendente/ });
+    handlers.get_admin_support_page = () => ({ data: null, error: { message: "fetch failed" } });
+    // o tempo real relê a lista 800 ms depois do evento (a mesma releitura do "Atualizar" da casca)
+    listeners.filter((l) => l.table === "support_tickets").forEach((l) => l.fn({ eventType: "UPDATE", new: {} }));
+    expect(await screen.findByText(/Não foi possível atualizar os chamados/, undefined, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Saque pendente/ })).toBeInTheDocument();
   });
 
   it("abrir o chamado carrega a conversa e marca como lido uma vez", async () => {
@@ -221,13 +274,39 @@ describe("Suporte do admin", () => {
     expect(screen.getByRole("heading", { name: "Saque pendente há 3 dias" })).toBeInTheDocument();
   });
 
-  it("'Sobre o seller' mostra o histórico e abre um chamado anterior", async () => {
+  it("quem só pode ler não marca a conversa como lida", async () => {
+    handlers.get_admin_support_ticket = () => ({ data: detail({ can_reply: false }), error: null });
+    wrap(<SupportCenter isAdmin={false} hasSupportAccess />);
+    await open();
+    await screen.findByText(/Você pode ler este chamado, mas não responder/);
+    expect(calls("admin_mark_ticket_read")).toHaveLength(0);
+  });
+
+  it("o aviso sonoro toca só quando chega mensagem nova do seller no chamado aberto", async () => {
     wrap(<SupportCenter />);
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Sobre o seller/ }));
+    const fire = (eventType: string) => listeners.filter((l) => l.table === "ticket_messages").forEach((l) => l.fn({ eventType, new: { sender_type: "customer", ticket_id: ID1 } }));
+    fire("UPDATE");
+    expect(playIncomingBeep).not.toHaveBeenCalled();
+    fire("INSERT");
+    expect(playIncomingBeep).toHaveBeenCalledTimes(1);
+  });
+
+  it("outro atendente escrevendo não aparece como o seller digitando", async () => {
+    typingOthers = [{ role: "staff", name: "Equipe" }];
+    wrap(<SupportCenter />);
+    await open();
+    expect(screen.getByText("Outro atendente está escrevendo neste chamado.")).toBeInTheDocument();
+    expect(screen.queryByText(/Marina Duarte está digitando/)).not.toBeInTheDocument();
+  });
+
+  it("'Ver dados do seller' mostra o cadastro e abre um chamado anterior na mesma ficha", async () => {
+    wrap(<SupportCenter />);
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Ver dados do seller" }));
     expect(await screen.findByText("Cadastro aprovado")).toBeInTheDocument();
     expect(screen.getByText("R$ 4.500,50")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Alterar chave Pix/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Abrir o chamado “Alterar chave Pix”/ }));
     await waitFor(() => expect(calls("get_admin_support_ticket").some((c) => c._id === ID3)).toBe(true));
     expect(await screen.findByText("Este chamado está encerrado. Reabra para responder ao seller.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Resposta ao seller" })).not.toBeInTheDocument();
@@ -257,12 +336,11 @@ describe("Suporte do admin", () => {
     wrap(<SupportCenter />);
     await open();
     fireEvent.change(textbox(), { target: { value: "rascunho do primeiro" } });
-    fireEvent.click(screen.getByRole("button", { name: "Voltar à lista" }));
+    closeSheet();
     fireEvent.click(await screen.findByRole("button", { name: /Como configurar o webhook/ }));
-    await waitFor(() => expect(calls("get_admin_support_ticket").some((c) => c._id === ID2)).toBe(true));
     await screen.findByRole("heading", { name: "Como configurar o webhook" });
     expect(textbox().value).toBe("");
-    fireEvent.click(screen.getByRole("button", { name: "Voltar à lista" }));
+    closeSheet();
     fireEvent.click(await screen.findByRole("button", { name: /Saque pendente/ }));
     await screen.findByRole("heading", { name: "Saque pendente há 3 dias" });
     expect(textbox().value).toBe("rascunho do primeiro");
@@ -272,7 +350,8 @@ describe("Suporte do admin", () => {
     wrap(<SupportCenter />);
     await open();
     fireEvent.change(textbox(), { target: { value: "Oi Marina," } });
-    fireEvent.click(screen.getByRole("button", { name: "Recebemos" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "Texto pronto" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Recebemos" }));
     expect(textbox().value).toBe("Oi Marina,\n\nOlá! Recebemos o seu chamado e já estamos analisando. Voltamos com uma resposta o quanto antes.");
     expect(calls("admin_reply_ticket")).toHaveLength(0);
   });
@@ -284,10 +363,29 @@ describe("Suporte do admin", () => {
     await open();
     fireEvent.change(textbox(), { target: { value: "Resposta" } });
     fireEvent.click(screen.getByRole("button", { name: /Enviar resposta/ }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Não foi possível enviar a resposta. Nada foi enviado.");
+    expect(await screen.findByText("Não foi possível enviar a resposta. Nada foi enviado.")).toBeInTheDocument();
     expect(discard).toHaveBeenCalledWith([expect.objectContaining({ path: `${ID1}/a.png` })]);
     expect(textbox().value).toBe("Resposta");
+  });
+
+  it("falha ao subir um arquivo com '401' no nome diz o arquivo, não 'sessão expirada'", async () => {
+    upload.mockRejectedValue(new Error('Falha ao enviar "nota-401.pdf"'));
+    wrap(<SupportCenter />);
+    await open();
+    const file = new File(["x"], "nota-401.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByTestId("support-file-input"), { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: /Enviar resposta/ }));
+    expect(await screen.findByText('Não foi possível enviar o arquivo "nota-401.pdf". Confira o arquivo e tente de novo.')).toBeInTheDocument();
+    expect(screen.queryByText(/Sessão expirada/)).not.toBeInTheDocument();
+    expect(calls("admin_reply_ticket")).toHaveLength(0);
+  });
+
+  it("imagem de tipo que o bucket recusa nem entra na lista de arquivos", async () => {
+    wrap(<SupportCenter />);
+    await open();
+    fireEvent.change(screen.getByTestId("support-file-input"), { target: { files: [new File(["x"], "scan.bmp", { type: "image/bmp" })] } });
+    expect(await screen.findByText(/scan\.bmp.*não é aceito/)).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Arquivos para enviar" })).not.toBeInTheDocument();
   });
 
   it("mostra a mensagem do servidor quando ela já está em português", async () => {
@@ -296,13 +394,13 @@ describe("Suporte do admin", () => {
     await open();
     fireEvent.change(textbox(), { target: { value: "Resposta" } });
     fireEvent.click(screen.getByRole("button", { name: /Enviar resposta/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Este chamado está encerrado. Reabra para responder.");
+    expect(await screen.findByText("Este chamado está encerrado. Reabra para responder.")).toBeInTheDocument();
   });
 
   it("encerrar pede confirmação e só então chama o servidor, sem apagar anexos", async () => {
     wrap(<SupportCenter />);
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Encerrar/ }));
+    fireEvent.click(await menu("Encerrar chamado"));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/anexos continuam guardados/)).toBeInTheDocument();
     expect(calls("admin_set_ticket_status")).toHaveLength(0);
@@ -310,7 +408,7 @@ describe("Suporte do admin", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(calls("admin_set_ticket_status")).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole("button", { name: /Encerrar/ }));
+    fireEvent.click(await menu("Encerrar chamado"));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Encerrar chamado" }));
     await waitFor(() => expect(calls("admin_set_ticket_status")).toEqual([{ _ticket_id: ID1, _status: "closed" }]));
     expect(toast.success).toHaveBeenCalledWith("Chamado encerrado.");
@@ -320,20 +418,21 @@ describe("Suporte do admin", () => {
     handlers.get_admin_support_ticket = () => ({ data: detail({ stage: "done", status: "closed", unread_by_staff: 0 }), error: null });
     wrap(<SupportCenter />);
     await open();
-    fireEvent.click(await screen.findByRole("button", { name: /Reabrir/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reabrir chamado" }));
     await waitFor(() => expect(calls("admin_set_ticket_status")).toEqual([{ _ticket_id: ID1, _status: "open" }]));
     expect(toast.success).toHaveBeenCalledWith("Chamado reaberto.");
   });
 
-  it("muda a prioridade e avisa quando o servidor recusa", async () => {
+  it("muda a prioridade pelo menu, com a atual desligada, e avisa quando o servidor recusa", async () => {
     wrap(<SupportCenter />);
     await open();
-    fireEvent.change(screen.getByLabelText("Prioridade do chamado"), { target: { value: "low" } });
+    expect(await menu("Prioridade urgente, a atual")).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mudar para prioridade baixa" }));
     await waitFor(() => expect(calls("admin_set_ticket_priority")).toEqual([{ _ticket_id: ID1, _priority: "low" }]));
-    expect(toast.success).toHaveBeenCalledWith("Prioridade: baixa.");
+    expect(toast.success).toHaveBeenCalledWith("Prioridade baixa.");
 
     handlers.admin_set_ticket_priority = () => ({ data: null, error: { message: "not authorized" } });
-    fireEvent.change(screen.getByLabelText("Prioridade do chamado"), { target: { value: "normal" } });
+    fireEvent.click(await menu("Mudar para prioridade normal"));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Você não tem permissão para esta ação."));
   });
 
@@ -343,8 +442,9 @@ describe("Suporte do admin", () => {
     await open();
     expect(await screen.findByText(/Você pode ler este chamado, mas não responder/)).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Resposta ao seller" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Encerrar/ })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Prioridade do chamado")).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Mais ações do chamado" }), { key: "Enter" });
+    expect(await screen.findByRole("menuitem", { name: "Copiar código do chamado" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Encerrar|prioridade/ })).not.toBeInTheDocument();
   });
 
   it("se a conversa não abre, mostra o erro e deixa tentar de novo", async () => {
@@ -352,7 +452,7 @@ describe("Suporte do admin", () => {
     handlers.get_admin_support_ticket = () => (fail ? { data: null, error: { message: "relation \"x\" does not exist" } } : { data: detail(), error: null });
     wrap(<SupportCenter />);
     fireEvent.click(await screen.findByRole("button", { name: /Saque pendente/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível abrir este chamado.");
+    expect(await screen.findByText("Não foi possível abrir este chamado.")).toBeInTheDocument();
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByRole("heading", { name: "Saque pendente há 3 dias" })).toBeInTheDocument();

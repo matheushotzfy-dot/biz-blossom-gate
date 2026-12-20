@@ -11,6 +11,16 @@ vi.mock("@/integrations/supabase/client", () => {
 });
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 vi.mock("@/components/seller-ui/copy", () => ({ copyText: vi.fn(async () => true) }));
+// A lista suspensa do Radix não abre no jsdom: aqui ela vira um <select> nativo com o mesmo nome.
+vi.mock("@/features/admin-ui", async (orig) => {
+  const m = await orig<typeof import("@/features/admin-ui")>();
+  return {
+    ...m,
+    FilterSelect: ({ value, onChange, options, label }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; label: string }) => (
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+    ),
+  };
+});
 const confirmSpy = vi.fn();
 vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
   useSensitiveConfirm: () => ({ confirm: (d: string, a: () => Promise<void>) => { confirmSpy(d); void a(); }, dialog: null }),
@@ -21,7 +31,7 @@ import { copyText } from "@/components/seller-ui/copy";
 import AuditCenter from "@/features/admin-audit/AuditCenter";
 import {
   COLUMNS, DEFAULT_FILTERS, actionLabel, actorName, auditFileName, detailText, entityLabel, fieldLabel, filtersActive, heroStatus, hintText, parseAuditEntry, parseAuditPage,
-  entityGroups, periodDays, reportText, targetLine, toAuditCsv, valueText, type AuditItem,
+  entityGroups, periodDays, reportText, searchArg, targetLine, targetTab, toAuditCsv, valueText, type AuditItem,
 } from "@/features/admin-audit/auditModel";
 
 /* ───────── dados ───────── */
@@ -79,8 +89,9 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 const open = async () => {
   wrap(<AuditCenter />);
-  await screen.findByRole("list", { name: "Registros da auditoria" });
+  await screen.findByRole("table", { name: "Registros da auditoria" });
 };
+const rowsOf = () => within(screen.getByRole("table", { name: "Registros da auditoria" })).getAllByRole("row").slice(1);
 
 /* ───────── modelo ───────── */
 
@@ -118,12 +129,14 @@ describe("modelo da auditoria", () => {
   });
 
   it("mostra o alvo pelo nome e, sem nome, pelo tipo e o começo do código", () => {
-    expect(targetLine({ entity_type: "product", entity_id: "abc", entity_label: "Curso X" })).toEqual({ title: "Curso X", sub: "Produto" });
-    expect(targetLine({ entity_type: "withdrawals", entity_id: "3f2a9c10-aaaa-bbbb-cccc-0123456789ab", entity_label: null })).toEqual({ title: "Saque", sub: "#3f2a9c10" });
+    expect(targetLine({ entity_type: "product", entity_id: "abc", entity_label: "Curso X" })).toMatchObject({ title: "Curso X", sub: "Produto", type: "Produto", code: "abc" });
+    // sem nome: o tipo e o código ficam em campos próprios (a ficha não troca "Alvo" por "Tipo")
+    expect(targetLine({ entity_type: "withdrawals", entity_id: "3f2a9c10-aaaa-bbbb-cccc-0123456789ab", entity_label: null })).toEqual({ title: "Saque", sub: "#3f2a9c10", type: "Saque", code: "#3f2a9c10" });
     expect(targetLine({ entity_type: "export", entity_id: null, entity_label: null }).sub).toBeNull();
     // ids que são palavras do sistema viram texto de gente
-    expect(targetLine({ entity_type: "platform_settings", entity_id: "kill_switches", entity_label: null })).toEqual({ title: "Pausas de emergência", sub: "Configurações da plataforma" });
-    expect(targetLine({ entity_type: "export", entity_id: "audit", entity_label: null })).toEqual({ title: "Auditoria", sub: "Exportação" });
+    expect(targetLine({ entity_type: "platform_settings", entity_id: "kill_switches", entity_label: null })).toMatchObject({ title: "Pausas de emergência", sub: "Configurações da plataforma" });
+    expect(targetLine({ entity_type: "export", entity_id: "audit", entity_label: null })).toMatchObject({ title: "Auditoria", sub: "Exportação" });
+    expect(targetLine({ entity_type: "kill_switches", entity_id: "withdrawals", entity_label: null })).toMatchObject({ title: "Saques", sub: "Pausas de emergência" });
   });
 
   it("tipos de alvo com o mesmo nome viram um filtro só, com a lista que o servidor aceita", () => {
@@ -185,13 +198,36 @@ describe("modelo da auditoria", () => {
     expect(filtersActive({ ...DEFAULT_FILTERS, sensitive: true })).toBe(true);
   });
 
-  it("status do topo nunca diz que está tudo bem quando não carregou", () => {
-    expect(heroStatus(undefined, true).tone).toBe("destructive");
-    expect(heroStatus(undefined, false).label).toBe("Carregando…");
-    const p = parseAuditPage(PAGE());
-    expect(heroStatus(p, false).label).toBe("2 ações hoje");
-    expect(heroStatus(parseAuditPage(PAGE({ overview: { ...PAGE().overview, today: 1 } })), false).label).toBe("1 ação hoje");
-    expect(heroStatus(parseAuditPage(PAGE({ overview: { ...PAGE().overview, today: 0 } })), false).label).toBe("Nenhuma ação hoje");
+  it("etiqueta do topo só aparece quando a leitura falhou", () => {
+    expect(heroStatus(undefined, true)).toEqual({ tone: "bad", label: "Não foi possível carregar" });
+    expect(heroStatus(undefined, false)).toBeNull();
+    expect(heroStatus(parseAuditPage(PAGE()), false)).toBeNull();
+  });
+
+  it("ações novas e alvos novos aparecem em português", () => {
+    for (const code of ["crypto_withdraw_enable", "crypto_withdraw_disable", "crypto_terms_set", "refund_fee_policy_set", "dispute_fee_policy_set", "auto_withdraw_disable", "manager_login", "kyc_review_open", "goal_award_paid", "refund_confirmed", "refund_reverted"]) {
+      // sem rótulo, a tela cairia no código com a primeira letra maiúscula ("Crypto terms set")
+      expect(actionLabel(code)).not.toBe(code.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()));
+    }
+    expect(actionLabel("crypto_terms_set")).toBe("Mudou os termos do saque em cripto");
+    expect(entityLabel("reserve_settings")).toBe("Retenção de saldo");
+    expect(entityLabel("crypto_withdraw_settings")).toBe("Saque em cripto");
+    expect(targetLine({ entity_type: "platform_settings", entity_id: "refund_returns_platform_fee", entity_label: null }).title).toBe("Taxa no reembolso");
+  });
+
+  it("busca em português que casa uma ação só vira o código dela; o resto vai como está", () => {
+    expect(searchArg("reembolsou")).toBe("transaction_refund");
+    expect(searchArg("  marina ")).toBe("marina");
+    expect(searchArg("kill_switch")).toBe("kill_switch");
+    expect(searchArg("a@b.com")).toBe("a@b.com");
+    expect(searchArg("Mudou")).toBe("Mudou");
+  });
+
+  it("o atalho da ficha só existe para alvos com tela própria", () => {
+    expect(targetTab("profiles")).toEqual({ tab: "sellers", label: "Abrir em Sellers" });
+    expect(targetTab("transaction")).toEqual({ tab: "transactions", label: "Abrir em Transações" });
+    expect(targetTab("withdrawals")?.tab).toBe("withdrawals");
+    expect(targetTab("platform_settings")).toBeNull();
   });
 });
 
@@ -201,39 +237,54 @@ describe("tela da auditoria", () => {
   it("pede o primeiro recorte ao servidor e escreve cada linha em português", async () => {
     await open();
     expect(last("get_admin_audit_page")).toMatchObject({ _source: "all", _days: 30, _actor: null, _entity: null, _search: null, _only_sensitive: false, _page: 1, _page_size: 25 });
-    const list = screen.getByRole("list", { name: "Registros da auditoria" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
-    expect(within(list).getByText("Mudou as taxas do vendedor")).toBeInTheDocument();
-    expect(within(list).getByText("Mudou: Pix (%), Cartão (%)")).toBeInTheDocument();
-    expect(within(list).getByText("Marina Duarte")).toBeInTheDocument();
-    expect(within(list).getByText("w1")).toBeInTheDocument();
-    expect(within(list).getByText("Mudou um saque")).toBeInTheDocument();
-    expect(within(list).getAllByText("Sistema").length).toBeGreaterThanOrEqual(1);
-    expect(within(list).getByText("Exportou vendas")).toBeInTheDocument();
-    expect(within(list).queryByText("update_custom_fees")).toBeNull();
-    // o topo conta o que o servidor mandou
-    expect(screen.getByText("2 ações hoje")).toBeInTheDocument();
-    expect(screen.getByText("Ações sensíveis")).toBeInTheDocument();
-    expect(screen.getByText("agiram nos últimos 7 dias")).toBeInTheDocument();
+    expect(rowsOf()).toHaveLength(4);
+    const table = within(screen.getByRole("table", { name: "Registros da auditoria" }));
+    expect(table.getByText("Mudou as taxas do vendedor")).toBeInTheDocument();
+    expect(table.getByText("Mudou: Pix (%), Cartão (%)")).toBeInTheDocument();
+    expect(table.getByText("Marina Duarte")).toBeInTheDocument();
+    expect(table.getByText("w1")).toBeInTheDocument();
+    expect(table.getByText("Mudou um saque")).toBeInTheDocument();
+    expect(table.getAllByText("Sistema").length).toBeGreaterThanOrEqual(1);
+    expect(table.getByText("Exportou vendas")).toBeInTheDocument();
+    expect(table.getByText("Gerente, equipe")).toBeInTheDocument();
+    expect(table.queryByText("update_custom_fees")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Tudo 4" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Sensíveis em 7 dias")).toBeInTheDocument();
+    expect(screen.getByText("Agiram nos últimos 7 dias")).toBeInTheDocument();
   });
 
   it("origem, período, sensíveis, responsável e alvo viram argumentos do servidor e voltam à primeira página", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "Equipe · 1" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Equipe 1" }));
     await waitFor(() => expect(last("get_admin_audit_page")._source).toBe("staff"));
-    fireEvent.click(screen.getByRole("button", { name: "7 dias" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Período" }), { target: { value: "7" } });
     await waitFor(() => expect(last("get_admin_audit_page")._days).toBe(7));
-    fireEvent.click(screen.getByRole("button", { name: "Tudo" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Período" }), { target: { value: "all" } });
     await waitFor(() => expect(last("get_admin_audit_page")._days).toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: "Só sensíveis" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Sensíveis" }), { target: { value: "only" } });
     await waitFor(() => expect(last("get_admin_audit_page")._only_sensitive).toBe(true));
-    fireEvent.change(screen.getByLabelText("Filtrar por responsável"), { target: { value: "a2" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por responsável" }), { target: { value: "a2" } });
     await waitFor(() => expect(last("get_admin_audit_page")._actor).toBe("a2"));
-    fireEvent.click(screen.getByRole("button", { name: "Saque · 2" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por tipo de alvo" }), { target: { value: "withdrawals" } });
     await waitFor(() => expect(last("get_admin_audit_page")._entity).toBe("withdrawals"));
     expect(last("get_admin_audit_page")._page).toBe(1);
     // quem não tem conta (sistema) não vira opção de filtro
-    expect(within(screen.getByLabelText("Filtrar por responsável")).queryByText(/Sistema/)).toBeNull();
+    expect(within(screen.getByRole("combobox", { name: "Filtrar por responsável" })).queryByText(/Sistema/)).toBeNull();
+  });
+
+  it("o filtro de alvo lista todos os tipos que o servidor mandou, não só os oito primeiros", async () => {
+    const entities = Array.from({ length: 12 }, (_, i) => ({ type: `tipo_${i}`, n: 12 - i }));
+    handlers.get_admin_audit_page = () => ({ data: PAGE({ entities }), error: null });
+    await open();
+    expect(within(screen.getByRole("combobox", { name: "Filtrar por tipo de alvo" })).getAllByRole("option")).toHaveLength(13);
+  });
+
+  it("os números levam ao recorte: hoje, 7 dias e sensíveis", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /Ações hoje/ }));
+    await waitFor(() => expect(last("get_admin_audit_page")._days).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: /Sensíveis em 7 dias/ }));
+    await waitFor(() => expect(last("get_admin_audit_page")).toMatchObject({ _days: 7, _only_sensitive: true }));
   });
 
   it("a busca espera o fim da digitação, tira os espaços e não dispara uma chamada por tecla", async () => {
@@ -244,16 +295,21 @@ describe("tela da auditoria", () => {
     fireEvent.change(box, { target: { value: "  marina " } });
     await waitFor(() => expect(last("get_admin_audit_page")._search).toBe("marina"));
     expect(calls("get_admin_audit_page").length - before).toBe(1);
+    fireEvent.change(box, { target: { value: "reembolsou" } });
+    await waitFor(() => expect(last("get_admin_audit_page")._search).toBe("transaction_refund"));
   });
 
   it("filtro sem resultado explica e limpa; recorte padrão vazio oferece ver tudo", async () => {
     await open();
     handlers.get_admin_audit_page = () => ({ data: PAGE({ items: [], total: 0, sources: { all: 0, admin: 0, staff: 0, activity: 0 } }), error: null });
-    fireEvent.click(screen.getByRole("button", { name: "Só sensíveis" }));
-    expect(await screen.findByText("Nada por aqui")).toBeInTheDocument();
-    handlers.get_admin_audit_page = () => ({ data: PAGE(), error: null });
+    fireEvent.change(screen.getByRole("combobox", { name: "Sensíveis" }), { target: { value: "only" } });
+    expect(await screen.findByText("Nenhum registro bate com esses filtros")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" }).at(-1) as HTMLElement);
     await waitFor(() => expect(last("get_admin_audit_page")._only_sensitive).toBe(false));
+    expect(await screen.findByText("Nenhuma ação nos últimos 30 dias")).toBeInTheDocument();
+    handlers.get_admin_audit_page = () => ({ data: PAGE(), error: null });
+    fireEvent.click(screen.getByRole("button", { name: "Ver todo o período" }));
+    await waitFor(() => expect(last("get_admin_audit_page")._days).toBeNull());
     expect(await screen.findByText("Mudou as taxas do vendedor")).toBeInTheDocument();
   });
 
@@ -261,7 +317,7 @@ describe("tela da auditoria", () => {
     handlers.get_admin_audit_page = () => ({ data: PAGE({ items: [], total: 0, overview: { today: 0, week: 0, actors_week: 0, sensitive_week: 0, last_at: null, total: 0 } }), error: null });
     wrap(<AuditCenter />);
     expect(await screen.findByText("Nenhuma ação registrada ainda")).toBeInTheDocument();
-    expect(screen.getByText("Nenhuma ação registrada")).toBeInTheDocument();
+    expect(screen.getByText("Nada registrado")).toBeInTheDocument();
   });
 
   it("falha do servidor mostra o erro com nova tentativa e nunca um vazio falso", async () => {
@@ -275,17 +331,16 @@ describe("tela da auditoria", () => {
     expect(await screen.findByText("Mudou as taxas do vendedor")).toBeInTheDocument();
   });
 
-  it("quem não é administrador não chama nada", async () => {
-    wrap(<AuditCenter isAdmin={false} />);
-    expect(screen.getByText("A auditoria é do administrador")).toBeInTheDocument();
-    expect(rpc).not.toHaveBeenCalled();
+  it("se relê sozinha de tempos em tempos", async () => {
+    const { AUDIT_REFRESH_MS } = await import("@/features/admin-audit/AuditCenter");
+    expect(AUDIT_REFRESH_MS).toBeLessThanOrEqual(60_000);
   });
 });
 
 describe("ficha do registro", () => {
-  it("abre pelo clique, mostra antes e depois, esconde valores ocultos e leva a outras ações do mesmo alvo", async () => {
+  it("abre pelo clique na linha, mostra antes e depois, esconde valores ocultos, e outra ação do alvo tem Voltar", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Ver detalhes: Mudou as taxas do vendedor, Matheus/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Abrir registro: Mudou as taxas do vendedor, Matheus" }));
     const dialog = await screen.findByRole("dialog");
     expect(calls("get_admin_audit_entry")[0]).toEqual({ _source: "admin", _id: "i1" });
     expect(await within(dialog).findByText("Ação sensível: mexe com dinheiro, acesso ou dados pessoais de alguém.")).toBeInTheDocument();
@@ -298,22 +353,39 @@ describe("ficha do registro", () => {
     expect(within(dialog).getByText("Chrome no Windows")).toBeInTheDocument();
     expect(within(dialog).getByText("Ajuste combinado com o vendedor")).toBeInTheDocument();
     expect(within(dialog).getByText("update_custom_fees")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Voltar" })).toBeNull();
 
-    // outra ação no mesmo alvo abre a ficha dela
-    handlers.get_admin_audit_entry = (a) => ({ data: ENTRY({ id: a._id, source: a._source, action: "update_withdrawals", sensitive: false, detail: { fields: null, changes: {}, snapshot: null, snapshot_of: null }, related: [] }), error: null });
-    fireEvent.click(within(dialog).getByRole("button", { name: /Mudou um saque/ }));
+    handlers.get_admin_audit_entry = (a) => (a._id === "r1"
+      ? { data: ENTRY({ id: "r1", source: "staff", action: "update_withdrawals", sensitive: false, detail: { fields: null, changes: {}, snapshot: null, snapshot_of: null }, related: [] }), error: null }
+      : { data: ENTRY(), error: null });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Abrir: Mudou um saque/ }));
     await waitFor(() => expect(calls("get_admin_audit_entry").at(-1)).toEqual({ _source: "staff", _id: "r1" }));
     expect(await screen.findByText("Nenhum campo relevante mudou.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    expect(await screen.findByText("Ajuste combinado com o vendedor")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Voltar" })).toBeNull();
+  });
+
+  it("sem nome do alvo, Alvo e Tipo não se trocam", async () => {
+    handlers.get_admin_audit_entry = () => ({ data: ENTRY({ entity_type: "withdrawals", entity_id: "3f2a9c10-aaaa-bbbb-cccc-0123456789ab", entity_label: null }), error: null });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Abrir registro: Mudou as taxas do vendedor, Matheus" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("203.0.113.9");
+    const dt = (label: string) => within(dialog).getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+    expect(dt("Alvo")).toBe("Saque");
+    expect(dt("Tipo")).toBe("Saque");
+    expect(dt("Código")).toContain("3f2a9c10-aaaa-bbbb-cccc-0123456789ab");
   });
 
   it("copia um relatório sem segredos", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Ver detalhes: Mudou as taxas do vendedor/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Abrir registro: Mudou as taxas do vendedor/ }));
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("203.0.113.9");
     fireEvent.click(within(dialog).getByRole("button", { name: /Copiar relatório/ }));
     await waitFor(() => expect(copyText).toHaveBeenCalled());
-    const text = vi.mocked(copyText).mock.calls[0][0];
+    const text = vi.mocked(copyText).mock.calls.at(-1)![0];
     expect(text).toContain("Mudou as taxas do vendedor (update_custom_fees)");
     expect(text).toContain("Documento: mudou (valor oculto)");
     expect(text).not.toContain("[oculto");
@@ -322,7 +394,7 @@ describe("ficha do registro", () => {
   it("falha ao abrir mostra o erro dentro da ficha, mantendo o título da lista", async () => {
     await open();
     handlers.get_admin_audit_entry = () => ({ data: null, error: { message: "Registro não encontrado." } });
-    fireEvent.click(screen.getByRole("button", { name: /Ver detalhes: Mudou as taxas do vendedor/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Abrir registro: Mudou as taxas do vendedor/ }));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
     expect(within(dialog).getByText("Mudou as taxas do vendedor")).toBeInTheDocument();
@@ -358,8 +430,10 @@ describe("exportação da auditoria", () => {
   it("pede a senha, junta as páginas do mesmo recorte congelado e baixa um CSV seguro", async () => {
     const dl = captureDownloads();
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "7 dias" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Período" }), { target: { value: "7" } });
     await waitFor(() => expect(last("get_admin_audit_page")._days).toBe(7));
+    fireEvent.change(screen.getByRole("combobox", { name: "Sensíveis" }), { target: { value: "only" } });
+    await waitFor(() => expect(last("get_admin_audit_page")._only_sensitive).toBe(true));
     handlers.get_admin_audit_page = (a) => {
       if (!a._export) return { data: PAGE({ total: 3 }), error: null };
       return { data: PAGE({ total: 3, items: a._page === 1 ? [exportItem({ id: "e1", actor: actor({ name: "=HYPERLINK(\"http://x\")" }) }), exportItem({ id: "e2" })] : [exportItem({ id: "e3", entity_label: "João; Silva" })] }), error: null };
@@ -368,10 +442,12 @@ describe("exportação da auditoria", () => {
     fireEvent.click(screen.getByRole("button", { name: /Exportar CSV/ }));
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(confirmSpy.mock.calls[0][0]).toContain("fica registrada nesta auditoria");
+    // a confirmação diz o recorte inteiro, com todo filtro ligado
+    expect(confirmSpy.mock.calls[0][0]).toContain("(últimos 7 dias, só sensíveis)");
     await waitFor(() => expect(dl.blobs).toHaveLength(1));
     const exp = calls("get_admin_audit_page").filter((a) => a._export === true);
     expect(exp.map((a) => a._page)).toEqual([1, 2]);
-    expect(exp.every((a) => a._page_size === 1000 && a._days === 7 && a._source === "all")).toBe(true);
+    expect(exp.every((a) => a._page_size === 1000 && a._days === 7 && a._source === "all" && a._only_sensitive === true)).toBe(true);
     expect(new Set(exp.map((a) => a._until)).size).toBe(1);
     expect(typeof exp[0]._until).toBe("string");
     const { text, bytes } = await readBlob(dl.blobs[0]);

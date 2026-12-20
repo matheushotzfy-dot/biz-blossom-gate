@@ -1,14 +1,12 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, Megaphone, Undo2 } from "lucide-react";
+import { Send, Undo2 } from "lucide-react";
 import { toast } from "sonner";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { DialogBody, DialogFoot, DialogHead, dialogBox } from "@/components/seller-ui/form";
 import { useConfirm } from "@/components/seller-ui/confirm";
+import { AdminButton, DetailSheet, InfoList, RowMenu, SearchInput, SheetSection, StatusBadge, useLastValue } from "@/features/admin-ui";
+import { fmtDateTime } from "@/features/admin-finance/format";
 import { agoLabel } from "@/features/admin-errors/errorsModel";
-import { dateLabel } from "@/features/admin-disputes/disputesModel";
-import { Info } from "@/features/admin-disputes/parts";
-import { Block, Figure, ToneTag } from "@/features/admin-products/parts";
+import { SheetFailed, SheetLoading, kitTone } from "@/features/admin-sistema/parts";
 import { friendlyError } from "@/lib/friendlyError";
 import { linkLabel } from "@/features/notifications/noticeModel";
 import { BATCH_KEY, callRpc, useRefreshNotifications } from "./notificationsApi";
@@ -17,31 +15,14 @@ import { parseBatch, readPct, readText, retractedText, sellersText, typeInfo, ty
 /** "Para 40 sellers, enviado há 2 h" (sem separadores soltos). */
 const sentLine = (n: number, at: string) => `Para ${sellersText(n)}, enviado ${agoLabel(at)}`;
 
-function Loading() {
-  return <p className="flex items-center gap-2 py-8 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando o aviso…</p>;
-}
-function Failed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  return (
-    <p role="alert" className="py-6 text-[14px] font-medium text-destructive">
-      {friendlyError(error, "Não foi possível carregar o aviso.")} <button type="button" className="underline" onClick={onRetry}>Tentar de novo</button>
-    </p>
-  );
+/** Um aviso enviado, na ficha lateral: o texto, quem recebeu e quem já leu. Daqui dá para mandar de novo ou recolher. */
+export function AvisoSheet({ batchId, seed, onClose, onResend }: { batchId: string | null; seed: AvisoItem | null; onClose: () => void; onResend: (d: BatchDetail) => void }) {
+  const cur = useLastValue(batchId ? { id: batchId, seed } : null);
+  if (!cur) return null;
+  return <Body key={cur.id} open={!!batchId} id={cur.id} seed={cur.seed} onClose={onClose} onResend={onResend} />;
 }
 
-/** Um aviso enviado: o texto, quem recebeu e quem já leu. Daqui dá para recolher o aviso. */
-export function AvisoSheet({ batchId, seed, onClose }: { batchId: string | null; seed: AvisoItem | null; onClose: () => void }) {
-  // guarda o último aviso para o texto não sumir durante a animação de fechar
-  const [last, setLast] = useState<{ id: string; seed: AvisoItem | null } | null>(batchId ? { id: batchId, seed } : null);
-  useEffect(() => { if (batchId) setLast({ id: batchId, seed }); }, [batchId, seed]);
-  const cur = batchId ? { id: batchId, seed } : last;
-  return (
-    <Dialog open={!!batchId} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className={dialogBox("lg")}>{cur && <Body key={cur.id} id={cur.id} seed={cur.seed} onClose={onClose} />}</DialogContent>
-    </Dialog>
-  );
-}
-
-function Body({ id, seed, onClose }: { id: string; seed: AvisoItem | null; onClose: () => void }) {
+function Body({ open, id, seed, onClose, onResend }: { open: boolean; id: string; seed: AvisoItem | null; onClose: () => void; onResend: (d: BatchDetail) => void }) {
   const refresh = useRefreshNotifications();
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
@@ -51,7 +32,7 @@ function Body({ id, seed, onClose }: { id: string; seed: AvisoItem | null; onClo
   });
   const d = q.data;
   const t = typeInfo(d?.type ?? seed?.type ?? "info");
-  const total = d?.recipients ?? seed?.recipients ?? 0;
+  const head = d ?? seed;
 
   const retract = async () => {
     if (!d) return;
@@ -71,68 +52,81 @@ function Body({ id, seed, onClose }: { id: string; seed: AvisoItem | null; onClo
   };
 
   return (
-    <>
-      <DialogHead icon={<Megaphone className="h-5 w-5" />} title={d?.title ?? seed?.title ?? "Aviso enviado"}
-        subtitle={d ? sentLine(d.recipients, d.sent_at) : seed ? sentLine(seed.recipients, seed.sent_at) : "Aviso enviado"}
-        aside={<ToneTag tone={t.tone}>{t.label}</ToneTag>} />
-      <div className="flex min-h-0 flex-1 flex-col">
-        <DialogBody>
-          {q.isPending ? <Loading /> : q.isError || !d ? <Failed error={q.error} onRetry={() => void q.refetch()} /> : <Detail d={d} />}
-        </DialogBody>
-        <DialogFoot lead={d ? <p className="text-[13px] text-muted-foreground">{readText(d.read, d.recipients)}</p> : total ? <p className="text-[13px] text-muted-foreground">{sellersText(total)}</p> : undefined}>
-          <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose} disabled={busy}>Fechar</button>
-          <button type="button" className="vp-cta vp-cta-danger !h-12 justify-center gap-2 sm:min-w-[170px]" disabled={!d || busy} onClick={() => void retract()}>
-            {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Recolhendo…</> : <><Undo2 className="h-4 w-4" /> Recolher aviso</>}
-          </button>
-        </DialogFoot>
-      </div>
+    <DetailSheet open={open} onClose={onClose} wide
+      title={head?.title || "Aviso enviado"}
+      subtitle={head ? sentLine(head.recipients, head.sent_at) : "Aviso enviado"}
+      badge={{ tone: kitTone(t.tone), label: t.label }}
+      menu={<RowMenu label="Mais ações do aviso" items={[{ label: busy ? "Recolhendo" : "Recolher aviso", icon: Undo2, danger: true, disabled: !d || busy, onSelect: () => void retract() }]} />}
+      footer={<AdminButton variant="primary" icon={Send} disabled={!d || busy} onClick={() => d && onResend(d)}>Enviar de novo</AdminButton>}>
+      {q.isPending ? <SheetLoading label="Carregando o aviso" />
+        : q.isError || !d ? <SheetFailed title="Não foi possível carregar o aviso." error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />
+          : <Detail d={d} />}
       {confirm.dialog}
-    </>
+    </DetailSheet>
   );
 }
 
 function Detail({ d }: { d: BatchDetail }) {
+  const [term, setTerm] = useState("");
   const unread = Math.max(0, d.recipients - d.read);
   const hidden = Math.max(0, d.recipients - d.items.length);
+  const shown = useMemo(() => {
+    const k = term.trim().toLowerCase();
+    return k ? d.items.filter((r) => r.name.toLowerCase().includes(k) || (r.email ?? "").toLowerCase().includes(k)) : d.items;
+  }, [d.items, term]);
+
   return (
     <>
-      <Block title="Mensagem">
-        <p className="whitespace-pre-wrap break-words rounded-[14px] bg-muted/40 px-4 py-3 text-[14px] leading-relaxed text-foreground">{d.message}</p>
-      </Block>
+      <div className="au-sheet-hero">
+        <div><p>Leitura</p><b>{readPct(d.read, d.recipients)}%</b></div>
+        <p>{readText(d.read, d.recipients)}</p>
+      </div>
 
-      <Block title="Quem leu">
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 sm:grid-cols-[repeat(3,minmax(0,1fr))]">
-          <Figure label="Enviado para" value={sellersText(d.recipients)} />
-          <Figure label="Já leram" value={d.read.toLocaleString("pt-BR")} sub={`${readPct(d.read, d.recipients)}%`} />
-          <Figure label="Ainda não leram" value={unread.toLocaleString("pt-BR")} tone={unread > 0 ? "warning" : undefined} />
-        </div>
-        {d.items.length > 0 && (
-          <ul className="mt-3 max-h-64 divide-y divide-border/50 overflow-y-auto overscroll-contain rounded-[12px] border border-border/60" aria-label="Quem recebeu o aviso">
-            {d.items.map((r, i) => (
-              <li key={`${r.user_id}-${i}`} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                <div className="min-w-0">
-                  <p className="truncate text-[13.5px] font-semibold text-foreground">{r.name}</p>
-                  {r.email && r.email !== r.name && <p className="truncate text-[12.5px] text-muted-foreground">{r.email}</p>}
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {r.is_read && r.read_at && <span className="hidden text-[12.5px] text-muted-foreground sm:inline">{agoLabel(r.read_at)}</span>}
-                  <ToneTag tone={r.is_read ? "success" : "warning"}>{r.is_read ? "Leu" : "Não leu"}</ToneTag>
-                </div>
+      <SheetSection title="Mensagem">
+        <p className="sis-text">{d.message}</p>
+      </SheetSection>
+
+      <SheetSection title="Leitura">
+        <InfoList items={[
+          { label: "Enviado para", value: sellersText(d.recipients) },
+          { label: "Já leram", value: `${d.read.toLocaleString("pt-BR")} (${readPct(d.read, d.recipients)}%)` },
+          { label: "Ainda não leram", value: unread.toLocaleString("pt-BR"), tone: unread > 0 ? "warn" : undefined },
+        ]} />
+      </SheetSection>
+
+      {d.items.length > 0 && (
+        <SheetSection title="Quem recebeu" description={hidden > 0 ? `Mostrando ${d.items.length.toLocaleString("pt-BR")} de ${sellersText(d.recipients)}; quem ainda não leu vem primeiro.` : "Quem ainda não leu vem primeiro."}>
+          {d.items.length > 8 && (
+            <div className="sis-sheet-search">
+              <SearchInput label="Buscar quem recebeu" placeholder="Nome ou e-mail" value={term} onChange={setTerm} />
+            </div>
+          )}
+          <ul className="sis-list" aria-label="Quem recebeu o aviso">
+            {shown.map((r, i) => (
+              <li key={`${r.user_id}-${i}`}>
+                <span className="sis-list-main">
+                  <b>{r.name}</b>
+                  {r.email && r.email !== r.name && <small>{r.email}</small>}
+                </span>
+                <span className="sis-list-side">
+                  {r.is_read && r.read_at && <span>{agoLabel(r.read_at)}</span>}
+                  <StatusBadge tone={r.is_read ? "good" : "warn"}>{r.is_read ? "Leu" : "Não leu"}</StatusBadge>
+                </span>
               </li>
             ))}
           </ul>
-        )}
-        {hidden > 0 && <p className="mt-2 text-[12.5px] text-muted-foreground">Mostrando {d.items.length} de {d.recipients.toLocaleString("pt-BR")} sellers; quem ainda não leu vem primeiro.</p>}
-      </Block>
+          {shown.length === 0 && <p className="sis-note">Ninguém com "{term.trim()}" entre os {d.items.length.toLocaleString("pt-BR")} mostrados.</p>}
+        </SheetSection>
+      )}
 
-      <Block title="Envio">
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">
-          <Info label="Enviado em">{dateLabel(d.sent_at)}</Info>
-          <Info label="Enviado por">{d.sent_by_name ?? "Equipe"}</Info>
-          <Info label="Botão no aviso">{d.link_path ? `${linkLabel(d.link_path)} (${d.link_path})` : "Sem botão"}</Info>
-          <Info label="No painel do seller">Fixado no topo até ele clicar em Li e entendi</Info>
-        </div>
-      </Block>
+      <SheetSection title="Envio">
+        <InfoList items={[
+          { label: "Enviado em", value: fmtDateTime(d.sent_at) },
+          { label: "Enviado por", value: d.sent_by_name ?? "Equipe" },
+          { label: "Botão no aviso", value: d.link_path ? `${linkLabel(d.link_path)} (${d.link_path})` : "Sem botão" },
+          { label: "No painel do seller", value: "Fixado no topo até ele clicar em Li e entendi" },
+        ]} />
+      </SheetSection>
     </>
   );
 }

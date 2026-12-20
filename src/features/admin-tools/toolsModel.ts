@@ -1,11 +1,9 @@
-import type { Tone } from "@/features/admin-disputes/disputesModel";
 import { fmtDateTime } from "@/features/admin-finance/format";
 
-export type { Tone };
 export const dateLabel = fmtDateTime;
 
 /** Limites que o banco confere de novo (`admin_set_kill_switch`, `admin_add_seller_note`, `admin_export_page`). */
-export const LIMITS = { reasonMin: 5, reason: 300, noteMin: 3, note: 2000, maxDays: 400, pageSize: 1000, maxRows: 50_000 } as const;
+export const LIMITS = { reasonMin: 5, reason: 300, noteMin: 3, note: 2000, maxDays: 400, pageSize: 1000, maxRows: 50_000, notesStep: 30, notesMax: 100 } as const;
 
 /* ───────── leitura das respostas do servidor ───────── */
 
@@ -88,12 +86,17 @@ export const SWITCH_COPY: Record<SwitchKey, SwitchCopy> = {
   },
 };
 
-export function heroStatus(data: ToolsData | undefined, failed: boolean): { tone: Tone; label: string; pulse?: boolean } {
-  if (!data) return failed ? { tone: "destructive", label: "Não foi possível carregar" } : { tone: "neutral", label: "Carregando…" };
+/**
+ * Etiqueta do cabeçalho. Com dado antigo na tela e a leitura nova falhando, não afirma "Tudo liberado":
+ * numa tela de pausa de emergência a pessoa precisa saber que o que vê pode estar velho.
+ */
+export function heroStatus(data: ToolsData | undefined, failed: boolean): { tone: "good" | "warn" | "bad"; label: string } | null {
+  if (!data) return failed ? { tone: "bad", label: "Não foi possível carregar" } : null;
+  if (failed) return { tone: "warn", label: "Não foi possível atualizar" };
   const paused = SWITCH_KEYS.filter((k) => data.switches[k].paused);
-  if (paused.length === 2) return { tone: "destructive", label: "Pagamentos e saques pausados" };
-  if (paused.length === 1) return { tone: "destructive", label: SWITCH_COPY[paused[0]].heroPaused };
-  return { tone: "success", label: "Tudo liberado", pulse: true };
+  if (paused.length === 2) return { tone: "bad", label: "Pagamentos e saques pausados" };
+  if (paused.length === 1) return { tone: "bad", label: SWITCH_COPY[paused[0]].heroPaused };
+  return { tone: "good", label: "Tudo liberado" };
 }
 
 /** "Pausado em 25/11/2026 às 13:45, por Fulana." para o cartão de cada pausa. */
@@ -110,16 +113,18 @@ export const EXPORT_KINDS: ExportKind[] = ["transactions", "withdrawals", "selle
 export const EXPORT_COPY: Record<ExportKind, { title: string; description: string; usesPeriod: boolean; file: string; plural: string }> = {
   transactions: { title: "Transações", description: "Vendas do período, com seller, produto, cliente e valores. Sem CPF nem telefone do cliente.", usesPeriod: true, file: "transacoes", plural: "transações" },
   withdrawals: { title: "Saques", description: "Pedidos de saque do período, com seller, valores, taxa e situação.", usesPeriod: true, file: "saques", plural: "saques" },
-  sellers: { title: "Sellers", description: "Todas as contas de seller, de qualquer época. Não depende do período escolhido no topo.", usesPeriod: false, file: "sellers", plural: "contas" },
+  sellers: { title: "Sellers", description: "Todas as contas de seller, de qualquer época. Não depende do período.", usesPeriod: false, file: "sellers", plural: "contas" },
 };
 
 const TX_STATUS: Record<string, string> = {
   paid: "Pago", approved: "Aprovado", pending: "Pendente", processing: "Em processamento", failed: "Falhou", refused: "Recusado", rejected: "Recusado",
-  refunded: "Reembolsado", chargeback: "Chargeback", cancelled: "Cancelado", canceled: "Cancelado", expired: "Expirado", completed: "Concluído", in_review: "Em análise",
+  refunded: "Reembolsado", partially_refunded: "Reembolsado em parte", disputed: "Em disputa", chargeback: "Chargeback", chargedback: "Chargeback", charged_back: "Chargeback",
+  cancelled: "Cancelado", canceled: "Cancelado", expired: "Expirado", completed: "Concluído", in_review: "Em análise",
 };
 const METHOD: Record<string, string> = { pix: "PIX", credit_card: "Cartão", card: "Cartão", boleto: "Boleto", crypto: "Cripto" };
 const WD_TYPE: Record<string, string> = { pix: "PIX", crypto: "Cripto", bank: "Conta bancária" };
-const ACCOUNT: Record<string, string> = { active: "Ativa", approved: "Ativa", pending: "Pendente", suspended: "Suspensa", blocked: "Bloqueada", banned: "Bloqueada", rejected: "Recusada", under_review: "Em análise" };
+/** Situações reais de `profiles.account_status`. */
+const ACCOUNT: Record<string, string> = { approved: "Ativa", pending: "Pendente", pending_review: "Em análise", rejected: "Recusada", blocked: "Bloqueada" };
 const label = (map: Record<string, string>, v: unknown) => { const s = typeof v === "string" ? v : ""; return s ? (map[s.toLowerCase()] ?? s) : ""; };
 
 /** Fuso de Brasília, para o arquivo bater com o que a equipe vê nas telas. */
@@ -189,11 +194,11 @@ export function fileName(kind: ExportKind, from: Date, to: Date, today = new Dat
 
 export interface Period { from: Date; to: Date }
 
-/** Problema com o período do topo, em português; `null` quando dá para exportar. */
+/** Problema com o período da tela, em português; `null` quando dá para exportar. */
 export function periodProblem(p: Period): string | null {
   const days = (p.to.getTime() - p.from.getTime()) / 86_400_000;
-  if (!(days > 0)) return "O período escolhido no topo é inválido.";
-  if (days > LIMITS.maxDays) return `O período pode ter no máximo ${LIMITS.maxDays} dias. Reduza no seletor do topo.`;
+  if (!(days > 0)) return "O período escolhido é inválido.";
+  if (days > LIMITS.maxDays) return `Para exportar, o período pode ter no máximo ${LIMITS.maxDays} dias. Escolha um menor no alto da tela.`;
   return null;
 }
 

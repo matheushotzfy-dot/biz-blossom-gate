@@ -10,7 +10,7 @@ import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfir
 import { friendlyError } from "@/lib/friendlyError";
 import { safeNavigationUrl } from "@/lib/safeUrl";
 import { callRpc } from "./rewardsApi";
-import { TIER_LIMITS, brl0, rewardsFromText, rewardsToText, tierErrors, tierImpact, tierNeedsPassword, type TierForm, type TierItem } from "./rewardsModel";
+import { TIER_LIMITS, brl0, hasDefaultText, rewardsFromText, rewardsToText, tierErrors, tierImpact, tierNeedsPassword, type TierForm, type TierItem } from "./rewardsModel";
 
 const EMPTY: TierForm = { title: "", tier: "", value: "", description: "", phrase: "", rewards: "", image_url: "" };
 
@@ -37,6 +37,8 @@ export function TierDialog({ tier, open, onClose, onDone }: { tier: TierItem | n
   const set = (k: keyof TierForm) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
   const err = (k: keyof TierForm) => (touched ? errors[k] ?? null : null);
   const preview = f.image_url.trim() ? safeNavigationUrl(f.image_url) : null;
+  // texto e frase padrão só existem para as sete peças que acompanham o app; peça criada aqui fica sem
+  const base = hasDefaultText(tier?.id);
 
   const save = useMutation({
     mutationFn: () => callRpc("admin_save_award_tier", {
@@ -83,13 +85,13 @@ export function TierDialog({ tier, open, onClose, onDone }: { tier: TierItem | n
             <FormField id="tier-rewards" label="O que o seller recebe" hint="Um item por linha. Até 8 itens." error={err("rewards")}>
               <textarea id="tier-rewards" className="vp-field resize-none" rows={3} value={f.rewards} onChange={set("rewards")} aria-invalid={err("rewards") ? true : undefined} />
             </FormField>
-            <FormField id="tier-description" label="Descrição" hint="Em branco, o seller vê o texto padrão da peça." error={err("description")}>
+            <FormField id="tier-description" label="Descrição" hint={base ? "Em branco, o seller vê o texto padrão da peça." : "Opcional. Em branco, a peça aparece sem descrição."} error={err("description")}>
               <textarea id="tier-description" className="vp-field resize-none" rows={2} maxLength={TIER_LIMITS.description} value={f.description} onChange={set("description")} />
             </FormField>
-            <FormField id="tier-phrase" label="Frase da peça" hint="Em branco, o seller vê a frase padrão." error={err("phrase")}>
+            <FormField id="tier-phrase" label="Frase da peça" hint={base ? "Em branco, o seller vê a frase padrão." : "Opcional. Em branco, a peça aparece sem frase."} error={err("phrase")}>
               <input id="tier-phrase" className="vp-field" autoComplete="off" maxLength={TIER_LIMITS.phrase} value={f.phrase} onChange={set("phrase")} />
             </FormField>
-            <FormField id="tier-image" label="Imagem da peça" hint="Link de uma imagem. Em branco, o seller vê a arte padrão ou uma placa." error={err("image_url")}>
+            <FormField id="tier-image" label="Imagem da peça" hint={base ? "Link de uma imagem. Em branco, o seller vê a arte padrão da peça." : "Link de uma imagem. Em branco, o seller vê uma placa simples."} error={err("image_url")}>
               <input id="tier-image" className="vp-field" inputMode="url" autoComplete="off" placeholder="https://" value={f.image_url} onChange={set("image_url")} aria-invalid={err("image_url") ? true : undefined} />
             </FormField>
             {preview && <img src={preview} alt="Prévia da imagem da peça" referrerPolicy="no-referrer" className="h-28 w-auto max-w-full rounded-[14px] bg-muted/40 object-contain" />}

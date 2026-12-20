@@ -23,7 +23,7 @@ vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
 
 import { toast } from "sonner";
 import { BalanceAdjustCard } from "@/features/admin-finance/BalanceAdjustCard";
-import { managerForApproval, MIN_KYC_REASON, useKycDecision } from "@/features/admin-finance/useKycDecision";
+import { managerForApproval, MIN_KYC_REASON, STALE_REJECT_MESSAGE, useKycDecision } from "@/features/admin-finance/useKycDecision";
 
 const calls = (name: string) => rpc.mock.calls.filter((c) => c[0] === name).map((c) => c[1] as Record<string, unknown>);
 
@@ -38,8 +38,9 @@ beforeEach(() => {
 describe("useKycDecision", () => {
   const setup = (enabled = true) => {
     const onDone = vi.fn();
-    const hook = renderHook(() => useKycDecision({ enabled, onDone }));
-    return { onDone, hook };
+    const onStale = vi.fn();
+    const hook = renderHook(() => useKycDecision({ enabled, onDone, onStale }));
+    return { onDone, onStale, hook };
   };
 
   it("gerente padrão e 'sem gerente' mandam nulo; um gerente escolhido manda o id", () => {
@@ -121,19 +122,31 @@ describe("useKycDecision", () => {
 
   it("recusar exige motivo de verdade e manda o texto sem espaços nas pontas", async () => {
     const { onDone, hook } = setup();
-    await act(async () => { await hook.result.current.reject("s-1", "  ok "); });
+    await act(async () => { await hook.result.current.reject("s-1", "  ok ", "pending_review"); });
     expect(rpc).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith(`Explique o motivo da recusa em pelo menos ${MIN_KYC_REASON} caracteres`);
-    await act(async () => { await hook.result.current.reject("s-1", "  Documento ilegível, refaça a foto  "); });
-    expect(calls("admin_reject_kyc")).toEqual([{ _user_id: "s-1", _reason: "Documento ilegível, refaça a foto" }]);
+    await act(async () => { await hook.result.current.reject("s-1", "  Documento ilegível, refaça a foto  ", "pending_review"); });
+    expect(calls("admin_reject_kyc")).toEqual([{ _user_id: "s-1", _reason: "Documento ilegível, refaça a foto", _expected_status: "pending_review" }]);
     expect(onDone).toHaveBeenCalledWith("s-1", "rejected");
+  });
+
+  it("recusa de conta que outra pessoa já decidiu: nada muda, avisa e relê a ficha (mesma regra de Verificações)", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { message: "Esta conta não está mais esperando análise", hint: "not pending" } });
+    const { onDone, onStale, hook } = setup();
+    let ok = true;
+    await act(async () => { ok = await hook.result.current.reject("s-1", "Nome diferente do documento", "pending"); });
+    expect(ok).toBe(false);
+    expect(calls("admin_reject_kyc")).toEqual([{ _user_id: "s-1", _reason: "Nome diferente do documento", _expected_status: "pending" }]);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onStale).toHaveBeenCalledWith("s-1");
+    expect(toast.error).toHaveBeenCalledWith(STALE_REJECT_MESSAGE);
   });
 
   it("erro ao recusar não fecha o popup (não chama onDone) e usa o texto do banco", async () => {
     rpc.mockResolvedValueOnce({ data: null, error: { message: "not authorized" } });
     const { onDone, hook } = setup();
     let ok = true;
-    await act(async () => { ok = await hook.result.current.reject("s-1", "Nome diferente do documento"); });
+    await act(async () => { ok = await hook.result.current.reject("s-1", "Nome diferente do documento", "pending_review"); });
     expect(ok).toBe(false);
     expect(onDone).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith("Você não tem permissão para esta ação.");
@@ -141,7 +154,7 @@ describe("useKycDecision", () => {
 
   it("quem não é admin não chama nada", async () => {
     const { hook } = setup(false);
-    await act(async () => { await hook.result.current.approve("s-1", "default"); await hook.result.current.reject("s-1", "Motivo qualquer válido"); });
+    await act(async () => { await hook.result.current.approve("s-1", "default"); await hook.result.current.reject("s-1", "Motivo qualquer válido", "pending_review"); });
     expect(rpc).not.toHaveBeenCalled();
   });
 });

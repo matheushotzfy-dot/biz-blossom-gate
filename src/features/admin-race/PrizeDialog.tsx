@@ -4,11 +4,12 @@ import { Gift, Loader2, Target, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ChoiceGrid, DialogBody, DialogError, DialogFoot, DialogHead, FormField, dialogBox } from "@/components/seller-ui/form";
+import { MoneyField } from "@/features/admin-corridas/parts";
 import { maskBRL, parseBRL, toMaskedBRL } from "@/components/seller-ui/money";
 import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
 import { friendlyError } from "@/lib/friendlyError";
 import { AssetField } from "./AssetField";
-import { callRpc } from "./raceApi";
+import { callRpc, useAssetUploads } from "./raceApi";
 import { LIMITS, prizeErrors, prizeNeedsPassword, reaisToCents, type PrizeForm, type PrizeItem } from "./raceModel";
 
 const EMPTY: PrizeForm = { title: "", description: "", kind: "place", position: "", goal: "", image_url: "" };
@@ -27,10 +28,14 @@ export function PrizeDialog({ prize, raceId, raceStarted, taken, nextPosition, o
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
+  const uploads = useAssetUploads();
+  // Preenche só na abertura: antes zerava o formulário quando outra pessoa criava um prêmio (a próxima colocação livre mudava).
   useEffect(() => {
     if (!open) return;
-    setF(prize ? fromPrize(prize) : { ...EMPTY, position: String(nextPosition) }); setTouched(false); setServerError(null);
-  }, [open, prize, nextPosition]);
+    setF(prize ? fromPrize(prize) : { ...EMPTY, position: String(nextPosition) }); setTouched(false); setServerError(null); uploads.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const close = () => { uploads.cancelled(); onClose(); };
 
   const errors = prizeErrors(f, taken);
   const err = (k: keyof PrizeForm) => (touched ? errors[k] ?? null : null);
@@ -41,7 +46,7 @@ export function PrizeDialog({ prize, raceId, raceStarted, taken, nextPosition, o
       _id: prize?.id ?? null, _race_id: raceId, _title: f.title.trim(), _description: f.description.trim(), _image_url: f.image_url.trim() || null,
       _kind: f.kind, _position: f.kind === "place" ? Number(f.position) : null, _goal_cents: f.kind === "goal" ? reaisToCents(parseBRL(f.goal)) : null,
     }),
-    onSuccess: () => { toast.success(creating ? "Prêmio criado." : "Prêmio salvo."); onDone(); onClose(); },
+    onSuccess: () => { uploads.saved([f.image_url], [prize?.image_url]); toast.success(creating ? "Prêmio criado." : "Prêmio salvo."); onDone(); onClose(); },
     onError: (e) => setServerError(friendlyError(e, "Não foi possível salvar o prêmio. Nada mudou.")),
   });
 
@@ -56,7 +61,7 @@ export function PrizeDialog({ prize, raceId, raceStarted, taken, nextPosition, o
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o && !save.isPending) onClose(); }}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o && !save.isPending) close(); }}>
       <DialogContent className={dialogBox("lg")}>
         <DialogHead icon={<Gift className="h-5 w-5" />} title={creating ? "Novo prêmio" : "Editar prêmio"} subtitle="Aparece na página da corrida dos sellers." />
         <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={onSubmit}>
@@ -72,11 +77,7 @@ export function PrizeDialog({ prize, raceId, raceStarted, taken, nextPosition, o
               </FormField>
             ) : (
               <FormField id="prize-goal" label="Meta de faturamento" hint="Faturamento líquido de vendas pagas dentro da corrida." error={err("goal")}>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[15px] font-semibold text-muted-foreground">R$</span>
-                  <input id="prize-goal" className="vp-field tabular-nums" style={{ paddingLeft: 48 }} inputMode="numeric" autoComplete="off" placeholder="0,00" value={f.goal}
-                    onChange={(e) => setF((p) => ({ ...p, goal: maskBRL(e.target.value) }))} aria-invalid={err("goal") ? true : undefined} />
-                </div>
+                <MoneyField id="prize-goal" value={f.goal} onChange={(v) => setF((p) => ({ ...p, goal: maskBRL(v) }))} invalid={!!err("goal")} />
               </FormField>
             )}
             <FormField id="prize-title" label="Nome do prêmio" error={err("title")}>
@@ -85,12 +86,11 @@ export function PrizeDialog({ prize, raceId, raceStarted, taken, nextPosition, o
             <FormField id="prize-description" label="Descrição" hint="Opcional." error={err("description")}>
               <textarea id="prize-description" className="vp-field resize-none" rows={2} maxLength={LIMITS.prizeDescription} value={f.description} onChange={set("description")} />
             </FormField>
-            <AssetField id="prize-image" label="Imagem" raceId={raceId} kind="prize" value={f.image_url} onChange={(u) => setF((p) => ({ ...p, image_url: u }))} />
-            {err("image_url") && <p role="alert" className="text-[12.5px] font-medium text-destructive">{err("image_url")}</p>}
+            <AssetField id="prize-image" label="Imagem" raceId={raceId} kind="prize" value={f.image_url} onUploaded={uploads.track} onChange={(u) => setF((p) => ({ ...p, image_url: u }))} />
           </DialogBody>
           {serverError && <DialogError>{serverError}</DialogError>}
           <DialogFoot>
-            <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose} disabled={save.isPending}>Cancelar</button>
+            <button type="button" className="vp-ghost !h-12 justify-center" onClick={close} disabled={save.isPending}>Cancelar</button>
             <button type="submit" className="vp-cta !h-12 justify-center sm:min-w-[150px]" disabled={save.isPending}>
               {save.isPending ? <><Loader2 className="h-4 w-4 animate-spin" /> Salvando…</> : creating ? "Criar prêmio" : "Salvar prêmio"}
             </button>

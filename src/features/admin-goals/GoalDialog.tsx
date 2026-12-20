@@ -4,6 +4,7 @@ import { Loader2, Target } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { DialogBody, DialogError, DialogFoot, DialogHead, FormField, dialogBox } from "@/components/seller-ui/form";
+import { MoneyField } from "@/features/admin-corridas/parts";
 import { maskBRL, parseBRL, toMaskedBRL } from "@/components/seller-ui/money";
 import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
 import { friendlyError } from "@/lib/friendlyError";
@@ -26,7 +27,7 @@ const fromGoal = (g: GoalCore): GoalForm => ({
 });
 
 /**
- * Criar ou editar uma meta. A meta nova nasce oculta. Com prêmio já registrado, valor e datas ficam travados
+ * Criar ou editar uma meta. A meta nova nasce inativa. Com prêmio já registrado, valor e datas ficam travados
  * (o servidor recusa): mudar isso mudaria quem bateu a meta depois de o prêmio ter sido tratado.
  */
 export function GoalDialog({ goal, locked, open, onClose, onDone }: { goal: GoalCore | null; locked: boolean; open: boolean; onClose: () => void; onDone: (id: string) => void }) {
@@ -36,10 +37,12 @@ export function GoalDialog({ goal, locked, open, onClose, onDone }: { goal: Goal
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
+  // Preenche só na abertura: o objeto `goal` troca de referência a cada leitura e zerava o que estava sendo digitado.
   useEffect(() => {
     if (!open) return;
     setF(goal ? fromGoal(goal) : defaultForm()); setTouched(false); setServerError(null);
-  }, [open, goal]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const errors = goalErrors(f);
   const err = (k: keyof GoalForm) => (touched ? errors[k] ?? null : null);
@@ -53,7 +56,7 @@ export function GoalDialog({ goal, locked, open, onClose, onDone }: { goal: Goal
       });
       return (out as { id?: string } | null)?.id ?? goal?.id ?? "";
     },
-    onSuccess: (id) => { toast.success(creating ? "Meta criada, oculta. Coloque no ar quando estiver pronta." : "Meta salva."); onDone(id); onClose(); },
+    onSuccess: (id) => { toast.success(creating ? "Meta criada, inativa. Ative quando estiver pronta." : "Meta salva."); onDone(id); onClose(); },
     onError: (e) => setServerError(friendlyError(e, "Não foi possível salvar a meta. Nada mudou.")),
   });
 
@@ -71,27 +74,23 @@ export function GoalDialog({ goal, locked, open, onClose, onDone }: { goal: Goal
     <Dialog open={open} onOpenChange={(o) => { if (!o && !save.isPending) onClose(); }}>
       <DialogContent className={dialogBox("lg")}>
         <DialogHead icon={<Target className="h-5 w-5" />} title={creating ? "Nova meta" : "Editar meta"}
-          subtitle={creating ? "Nasce oculta: você coloca no ar quando estiver pronta." : "Início e fim valem no horário de Brasília."} />
+          subtitle={creating ? "Nasce inativa: você ativa quando estiver pronta." : "Início e fim valem no horário de Brasília."} />
         <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={onSubmit}>
           <DialogBody>
             <FormField id="goal-title" label="Nome da meta" error={err("title")}>
               <input id="goal-title" className="vp-field" autoFocus={creating} autoComplete="off" maxLength={LIMITS.title} value={f.title} onChange={set("title")} aria-invalid={err("title") ? true : undefined} />
             </FormField>
-            <FormField id="goal-description" label="Descrição" hint="Regras ou observações da meta. Só a equipe vê por enquanto." error={err("description")}>
+            <FormField id="goal-description" label="Descrição" hint="Regras ou observações da meta." error={err("description")}>
               <textarea id="goal-description" className="vp-field resize-none" rows={2} maxLength={LIMITS.description} value={f.description} onChange={set("description")} />
             </FormField>
 
             {locked && (
-              <p role="status" className="rounded-[12px] bg-muted/40 px-4 py-3 text-[13px] leading-relaxed text-muted-foreground">
+              <p role="note" className="text-[13px] leading-relaxed text-muted-foreground">
                 Esta meta já tem prêmio registrado, então o valor e as datas não mudam mais. Para outra regra, crie uma nova meta.
               </p>
             )}
             <FormField id="goal-target" label="Valor da meta" hint="Soma do valor líquido das vendas pagas do seller dentro do período." error={err("target")}>
-              <div className="relative">
-                <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[15px] font-semibold text-muted-foreground">R$</span>
-                <input id="goal-target" className="vp-field tabular-nums" style={{ paddingLeft: 48 }} inputMode="numeric" autoComplete="off" placeholder="0,00" disabled={locked}
-                  value={f.target} onChange={(e) => setF((p) => ({ ...p, target: maskBRL(e.target.value) }))} aria-invalid={err("target") ? true : undefined} />
-              </div>
+              <MoneyField id="goal-target" value={f.target} disabled={locked} onChange={(v) => setF((p) => ({ ...p, target: maskBRL(v) }))} invalid={!!err("target")} />
             </FormField>
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
               <FormField id="goal-starts" label="Início" hint="Horário de Brasília." error={err("starts")}>

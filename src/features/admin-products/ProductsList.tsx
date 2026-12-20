@@ -1,6 +1,6 @@
-import { AdminButton, MoneyCell, RowActions, StatusBadge, money, type Column } from "@/features/admin-ui";
+import { AdminButton, MoneyCell, RowActions, StatusBadge, money, percent, type Column } from "@/features/admin-ui";
 import { ItemCell, NumCell, kitTone, plural } from "./catalog";
-import { CLASS_INFO, isDeleted, stateNote, statusInfo, type ProductItem } from "./productsModel";
+import { CLASS_INFO, isDeleted, productApproval, stateNote, statusInfo, type ProductItem } from "./productsModel";
 
 export const needsLook = (p: ProductItem) => !isDeleted(p) && p.status === "pending_review";
 
@@ -19,12 +19,19 @@ export function ProductState({ p }: { p: ProductItem }) {
   );
 }
 
+/** Apoio da coluna Vendas: as tentativas e, quando o servidor manda `ever_paid`, a aprovação (já pagas ÷ tentativas). */
+export function salesSub(p: Pick<ProductItem, "attempts" | "ever_paid">): string {
+  if (p.attempts === 0) return "sem tentativas";
+  const rate = productApproval(p);
+  return rate === null ? plural(p.attempts, "tentativa", "tentativas") : `${percent(rate)} de ${plural(p.attempts, "tentativa", "tentativas")}`;
+}
+
 /** Colunas da lista de produtos. A primeira (produto e seller) vira o título da ficha no celular. */
 export function productColumns(onAnalyze: (p: ProductItem) => void): Column<ProductItem>[] {
   return [
     { key: "product", header: "Produto", cell: (p) => <ItemCell url={p.image_url} name={p.name} sub={`${p.seller_name}, ${money(p.price)}`} /> },
     { key: "state", header: "Situação", card: "hide", cell: (p) => <ProductState p={p} /> },
-    { key: "sales", header: "Vendas", align: "end", cell: (p) => <NumCell value={p.sales.toLocaleString("pt-BR")} sub={p.attempts > 0 ? plural(p.attempts, "tentativa", "tentativas") : "sem tentativas"} /> },
+    { key: "sales", header: "Vendas", align: "end", cell: (p) => <NumCell value={p.sales.toLocaleString("pt-BR")} sub={salesSub(p)} /> },
     { key: "gross", header: "Faturado", align: "end", card: "aside", cell: (p) => <MoneyCell value={money(p.gross)} sub={p.refunded > 0 ? `${money(p.refunded)} devolvidos` : undefined} tone={p.gross === 0 ? "soft" : undefined} /> },
     {
       key: "issues", header: "Contestações", align: "end", cell: (p) => p.chargebacks === 0 && p.refunds === 0

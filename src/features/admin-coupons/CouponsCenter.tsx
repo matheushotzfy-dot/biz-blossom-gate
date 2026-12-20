@@ -11,7 +11,7 @@ import { LIST_REFRESH_MS, useClampPage } from "@/features/admin-products/catalog
 import { friendlyError } from "@/lib/friendlyError";
 import { CouponSheet } from "./CouponSheet";
 import { CouponStateCell, couponColumns, couponRowLabel } from "./CouponsList";
-import { PAGE_SIZE, STATUS_PILLS, isFullDiscount, parseCouponsPage, type CouponItem, type StatusFilter } from "./couponsModel";
+import { PAGE_SIZE, STATUS_PILLS, parseCouponsPage, zeroPriceCount, zeroesPrice, type CouponItem, type StatusFilter } from "./couponsModel";
 
 async function fetchCoupons(status: StatusFilter, search: string, page: number, size: number) {
   const { data, error } = await supabase.rpc("get_admin_coupons_page" as never, { _status: status, _search: search || null, _page: page, _page_size: size } as never);
@@ -48,7 +48,7 @@ export default function CouponsCenter(_props: { isAdmin?: boolean }) {
 
   const badge: BadgeSpec | null = overview.isError ? { tone: "bad", label: "Não foi possível carregar" }
     : !g ? null
-      : g.full_discount > 0 ? { tone: "warn", label: `${count(g.full_discount)} ${g.full_discount === 1 ? "cupom de 100% no ar" : "cupons de 100% no ar"}` }
+      : zeroPriceCount(g) > 0 ? { tone: "warn", label: `${count(zeroPriceCount(g))} ${zeroPriceCount(g) === 1 ? "cupom no ar zera o preço" : "cupons no ar zeram o preço"}` }
         : null;
 
   const tabs: ViewTab<StatusFilter>[] = STATUS_PILLS.map((p) => ({ value: p.value, label: p.label, count: s ? s[p.value] : null }));
@@ -79,7 +79,7 @@ export default function CouponsCenter(_props: { isAdmin?: boolean }) {
           rowKey={(c) => c.id}
           onRowClick={setOpen}
           rowLabel={couponRowLabel}
-          rowTone={(c) => (c.state === "held" ? "bad" : c.state === "active" && isFullDiscount(c) ? "warn" : undefined)}
+          rowTone={(c) => (c.state === "held" ? "bad" : c.state === "active" && zeroesPrice(c) ? "warn" : undefined)}
           cardMeta={(c) => <CouponStateCell c={c} />}
           loading={q.isPending}
           stale={q.isPlaceholderData}

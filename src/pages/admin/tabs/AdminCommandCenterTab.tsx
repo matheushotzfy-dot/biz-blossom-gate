@@ -9,7 +9,7 @@ import {
 import { useCommandCenter, useFailedDeliveries, useSaleRecord, FAILED_LIMIT } from "@/features/admin-finance/useCommandCenter";
 import { useOverviewMetrics } from "@/features/admin-finance/AdminOverviewMetrics";
 import {
-  appName, buildAlerts, deliveryAnswer, deliveryStatus, isShortCode, validateCommandSearch,
+  appName, buildAlerts, deliveryAnswer, deliveryStatus, validateCommandSearch,
   type CcAlert, type CcError, type CcFraud, type CcRisky, type DeliveryKind, type FailedDelivery,
 } from "@/features/admin-finance/commandCenterModel";
 import { fmtDateTime, waitingLabel } from "@/features/admin-finance/format";
@@ -353,20 +353,19 @@ function SearchView({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <>
       <Toolbar label="Buscar venda">
-        <SearchInput label="Buscar transação" placeholder="Código inteiro, e-mail, nome, documento ou código externo" value={query}
+        <SearchInput label="Buscar transação" placeholder="Código, e-mail, nome ou CPF/CNPJ" value={query}
           onChange={(v) => { setQuery(v.slice(0, 120)); request.current += 1; setHits(null); setSearching(false); setFailed(false); }} onSubmit={() => void run()} />
         <AdminButton onClick={() => void run()} busy={searching}>Buscar venda</AdminButton>
       </Toolbar>
-      {isShortCode(query) && <Notice tone="info">A busca por código pede o código inteiro (36 caracteres). Com os 8 primeiros, use a busca de Transações no período.</Notice>}
       {searching ? <div className="au-table-wrap"><SkeletonRows rows={3} label="Buscando vendas" /></div>
         : failed ? <div className="au-table-wrap"><ErrorState title="Não foi possível buscar agora." text="Tente de novo em instantes." onRetry={() => void run()} /></div>
-          : hits === null ? <div className="au-table-wrap"><EmptyState icon={Search} title="Busque uma venda de qualquer data" text="Até 15 resultados, mais recentes primeiro. O documento precisa ser igual ao gravado." /></div>
+          : hits === null ? <div className="au-table-wrap"><EmptyState icon={Search} title="Busque uma venda de qualquer data" text="Até 15 resultados, mais recentes primeiro. O código vale a partir dos 6 primeiros caracteres; CPF e CNPJ, com ou sem pontuação; o código externo, inteiro." /></div>
             : (
               <DataTable<SearchHit>
                 caption="Vendas encontradas" columns={columns} rows={hits} rowKey={(h) => h.id} onRowClick={(h) => onOpen(h.id)}
                 rowLabel={(h) => `Abrir venda de ${h.customer_name || h.customer_email || `código ${h.id.slice(0, 8)}`}`}
                 cardMeta={(h) => { const s = txSituation({ status: h.status, payment_method: null, created_at: h.created_at, pix_expires_at: null }); return <StatusBadge tone={s.tone}>{s.label}</StatusBadge>; }}
-                empty={<EmptyState icon={Inbox} title="Nenhuma venda encontrada" text="Confira o código inteiro, o e-mail ou o documento sem erro de digitação." />}
+                empty={<EmptyState icon={Inbox} title="Nenhuma venda encontrada" text="Confira o código, o e-mail ou o documento sem erro de digitação." />}
                 footer={<span className="au-pager-text">{plural(hits.length, "venda encontrada", "vendas encontradas")}{hits.length >= 15 ? ", as 15 mais recentes" : ""}</span>}
               />
             )}

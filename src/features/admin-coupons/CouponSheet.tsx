@@ -133,12 +133,21 @@ export function CouponSheet({ id, seed, onClose }: { id: string | null; seed: Co
   );
 }
 
+/** Cupom que zera o preço: a venda sai por R$ 0,01. Com `zeroed_products` (rodada 5) diz em quantos produtos no ar. */
+export function zeroText(d: Pick<CouponDetail, "coupon" | "product">): string {
+  const n = d.coupon.zeroed_products;
+  if (d.product) return `Com este cupom a venda de ${d.product.name} sai por R$ 0,01.`;
+  if (n === undefined) return "Com este cupom a venda sai por R$ 0,01 em qualquer produto do seller que custe até o desconto.";
+  if (n === 0) return "Com este cupom a venda sai por R$ 0,01 nos produtos que custam até o desconto; hoje nenhum produto no ar do seller.";
+  return `Com este cupom a venda sai por R$ 0,01 em ${n === 1 ? "1 produto no ar" : `${n.toLocaleString("pt-BR")} produtos no ar`} do seller.`;
+}
+
 function Notices({ d }: { d: CouponDetail }) {
   const c = d.coupon;
   const list: JSX.Element[] = [];
   if (c.hold_at) list.push(<Notice key="held" tone="bad">Pausado pela equipe em {fmtDateTime(c.hold_at)}{c.hold_reason ? `. Motivo: ${c.hold_reason}` : ""}. O seller não consegue ativar nem apagar até você liberar.</Notice>);
   else if (zeroesPrice(c, d.product?.price)) {
-    list.push(<Notice key="zero" tone="warn">Este cupom derruba o preço para R$ 0,01{d.product ? "" : " em qualquer produto do seller"}. Confira se isso foi combinado com o seller.</Notice>);
+    list.push(<Notice key="zero" tone="warn">{zeroText(d)} Confira se isso foi combinado com o seller.</Notice>);
   }
   if (list.length === 0) return null;
   return <div className="cat-stack cat-gap">{list}</div>;
@@ -158,7 +167,7 @@ function Summary({ d, onSeller, onProduct }: { d: CouponDetail; onSeller: () => 
     { label: "Desconto dado", value: money(x.discount) },
     { label: "Vendido com o cupom", value: money(x.gross) },
     { label: "Usos reservados", value: usesLabel(c) },
-    { label: "Aguardando Pix", value: count(x.open_reservations), hidden: x.open_reservations === 0 },
+    { label: "Aguardando pagamento", value: count(x.open_reservations), hidden: x.open_reservations === 0 },
     { label: "Reservas que voltaram", value: count(x.lost), hidden: x.lost === 0 },
     { label: "Reembolsos", value: count(x.refunds), tone: "warn", hidden: x.refunds === 0 },
     { label: "Chargebacks", value: count(x.chargebacks), tone: "bad", hidden: x.chargebacks === 0 },
@@ -172,7 +181,7 @@ function Summary({ d, onSeller, onProduct }: { d: CouponDetail; onSeller: () => 
   return (
     <>
       <SheetSection title="Regras"><InfoList items={rules} /></SheetSection>
-      <SheetSection title="Uso" description="O uso é reservado quando o comprador gera o Pix e volta para o cupom se o pagamento não acontece. Venda simulada não conta."><InfoList items={use} /></SheetSection>
+      <SheetSection title="Uso" description="O uso é reservado quando o comprador gera a cobrança e volta para o cupom se o pagamento não acontece. Vendas pagas contam também as em disputa e as com reembolso parcial; reembolsos contam qualquer devolução. Venda simulada não conta."><InfoList items={use} /></SheetSection>
       <SheetSection title="Seller">
         <InfoList items={owner} />
         <div className="cat-shortcuts">

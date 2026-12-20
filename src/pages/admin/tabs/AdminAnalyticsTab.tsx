@@ -5,7 +5,7 @@ import {
   count, money, percent, useAdminShell, type Column,
 } from "@/features/admin-ui";
 import { useAnalytics } from "@/features/admin-finance/useAnalytics";
-import { initialAnalyticsFilters, occurrences, type AnalyticsData, type AnalyticsFilters } from "@/features/admin-finance/analyticsModel";
+import { initialAnalyticsFilters, occurrences, type AnalyticsFilters, type AnalyticsSummaryData } from "@/features/admin-finance/analyticsModel";
 import { AnalyticsActivity } from "@/features/admin-finance/AnalyticsActivity";
 import { AnalyticsSellerTable } from "@/features/admin-finance/AnalyticsSellerTable";
 import { OverviewCharts } from "@/features/admin-finance/OverviewCharts";
@@ -27,12 +27,14 @@ export default function AdminAnalyticsTab(props: Props) {
 /**
  * Análises: relatório do período. Sellers (lista com a ficha completa), atividade e totais por dia, formas de
  * pagamento e ocorrências. Cada bloco desenha com a consulta de que depende: se uma falha, a outra continua.
+ * O resumo (`get_admin_analytics_summary`) só é lido quando o período muda; a lista de sellers
+ * (`get_admin_analytics_sellers_page`) é a única leitura refeita ao buscar, paginar, ordenar ou filtrar.
  */
 function AnalyticsContent({ dateRange }: Props) {
   const shell = useAdminShell();
   const [view, setView] = useState<View>("sellers");
   const [filters, setFilters] = useState<AnalyticsFilters>(initialAnalyticsFilters);
-  const { details, overview } = useAnalytics(dateRange, filters);
+  const { summary: details, sellers, overview } = useAnalytics(dateRange, filters);
   const d = details.data;
   const s = d?.summary;
   const today = dateKey(todayInSaoPaulo());
@@ -62,13 +64,13 @@ function AnalyticsContent({ dateRange }: Props) {
       <div>
         <ViewTabs<View> label="Assuntos das análises" value={view} onChange={setView} panelId="an-panel"
           tabs={[
-            { value: "sellers", label: "Sellers", count: d ? d.seller_count : null },
+            { value: "sellers", label: "Sellers", count: sellers.data ? sellers.data.seller_count : null },
             { value: "daily", label: "Por dia" },
             { value: "methods", label: "Formas de pagamento" },
             { value: "risk", label: "Ocorrências", count: occ ? occ.count : null },
           ]} />
         <div id="an-panel" role="tabpanel" className="cc-panel" style={{ marginTop: 16, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
-          {view === "sellers" && <AnalyticsSellerTable query={details} filters={filters} onFilters={setFilters} onRanking={shell.navigate ? () => shell.navigate?.("top-sellers") : undefined} />}
+          {view === "sellers" && <AnalyticsSellerTable query={sellers} filters={filters} onFilters={setFilters} onRanking={shell.navigate ? () => shell.navigate?.("top-sellers") : undefined} />}
           {view === "daily" && <DailyView overview={overview} details={details} />}
           {view === "methods" && <MethodsView overview={overview} />}
           {view === "risk" && <RiskView data={d} loading={details.isPending} failed={details.isError && !d} onRetry={() => void details.refetch()} onOpen={shell.navigate} />}
@@ -79,7 +81,7 @@ function AnalyticsContent({ dateRange }: Props) {
 }
 
 type OverviewQuery = { data?: OverviewMetrics; isPending: boolean; isError: boolean; isFetching: boolean; error: unknown; refetch: () => unknown };
-type DetailsQuery = { data?: AnalyticsData; isPending: boolean; isError: boolean; isFetching: boolean; error: unknown; refetch: () => unknown };
+type DetailsQuery = { data?: AnalyticsSummaryData; isPending: boolean; isError: boolean; isFetching: boolean; error: unknown; refetch: () => unknown };
 
 const loadError = (q: OverviewQuery | DetailsQuery, title: string) => (
   <div className="au-table-wrap"><ErrorState title={title} text={friendlyError(q.error, "Dado que falta não é zero. Tente de novo.")} onRetry={() => void q.refetch()} retrying={q.isFetching} /></div>
@@ -134,7 +136,7 @@ function MethodsView({ overview }: { overview: OverviewQuery }) {
 interface RiskRow { id: string; label: string; count: number; amount: number; by: string; tab: string }
 
 /** Reembolsos, chargebacks e MED do período (a linha abre Disputas filtrada) e o que está parado agora. */
-function RiskView({ data, loading, failed, onRetry, onOpen }: { data?: AnalyticsData; loading: boolean; failed: boolean; onRetry: () => void; onOpen?: (tab: string) => void }) {
+function RiskView({ data, loading, failed, onRetry, onOpen }: { data?: AnalyticsSummaryData; loading: boolean; failed: boolean; onRetry: () => void; onOpen?: (tab: string) => void }) {
   const s = data?.summary;
   const rows: RiskRow[] = s ? [
     { id: "refunds", label: "Reembolsos efetivados", count: s.refunds, amount: s.refund_amount, by: "Pela data em que a devolução foi confirmada", tab: "refunds" },

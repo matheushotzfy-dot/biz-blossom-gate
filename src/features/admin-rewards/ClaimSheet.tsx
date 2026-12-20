@@ -1,39 +1,25 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Copy, ExternalLink, Loader2, MapPin, Trophy } from "lucide-react";
+import { CheckCircle2, ClipboardCopy, Copy, ExternalLink, MapPin, PackageCheck, PencilLine, Truck, XCircle, Trophy } from "lucide-react";
 import { toast } from "sonner";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { DialogBody, DialogError, DialogFoot, DialogHead, FieldHint, FieldLabel, dialogBox } from "@/components/seller-ui/form";
 import { useConfirm, useReason } from "@/components/seller-ui/confirm";
 import { copyText } from "@/components/seller-ui/copy";
-import { ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
-import { Info } from "@/features/admin-disputes/parts";
-import { ToneTag } from "@/features/admin-products/parts";
+import {
+  AdminButton, DetailSheet, ErrorState, InfoList, Notice, RowMenu, SheetSection, SkeletonRows, StatusBadge, count, useLastValue, type RowMenuItem,
+} from "@/features/admin-ui";
 import { friendlyError } from "@/lib/friendlyError";
 import { safeNavigationUrl } from "@/lib/safeUrl";
-import { cn } from "@/lib/utils";
 import { AddressDialog } from "./AddressDialog";
 import { TrackingDialog } from "./TrackingDialog";
 import { DETAIL_KEY, callRpc, setClaim, useRefreshRewards } from "./rewardsApi";
 import {
-  MESSAGE_MAX, STATUS_INFO, STEP_LABEL, accountStatusLabel, brl0, claimRef, dateLabel, fullAddress, historyEntry, labelText, mapsUrl, noteProblem,
-  parseClaimDetail, sellerLabel, stepsFor, type ClaimDetail, type StepKind,
+  MESSAGE_MAX, STATUS_INFO, STEP_LABEL, accountStatusInfo, claimRef, dateLabel, fullAddress, historyEntry, labelText, mapsUrl, noteProblem,
+  parseClaimDetail, revenueVsGoal, sellerLabel, shortDate, stepsFor, type ClaimDetail, type StepKind,
 } from "./rewardsModel";
 
-/** Ficha do pedido: quem pediu, para onde vai, o que já foi feito e o que dá para fazer agora. */
-export function ClaimSheet({ id, onClose }: { id: string | null; onClose: () => void }) {
-  // guarda o último id para o texto não sumir durante a animação de fechar
-  const [last, setLast] = useState<string | null>(id);
-  useEffect(() => { if (id) setLast(id); }, [id]);
-  const shown = id ?? last;
-  return (
-    <Dialog open={!!id} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className={dialogBox("xl")}>{shown && <Body id={shown} onClose={onClose} />}</DialogContent>
-    </Dialog>
-  );
-}
-
-function Body({ id, onClose }: { id: string; onClose: () => void }) {
+/** Ficha do pedido: para onde vai, o rastreio, quem pediu, o que o seller lê e o histórico; a ação da etapa no rodapé. */
+export function ClaimSheet({ id, onClose, onOpen }: { id: string | null; onClose: () => void; onOpen: (id: string) => void }) {
+  const shown = useLastValue(id);
   const refresh = useRefreshRewards();
   const { ask: askConfirm, dialog: confirmDialog } = useConfirm();
   const { ask: askReason, dialog: reasonDialog } = useReason();
@@ -43,60 +29,42 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
   const [note, setNote] = useState("");
   const [noteTouched, setNoteTouched] = useState(false);
 
-  useEffect(() => { setServerError(null); setNote(""); setNoteTouched(false); }, [id]);
+  useEffect(() => { setServerError(null); setNote(""); setNoteTouched(false); setTracking(false); setAddress(false); }, [shown]);
 
   const q = useQuery({
-    queryKey: [...DETAIL_KEY, id],
-    queryFn: async () => parseClaimDetail(await callRpc("get_admin_reward_claim_detail", { _id: id })),
+    queryKey: [...DETAIL_KEY, shown],
+    enabled: !!shown,
+    queryFn: async () => parseClaimDetail(await callRpc("get_admin_reward_claim_detail", { _id: shown })),
   });
+  const c: ClaimDetail | undefined = q.data && q.data.id === shown ? q.data : undefined;
 
   const move = useMutation({
-    mutationFn: (a: { status: string; message?: string; ok: string }) => setClaim({ id, status: a.status, message: a.message }),
+    mutationFn: (a: { status: string; message?: string; ok: string }) => setClaim({ id: shown as string, status: a.status, message: a.message }),
     onSuccess: (_d, a) => { toast.success(a.ok); refresh(); },
     onError: (e) => setServerError(friendlyError(e, "Não foi possível atualizar o pedido. Nada mudou.")),
   });
-
   const addNote = useMutation({
-    mutationFn: () => callRpc("admin_add_reward_claim_note", { _id: id, _note: note.trim() }),
+    mutationFn: () => callRpc("admin_add_reward_claim_note", { _id: shown, _note: note.trim() }),
     onSuccess: () => { toast.success("Anotação salva."); setNote(""); setNoteTouched(false); refresh(); },
     onError: (e) => setServerError(friendlyError(e, "Não foi possível salvar a anotação.")),
   });
 
-  if (q.isPending) {
-    return (
-      <>
-        <DialogHead icon={<Trophy className="h-5 w-5" />} title="Pedido de premiação" subtitle="Carregando…" />
-        <DialogBody><p className="flex items-center gap-2 text-[13.5px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando o pedido…</p></DialogBody>
-        <DialogFoot><button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose}>Fechar</button></DialogFoot>
-      </>
-    );
-  }
-  if (q.isError) {
-    return (
-      <>
-        <DialogHead icon={<Trophy className="h-5 w-5" />} title="Pedido de premiação" subtitle="Não foi possível abrir" />
-        <DialogBody><ErrorBlock title="Não foi possível carregar o pedido." error={q.error} onRetry={() => void q.refetch()} /></DialogBody>
-        <DialogFoot><button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose}>Fechar</button></DialogFoot>
-      </>
-    );
-  }
-
-  const c: ClaimDetail = q.data;
-  const st = STATUS_INFO[c.status];
-  const steps = stepsFor(c.status);
-  const addr = fullAddress(c);
-  const busy = move.isPending;
-  const belowGoal = c.seller.revenue < c.tier_value;
-  const trackUrl = c.tracking_url ? safeNavigationUrl(c.tracking_url) : null;
-  const noteError = noteTouched ? noteProblem(note) : null;
+  if (!shown) return null;
 
   const run = async (step: StepKind) => {
+    if (!c) return;
     setServerError(null);
     if (step === "ship") { setTracking(true); return; }
     if (step === "prepare") { move.mutate({ status: "preparing", ok: "Pedido em preparo. O seller foi avisado." }); return; }
-    if (step === "deliver") {
-      const ok = await askConfirm({ title: "Marcar como entregue?", tone: "default", confirmLabel: "Marcar como entregue", icon: <Trophy className="h-5 w-5" />,
-        description: "O seller recebe o aviso de entrega e o pedido fica encerrado. Não dá para voltar atrás." });
+    if (step === "deliver" || step === "handover") {
+      const handover = step === "handover";
+      const ok = await askConfirm({
+        title: handover ? "Marcar como entregue sem postagem?" : "Marcar como entregue?", tone: "default", icon: <Trophy className="h-5 w-5" />,
+        confirmLabel: "Marcar como entregue",
+        description: handover
+          ? "Para peça que não viaja (acesso a grupo, entrega em mãos). Nenhum código de rastreio é pedido. O seller recebe o aviso de entrega e o pedido fica encerrado. Não dá para voltar atrás."
+          : "O seller recebe o aviso de entrega e o pedido fica encerrado. Não dá para voltar atrás.",
+      });
       if (ok) move.mutate({ status: "delivered", ok: "Pedido entregue. O seller foi avisado." });
       return;
     }
@@ -115,112 +83,134 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
     if (ok) move.mutate({ status: "pending", ok: "Pedido reaberto. O seller foi avisado." });
   };
 
+  const busy = move.isPending;
+  const steps = c ? stepsFor(c.status) : [];
+  const primary = steps.find((s) => s !== "cancel" && s !== "handover");
+  const addr = c ? fullAddress(c) : "";
+  const trackUrl = c?.tracking_url ? safeNavigationUrl(c.tracking_url) : null;
+  const noteError = noteTouched ? noteProblem(note) : null;
+  const canFixAddress = c?.status === "pending" || c?.status === "preparing";
+
+  const menu: RowMenuItem[] = c ? [
+    ...(steps.includes("handover") ? [{ label: STEP_LABEL.handover, icon: PackageCheck, disabled: busy, onSelect: () => void run("handover") }] : []),
+    ...(canFixAddress ? [{ label: "Corrigir endereço", icon: PencilLine, onSelect: () => { setServerError(null); setAddress(true); } }] : []),
+    ...(c.status === "shipped" ? [{ label: "Corrigir rastreio", icon: Truck, onSelect: () => { setServerError(null); setTracking(true); } }] : []),
+    { label: "Ver no mapa", icon: MapPin, separatorBefore: steps.length > 1 || canFixAddress || c.status === "shipped", onSelect: () => { window.open(mapsUrl(addr), "_blank", "noopener,noreferrer"); } },
+    ...(trackUrl ? [{ label: "Abrir o rastreio", icon: ExternalLink, onSelect: () => { window.open(trackUrl, "_blank", "noopener,noreferrer"); } }] : []),
+    { label: "Copiar código do pedido", icon: Copy, onSelect: () => { void copyText(claimRef(c.id), "Código copiado"); } },
+    ...(steps.includes("cancel") ? [{ label: STEP_LABEL.cancel, icon: XCircle, danger: true, separatorBefore: true, disabled: busy, onSelect: () => void run("cancel") }] : []),
+  ] : [];
+
+  const goal = c ? revenueVsGoal(c.seller.revenue, c.tier_value) : null;
+  const acct = c ? accountStatusInfo(c.seller.account_status) : null;
+
   return (
     <>
-      <DialogHead icon={<Trophy className="h-5 w-5" />} title={c.tier_label} subtitle={`${sellerLabel(c.seller)}, pedido em ${dateLabel(c.created_at)}`} aside={<ToneTag tone={st.tone}>{st.label}</ToneTag>} />
-      <DialogBody>
-        <section aria-label="Seller">
-          <div className="mb-3 sm:hidden"><ToneTag tone={st.tone}>{st.label}</ToneTag></div>
-          <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-            <Info label="Seller">{sellerLabel(c.seller)}{c.seller.name && c.seller.email && <span className="block text-[13px] font-normal text-muted-foreground">{c.seller.email}</span>}</Info>
-            <Info label="Faturamento líquido">{brl0(c.seller.revenue)} de {brl0(c.tier_value)}
-              <span className={cn("block text-[13px] font-normal", belowGoal ? "text-warning" : "text-muted-foreground")}>
-                {belowGoal ? "Abaixo da meta agora: houve reembolso ou chargeback depois do pedido" : "Meta batida"}
-                {`, ${c.seller.sales.toLocaleString("pt-BR")} ${c.seller.sales === 1 ? "venda paga" : "vendas pagas"}`}
-              </span>
-            </Info>
-            <Info label="Cadastro">{accountStatusLabel(c.seller.account_status)}</Info>
-            {c.other_claims.length > 0 && (
-              <Info label="Outros pedidos do seller">
-                <span className="flex flex-wrap gap-1.5">
-                  {c.other_claims.map((o) => <ToneTag key={o.id} tone={STATUS_INFO[o.status].tone}>{o.tier_label}: {STATUS_INFO[o.status].label.toLowerCase()}</ToneTag>)}
-                </span>
-              </Info>
+      <DetailSheet open={!!id} onClose={onClose} title={c?.tier_label ?? "Pedido de premiação"}
+        subtitle={c ? `${sellerLabel(c.seller)}, pedido em ${dateLabel(c.created_at)}` : q.isError ? "Não foi possível abrir" : "Carregando"}
+        badge={c ? STATUS_INFO[c.status] : null}
+        menu={c ? <RowMenu items={menu} label="Mais ações do pedido" /> : undefined}
+        footer={c ? (
+          <>
+            <AdminButton icon={ClipboardCopy} onClick={() => { void copyText(labelText(c), "Dados de envio copiados"); }}>Copiar para a etiqueta</AdminButton>
+            {primary && <AdminButton variant="primary" busy={busy && primary !== "ship"} disabled={busy} icon={primary === "deliver" ? CheckCircle2 : undefined} onClick={() => void run(primary)}>{STEP_LABEL[primary]}</AdminButton>}
+          </>
+        ) : undefined}>
+        {!c && q.isError ? (
+          <div className="apr-gap"><ErrorState title="Não foi possível carregar o pedido." text={friendlyError(q.error, "Tente de novo em instantes.")} onRetry={() => void q.refetch()} retrying={q.isFetching} /></div>
+        ) : !c ? (
+          <div className="apr-gap"><SkeletonRows rows={4} label="Carregando o pedido" /></div>
+        ) : (
+          <>
+            {serverError && <div className="apr-gap"><Notice tone="bad">{serverError}</Notice></div>}
+            {q.isError && <div className="apr-gap"><Notice tone="warn" action={{ label: "Tentar de novo", onClick: () => void q.refetch(), busy: q.isFetching }}>Não foi possível atualizar o pedido. A ficha é da última leitura.</Notice></div>}
+
+            <SheetSection title="Entrega">
+              <InfoList items={[
+                { label: "Quem recebe", value: c.recipient_name, strong: true },
+                { label: "Telefone", value: c.phone, copy: c.phone },
+                { label: "CPF ou CNPJ", value: c.document, copy: c.document, hidden: !c.document },
+                { label: "Endereço", value: addr, copy: addr },
+                { label: "Entregue em", value: c.delivered_at ? shortDate(c.delivered_at) : null, hidden: !c.delivered_at },
+              ]} />
+            </SheetSection>
+
+            {(c.tracking_code || c.status === "shipped") && (
+              <SheetSection title="Rastreio">
+                <InfoList items={[
+                  { label: "Transportadora", value: c.tracking_carrier, hidden: !c.tracking_carrier },
+                  { label: "Código", value: c.tracking_code ?? "Sem código", copy: c.tracking_code },
+                  { label: "Link", value: trackUrl ? <a className="au-link" href={trackUrl} target="_blank" rel="noopener noreferrer">Rastrear a entrega</a> : null, hidden: !trackUrl },
+                ]} />
+              </SheetSection>
             )}
-          </dl>
-        </section>
 
-        <section aria-label="Entrega">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[14px] font-bold text-foreground">Entrega</h3>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button type="button" className="vp-ghost !h-9 gap-1.5 !px-3 !text-[13px]" onClick={() => void copyText(labelText(c), "Dados de envio copiados")}><Copy className="h-3.5 w-3.5" aria-hidden /> Copiar para a etiqueta</button>
-              <a href={mapsUrl(addr)} target="_blank" rel="noopener noreferrer" className="vp-ghost !h-9 gap-1.5 !px-3 !text-[13px]"><MapPin className="h-3.5 w-3.5" aria-hidden /> Ver no mapa</a>
-              {(c.status === "pending" || c.status === "preparing") && <button type="button" className="vp-ghost !h-9 !px-3 !text-[13px]" onClick={() => setAddress(true)}>Corrigir endereço</button>}
-            </div>
-          </div>
-          <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-            <Info label="Quem recebe">{c.recipient_name}<span className="block text-[13px] font-normal text-muted-foreground">{c.phone}{c.document ? `, ${c.document}` : ""}</span></Info>
-            <Info label="Endereço">{addr}</Info>
-          </dl>
-        </section>
+            <SheetSection title="Seller">
+              <InfoList items={[
+                { label: "Nome", value: sellerLabel(c.seller) },
+                { label: "E-mail", value: c.seller.email, copy: c.seller.email, hidden: !c.seller.email || !c.seller.name },
+                { label: "Faturamento líquido", value: goal?.text, tone: goal?.below ? "warn" : undefined },
+                { label: "Meta", value: goal?.below ? "Abaixo da meta agora: houve reembolso ou chargeback depois do pedido" : "Meta batida", tone: goal?.below ? "warn" : "good" },
+                { label: "Vendas concluídas", value: count(c.seller.sales) },
+                { label: "Cadastro", value: acct ? <StatusBadge tone={acct.tone}>{acct.label}</StatusBadge> : null },
+              ]} />
+              {c.other_claims.length > 0 && (
+                <>
+                  <p className="apr-sub">Outros pedidos do seller</p>
+                  <ul className="apr-list">
+                    {c.other_claims.map((o) => (
+                      <li key={o.id}>
+                        <button type="button" onClick={() => onOpen(o.id)} aria-label={`Abrir o pedido ${o.tier_label}`}>
+                          <span className="apr-list-main">{o.tier_label}</span>
+                          <StatusBadge tone={STATUS_INFO[o.status].tone}>{STATUS_INFO[o.status].label}</StatusBadge>
+                          <span className="apr-list-date">{shortDate(o.created_at)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </SheetSection>
 
-        {(c.tracking_code || c.status === "shipped") && (
-          <section aria-label="Rastreio">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-[14px] font-bold text-foreground">Rastreio</h3>
-              {c.status === "shipped" && <button type="button" className="vp-ghost !h-9 !px-3 !text-[13px]" onClick={() => setTracking(true)}>Corrigir rastreio</button>}
-            </div>
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-foreground">
-              <span className="tabular-nums font-semibold">{c.tracking_carrier ? `${c.tracking_carrier} ` : ""}{c.tracking_code ?? "Sem código"}</span>
-              {c.tracking_code && <button type="button" aria-label="Copiar código de rastreio" className="text-muted-foreground hover:text-foreground" onClick={() => void copyText(c.tracking_code ?? "", "Código copiado")}><Copy className="h-4 w-4" /></button>}
-              {trackUrl && <a href={trackUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">Rastrear<ExternalLink className="h-3.5 w-3.5" aria-hidden /></a>}
-            </p>
-          </section>
+            {c.message && (
+              <SheetSection title={c.status === "cancelled" ? "Motivo do cancelamento" : "Mensagem para o seller"}
+                description={`O seller lê isto na página de Premiações${c.status === "cancelled" ? " e na notificação" : ""}.`}>
+                <p className="apr-text">{c.message}</p>
+              </SheetSection>
+            )}
+
+            <SheetSection title="Anotação interna" description="Só a equipe vê. O seller não recebe nada.">
+              <label htmlFor="claim-note" className="au-sr">Anotação interna</label>
+              <textarea id="claim-note" className="vp-field apr-note" rows={2} maxLength={MESSAGE_MAX} placeholder="Ex.: o seller pediu para ligar antes de postar" value={note} onChange={(e) => setNote(e.target.value)} aria-invalid={noteError ? true : undefined} />
+              {noteError && <p role="alert" className="apr-error">{noteError}</p>}
+              <div className="apr-note-acts">
+                <AdminButton size="sm" busy={addNote.isPending} onClick={() => { setNoteTouched(true); setServerError(null); if (!noteProblem(note)) addNote.mutate(); }}>{addNote.isPending ? "Salvando" : "Salvar anotação"}</AdminButton>
+              </div>
+            </SheetSection>
+
+            <SheetSection title="Histórico">
+              {c.history.length === 0 ? <p className="apr-none">Ainda não há registros da equipe neste pedido.</p> : (
+                <ol className="apr-log">
+                  {c.history.map((h, i) => {
+                    const e = historyEntry(h);
+                    return (
+                      <li key={`${h.at}-${i}`} data-internal={e.internal ? "true" : undefined}>
+                        <b>{e.title}{e.internal && <span className="apr-tag">só a equipe vê</span>}</b>
+                        <span>{dateLabel(h.at)}{h.by ? `, ${h.by}` : ""}</span>
+                        {e.text && <p>{e.text}</p>}
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </SheetSection>
+          </>
         )}
-
-        {c.message && (
-          <section aria-label="Mensagem para o seller">
-            <h3 className="mb-1.5 text-[14px] font-bold text-foreground">{c.status === "cancelled" ? "Motivo do cancelamento" : "Mensagem para o seller"}</h3>
-            <p className="whitespace-pre-wrap break-words rounded-[14px] bg-muted/40 px-4 py-3 text-[14px] leading-relaxed text-foreground/90">{c.message}</p>
-            <FieldHint className="mt-1.5">O seller lê isto na página de Premiações{c.status === "cancelled" ? " e na notificação" : ""}.</FieldHint>
-          </section>
-        )}
-
-        <section aria-label="Anotação interna" className="space-y-2">
-          <FieldLabel htmlFor="claim-note" hint="Só a equipe vê. O seller não recebe nada.">Anotação interna</FieldLabel>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-            <textarea id="claim-note" className="vp-field min-w-0 flex-1 resize-none" rows={2} maxLength={MESSAGE_MAX} placeholder="Ex.: o seller pediu para ligar antes de postar" value={note} onChange={(e) => setNote(e.target.value)} aria-invalid={noteError ? true : undefined} />
-            <button type="button" className="vp-ghost !h-12 shrink-0 justify-center" disabled={addNote.isPending} onClick={() => { setNoteTouched(true); setServerError(null); if (!noteProblem(note)) addNote.mutate(); }}>
-              {addNote.isPending ? <><Loader2 className="h-4 w-4 animate-spin" /> Salvando…</> : "Salvar anotação"}
-            </button>
-          </div>
-          {noteError && <p role="alert" className="text-[12.5px] font-medium text-destructive">{noteError}</p>}
-        </section>
-
-        <section aria-label="Histórico">
-          <h3 className="mb-2 text-[14px] font-bold text-foreground">Histórico</h3>
-          {c.history.length === 0 ? <p className="text-[13px] text-muted-foreground">Ainda não há registros da equipe neste pedido.</p> : (
-            <ol className="space-y-3 border-l border-border pl-4">
-              {c.history.map((h, i) => {
-                const e = historyEntry(h);
-                return (
-                  <li key={`${h.at}-${i}`} className="relative">
-                    <span aria-hidden className={cn("absolute -left-[21px] top-[7px] h-2 w-2 rounded-full", e.internal ? "bg-muted-foreground" : "bg-primary")} />
-                    <p className="text-[13.5px] font-semibold text-foreground">{e.title}{e.internal && <span className="ml-2 text-[12px] font-medium text-muted-foreground">só a equipe vê</span>}</p>
-                    <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.at)}{h.by ? `, ${h.by}` : ""}</p>
-                    {e.text && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{e.text}</p>}
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </section>
-      </DialogBody>
-      {serverError && <DialogError>{serverError}</DialogError>}
-      <DialogFoot lead={<p className="text-[12.5px] text-muted-foreground">{claimRef(c.id)}</p>}>
-        <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose} disabled={busy}>Fechar</button>
-        {steps.map((s, i) => (
-          <button key={s} type="button" disabled={busy} onClick={() => void run(s)}
-            className={cn(s === "cancel" ? "vp-ghost !text-destructive" : i === 0 || s === "reopen" ? "vp-cta" : "vp-ghost", "!h-12 justify-center sm:min-w-[150px]")}>
-            {busy && (s === "prepare" || s === "deliver") ? <Loader2 className="h-4 w-4 animate-spin" /> : STEP_LABEL[s]}
-          </button>
-        ))}
-      </DialogFoot>
-      <TrackingDialog claim={c} open={tracking} onClose={() => setTracking(false)} onDone={refresh} />
-      <AddressDialog claim={c} open={address} onClose={() => setAddress(false)} onDone={refresh} />
-      {confirmDialog}
-      {reasonDialog}
+        {confirmDialog}
+        {reasonDialog}
+      </DetailSheet>
+      {c && <TrackingDialog claim={c} open={tracking} onClose={() => setTracking(false)} onDone={refresh} />}
+      {c && <AddressDialog claim={c} open={address} onClose={() => setAddress(false)} onDone={refresh} />}
     </>
   );
 }

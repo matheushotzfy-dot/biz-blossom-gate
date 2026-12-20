@@ -99,8 +99,10 @@ describe("coursesModel", () => {
   it("textos legíveis: categoria, liberação, descrição cortada, situação", () => {
     expect(categoryLabel("desenvolvimento-pessoal")).toBe("Desenvolvimento pessoal");
     expect(categoryLabel(null)).toBe("Sem categoria");
-    expect(dripLabel(1)).toBe("Libera 1 dia depois da compra");
-    expect(dripLabel(0)).toBeNull();
+    expect(dripLabel(1)).toBe("Libera no dia 1");
+    expect(dripLabel(0)).toBe("Na hora");
+    expect(dripLabel(undefined)).toBeNull();
+    expect(dripLabel(null)).toBeNull();
     expect(looksCut("a".repeat(600))).toBe(true);
     expect(looksCut("curta")).toBe(false);
     expect(courseState({ is_published: false, hold_at: ago(1) }).label).toBe("Tirado do ar");
@@ -138,14 +140,15 @@ describe("CoursesCenter", () => {
   });
 
   it("ficha mostra conteúdo com aula grátis, liberação programada e só abre link seguro", async () => {
-    handlers.get_admin_course_detail = () => ({ data: detail({ modules: [{ id: "m1", title: "Comece por aqui", lessons: [lesson(), lesson({ id: "l2", title: "Bônus", is_free: false, drip_days: 7 }), lesson({ id: "l3", title: "Ruim", is_free: false, video_url: "javascript:alert(1)" })] }] }), error: null });
+    handlers.get_admin_course_detail = () => ({ data: detail({ modules: [{ id: "m1", title: "Comece por aqui", lessons: [lesson({ drip_days: 0 }), lesson({ id: "l2", title: "Bônus", is_free: false, drip_days: 7 }), lesson({ id: "l3", title: "Ruim", is_free: false, video_url: "javascript:alert(1)" })] }] }), error: null });
     wrap(<CoursesCenter isAdmin />);
     fireEvent.click(await screen.findByRole("button", { name: "Abrir Método Lançamento 7D, de Marina Duarte" }));
     const sheet = await screen.findByRole("dialog");
     expect(await within(sheet).findByText("Com acesso")).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole("tab", { name: /Conteúdo/ }));
     expect(within(sheet).getByText("Grátis na vitrine")).toBeInTheDocument();
-    expect(within(sheet).getByText("Libera 7 dias depois da compra")).toBeInTheDocument();
+    expect(within(sheet).getByText("Libera no dia 7")).toBeInTheDocument();
+    expect(within(sheet).getByText("Na hora")).toBeInTheDocument(); // drip_days 0; a aula sem a chave não diz nada
     expect(within(sheet).queryByRole("button", { name: "Abrir o vídeo de Ruim" })).not.toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole("button", { name: "Abrir o vídeo de Boas-vindas" }));
     expect(openExternalSpy).toHaveBeenCalledWith("https://youtu.be/abc123");

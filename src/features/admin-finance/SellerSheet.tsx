@@ -64,7 +64,7 @@ export function SellerSheet({ userId, onClose, context }: SellerSheetProps) {
   const p = profile.data;
   const name = p?.full_name || p?.email || "Seller sem nome";
   const done = () => reload(id);
-  const kyc = useKycDecision({ enabled: !!id, onDone: () => { setApproving(false); done(); } });
+  const kyc = useKycDecision({ enabled: !!id, onDone: () => { setApproving(false); done(); }, onStale: () => done() });
 
   const tools: SheetTools = useMemo(() => ({
     askReason: (o: ReasonOptions) => askReason(o), askConfirm: (o: ConfirmOptions) => askConfirm(o), sensitive, reload: done,
@@ -154,7 +154,7 @@ export function SellerSheet({ userId, onClose, context }: SellerSheetProps) {
       label: "Motivo da recusa (o seller lê este texto)", placeholder: "Ex.: documento ilegível, foto cortada, nome diferente do cadastro", minLength: 5, maxLength: 500,
       confirmLabel: "Recusar cadastro", tone: "danger",
     });
-    if (reason) await kyc.reject(id, reason);
+    if (reason && p?.account_status) await kyc.reject(id, reason, p.account_status);
   };
 
   const impersonate = () => sensitive("Você vai entrar no painel como este seller. Tudo fica registrado na auditoria.", async () => {

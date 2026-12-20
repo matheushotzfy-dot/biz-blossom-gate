@@ -13,7 +13,7 @@ import { ItemCell, NumCell, kitTone, plural } from "@/features/admin-products/ca
 import { ProductSheet } from "@/features/admin-products/ProductSheet";
 import { CLASS_INFO } from "@/features/admin-products/productsModel";
 import { friendlyError } from "@/lib/friendlyError";
-import { PAGE_SIZE, SORT_NOTE, SORT_PILLS, approval, parseTopProducts, pct, productStateLabel, share, ticket, topProductsCSV, type SortKey, type TopProduct } from "./topProductsModel";
+import { PAGE_SIZE, SORT_NOTE, SORT_PILLS, approval, issueParts, parseTopProducts, pct, productStateLabel, share, ticket, topProductsCSV, type SortKey, type TopProduct } from "./topProductsModel";
 
 type Money = (v: number) => string;
 export interface TopProductsProps { dateRange: { from: Date; to: Date }; fmtCurrency?: Money }
@@ -72,7 +72,7 @@ export default function TopProductsCenter({ dateRange }: TopProductsProps) {
         rows.push(...res.items);
         if (res.items.length < EXPORT_SIZE) break;
       }
-      const csv = topProductsCSV(rows, from, to, totalGross, { rank: !searching });
+      const csv = topProductsCSV(rows, from, to, totalGross);
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
       const a = document.createElement("a");
       a.href = url; a.download = `ranking-produtos-${from}-${to}.csv`; a.click();
@@ -89,10 +89,10 @@ export default function TopProductsCenter({ dateRange }: TopProductsProps) {
   const columns = useMemo<Column<TopProduct>[]>(() => {
     const cols: Column<TopProduct>[] = [
       {
-        key: "product", header: searching ? "Produto" : "Posição e produto", cell: (p) => (
+        key: "product", header: "Posição e produto", cell: (p) => (
           <span className="cat-ranked">
-            {/* com busca a posição do servidor é a posição dentro da busca: melhor não mostrar */}
-            {!searching && <span className="cat-rank" data-top={p.rank <= 3 ? "true" : undefined}>{p.rank}º</span>}
+            {/* a posição é a do ranking inteiro (rodada 5): continua certa com a busca aberta */}
+            <span className="cat-rank" data-top={p.rank <= 3 ? "true" : undefined}>{p.rank}º</span>
             <ItemCell url={p.image_url} name={p.name} sub={p.seller_name} />
           </span>
         ),
@@ -112,19 +112,21 @@ export default function TopProductsCenter({ dateRange }: TopProductsProps) {
       { key: "gross", header: "Faturamento", align: "end", card: "aside", cell: (p) => <MoneyCell value={money(p.gross)} sub={`${pct(share(p.gross, totalGross))} do total`} /> },
       { key: "approval", header: "Aprovação", align: "end", cell: (p) => <NumCell value={pct(approval(p))} sub={`de ${plural(p.attempts, "tentativa", "tentativas")}`} /> },
       {
-        key: "issues", header: "Contestações", align: "end", cell: (p) => p.chargebacks === 0 && p.refunds === 0
-          ? <NumCell value="Nenhuma" tone="soft" />
-          : <NumCell value={p.chargebacks > 0 ? plural(p.chargebacks, "chargeback", "chargebacks") : plural(p.refunds, "reembolso", "reembolsos")} tone={p.chargebacks > 0 ? "bad" : undefined}
-            sub={p.chargebacks > 0 && p.refunds > 0 ? plural(p.refunds, "reembolso", "reembolsos") : undefined} />,
+        key: "issues", header: "Contestações", align: "end", cell: (p) => {
+          const parts = issueParts(p);
+          return parts.length === 0
+            ? <NumCell value="Nenhuma" tone="soft" />
+            : <NumCell value={parts[0]} tone={p.chargebacks > 0 ? "bad" : p.disputed > 0 ? "warn" : undefined} sub={parts.length > 1 ? parts.slice(1).join(", ") : undefined} />;
+        },
       },
     ];
     return cols;
-  }, [searching, totalGross]);
+  }, [totalGross]);
 
   const period = open ? {
     title: `No período (${from === to ? dm(from) : `${dm(from)} a ${dm(to)}`})`,
     items: [
-      { label: "Posição no ranking", value: `${open.rank}º por ${SORT_PILLS.find((o) => o.value === sort)?.label.toLowerCase()}`, hidden: searching },
+      { label: "Posição no ranking", value: `${open.rank}º por ${SORT_PILLS.find((o) => o.value === sort)?.label.toLowerCase()}` },
       { label: "Vendas pagas", value: `${count(open.sales)} de ${plural(open.attempts, "tentativa", "tentativas")}`, strong: true },
       { label: "Compradores", value: count(open.buyers) },
       { label: "Faturamento", value: money(open.gross) },
@@ -134,6 +136,7 @@ export default function TopProductsCenter({ dateRange }: TopProductsProps) {
       { label: "Aprovação", value: pct(approval(open)) },
       { label: "Reembolsos", value: `${count(open.refunds)}, ${money(open.refunded)}`, tone: "warn", hidden: open.refunds === 0 },
       { label: "Chargebacks", value: `${count(open.chargebacks)}, ${money(open.chargeback_amount)}`, tone: "bad", hidden: open.chargebacks === 0 },
+      { label: "Em disputa", value: `${count(open.disputed)}, ${money(open.disputed_amount)}`, tone: "warn", hidden: open.disputed === 0 },
       { label: "Parte do faturamento", value: pct(share(open.gross, totalGross)) },
     ] as InfoItem[],
   } : null;
@@ -154,12 +157,12 @@ export default function TopProductsCenter({ dateRange }: TopProductsProps) {
 
       {data && !q.isError && (
         <Notice tone="info" details={<>
-          <p>Os números de cima somam todos os produtos do período, sem depender da busca. Conta como venda o que está pago agora; reembolso e chargeback contam pelo status atual da venda, e venda em disputa fica fora das três contas. Vendas simuladas ficam de fora.</p>
+          <p>Os números de cima somam todos os produtos do período, sem depender da busca, e a posição de cada produto é a do ranking inteiro. Conta como venda o que está pago, inclusive com reembolso parcial ou em disputa (até perder a disputa). Reembolso conta o valor devolvido, parcial ou inteiro, e chargeback pelo status atual da venda.{s && s.disputed > 0 ? ` ${plural(s.disputed, "venda está", "vendas estão")} em disputa agora, ${money(s.disputed_amount)}.` : ""} Vendas simuladas ficam de fora.</p>
           <p style={{ marginTop: 6 }}>Aprovação é a parte das tentativas que chegou a ser paga, inclusive as que depois foram reembolsadas ou contestadas.{data.generatedAt ? ` Consultado às ${new Date(data.generatedAt).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" })}.` : ""}</p>
         </>}>
           {s && s.without_sales > 0
-            ? `${plural(s.without_sales, "produto teve", "produtos tiveram")} tentativas e nenhuma venda paga no período e ${s.without_sales === 1 ? "fica" : "ficam"} fora do ranking.`
-            : "Só entram no ranking produtos com pelo menos uma venda paga no período."}
+            ? `${plural(s.without_sales, "produto teve", "produtos tiveram")} tentativas e nenhuma paga no período e ${s.without_sales === 1 ? "fica" : "ficam"} fora do ranking.`
+            : "Só entram no ranking produtos com pelo menos uma tentativa paga no período, mesmo que depois reembolsada ou contestada."}
         </Notice>
       )}
 

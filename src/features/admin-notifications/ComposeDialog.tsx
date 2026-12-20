@@ -3,9 +3,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { DialogBody, DialogError, DialogFoot, DialogHead, FieldHint, FieldLabel, dialogBox } from "@/components/seller-ui/form";
+import { useConfirm } from "@/components/seller-ui/confirm";
+import { ChoiceChip, ChoiceGrid, DialogBody, DialogError, DialogFoot, DialogHead, FieldHint, FieldLabel, dialogBox } from "@/components/seller-ui/form";
 import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
-import { Chip } from "@/features/admin-settings/Chip";
 import { SellerPicker } from "@/features/admin-settings/SellerPicker";
 import type { SellerHit } from "@/features/admin-referrals/referralsModel";
 import { friendlyError } from "@/lib/friendlyError";
@@ -17,10 +17,20 @@ import {
   type AudienceKey, type ComposeType,
 } from "./notificationsModel";
 
-/** Novo aviso para os sellers. Para vários sellers pede a senha de novo; para um só, não. */
-export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** Rascunho com que o diálogo abre ("Enviar de novo" a partir de um aviso enviado). */
+export interface ComposeDraft { audience: AudienceKey; seller: SellerHit | null; type: string; title: string; message: string; link: string | null }
+
+const COMPOSE_VALUES = new Set<string>(COMPOSE_TYPES.map((t) => t.value));
+const PRESET_VALUES = new Set(LINK_PRESETS.map((l) => l.value).filter((v) => v && v !== "custom"));
+
+/**
+ * Novo aviso para os sellers. Para vários sellers pede a senha de novo; para um só, pede uma confirmação na tela
+ * (o servidor não exige senha, mas o aviso fica fixado no painel dele). Fechar com texto escrito pergunta antes.
+ */
+export function ComposeDialog({ open, onClose, initial }: { open: boolean; onClose: () => void; initial?: ComposeDraft | null }) {
   const refresh = useRefreshNotifications();
   const sensitive = useSensitiveConfirm("Confirme sua senha");
+  const confirm = useConfirm();
   const [audience, setAudience] = useState<AudienceKey>("all");
   const [seller, setSeller] = useState<SellerHit | null>(null);
   const [type, setType] = useState<ComposeType>("info");
@@ -33,8 +43,13 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
 
   useEffect(() => {
     if (!open) return;
-    setAudience("all"); setSeller(null); setType("info"); setTitle(""); setMessage(""); setLinkChoice(""); setCustomLink(""); setTouched(false); setServerError(null);
-  }, [open]);
+    const link = initial?.link ?? "";
+    setAudience(initial?.audience ?? "all"); setSeller(initial?.seller ?? null);
+    setType(initial && COMPOSE_VALUES.has(initial.type) ? (initial.type as ComposeType) : "info");
+    setTitle(initial?.title ?? ""); setMessage(initial?.message ?? "");
+    setLinkChoice(!link ? "" : PRESET_VALUES.has(link) ? link : "custom"); setCustomLink(link && !PRESET_VALUES.has(link) ? link : "");
+    setTouched(false); setServerError(null);
+  }, [open, initial]);
 
   const aq = useQuery({
     queryKey: AUDIENCES_KEY,
@@ -47,6 +62,7 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
   const invalid = Object.keys(problems).length > 0;
   const typeNow = COMPOSE_TYPES.find((t) => t.value === type)!;
   const changed = cleanText(title) !== title.trim() || cleanText(message) !== message.trim();
+  const dirty = !!(title.trim() || message.trim());
 
   const send = useMutation({
     mutationFn: async () => parseSendResult(await callRpc("admin_send_notification", {
@@ -61,11 +77,24 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
     onError: (e) => setServerError(friendlyError(e, "Não foi possível enviar o aviso. Nada foi enviado.")),
   });
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setTouched(true); setServerError(null);
     if (invalid) return;
-    if (audience === "one") { void send.mutateAsync().catch(() => undefined); return; }
-    sensitive.confirm(sendConfirmText(title, audience, count ?? 0), async () => { await send.mutateAsync().catch(() => undefined); });
+    if (audience === "one") {
+      const ok = await confirm.ask({
+        title: `Enviar o aviso para ${seller?.name ?? "este seller"}?`, tone: "default", icon: <Send className="h-5 w-5" />, confirmLabel: "Enviar aviso",
+        description: "Ele fica fixado no topo do painel dessa conta até ela clicar em Li e entendi. Se mudar de ideia, dá para recolher depois.",
+      });
+      if (ok) void send.mutateAsync().catch(() => undefined);
+      return;
+    }
+    sensitive.confirm(sendConfirmText(title, audience, count), async () => { await send.mutateAsync().catch(() => undefined); });
+  };
+
+  const requestClose = async () => {
+    if (send.isPending) return;
+    if (dirty && !(await confirm.ask({ title: "Descartar o aviso?", tone: "danger", confirmLabel: "Descartar", cancelLabel: "Continuar escrevendo", description: "O texto escrito não fica salvo." }))) return;
+    onClose();
   };
 
   const lead = audience === "one"
@@ -74,19 +103,18 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(o) => { if (!o && !send.isPending) onClose(); }}>
+      <Dialog open={open} onOpenChange={(o) => { if (!o) void requestClose(); }}>
         <DialogContent className={dialogBox("lg")}>
           <DialogHead icon={<Send className="h-5 w-5" />} title="Novo aviso" subtitle="Fica fixado no topo do painel do seller até ele clicar em Li e entendi." />
-          <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
+          <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={(e) => void submit(e)}>
             <DialogBody>
               <div>
                 <FieldLabel>Para quem</FieldLabel>
-                <div role="group" aria-label="Para quem" className="flex flex-wrap gap-2">
-                  {AUDIENCES.map((a) => {
+                <ChoiceGrid<AudienceKey> label="Para quem" value={audience} onChange={(v) => { setAudience(v); setServerError(null); }}
+                  options={AUDIENCES.map((a) => {
                     const n = a.value === "one" ? null : audienceCount(aq.data, a.value);
-                    return <Chip key={a.value} active={audience === a.value} onClick={() => { setAudience(a.value); setServerError(null); }}>{n === null ? a.label : `${a.label} (${n.toLocaleString("pt-BR")})`}</Chip>;
-                  })}
-                </div>
+                    return { value: a.value, label: a.label, description: a.value === "one" ? "Escolha a conta abaixo" : n === null ? (aq.isError ? "Não foi possível contar" : "Contando") : sellersText(n) };
+                  })} />
                 {touched && problems.audience ? <p role="alert" className="mt-1.5 text-[12.5px] font-medium text-destructive">{problems.audience}</p>
                   : <FieldHint>{AUDIENCES.find((a) => a.value === audience)!.hint} Equipe e sócios não recebem.</FieldHint>}
               </div>
@@ -96,7 +124,7 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
               <div>
                 <FieldLabel>Tipo</FieldLabel>
                 <div role="group" aria-label="Tipo do aviso" className="flex flex-wrap gap-2">
-                  {COMPOSE_TYPES.map((t) => <Chip key={t.value} active={type === t.value} onClick={() => setType(t.value)}>{t.label}</Chip>)}
+                  {COMPOSE_TYPES.map((t) => <ChoiceChip key={t.value} active={type === t.value} onClick={() => setType(t.value)}>{t.label}</ChoiceChip>)}
                 </div>
                 <FieldHint>{typeNow.hint}</FieldHint>
               </div>
@@ -125,7 +153,7 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
               <div>
                 <FieldLabel>Botão no aviso</FieldLabel>
                 <div role="group" aria-label="Página que o aviso abre" className="flex flex-wrap gap-2">
-                  {LINK_PRESETS.map((l) => <Chip key={l.value || "none"} active={linkChoice === l.value} onClick={() => setLinkChoice(l.value)}>{l.label}</Chip>)}
+                  {LINK_PRESETS.map((l) => <ChoiceChip key={l.value || "none"} active={linkChoice === l.value} onClick={() => setLinkChoice(l.value)}>{l.label}</ChoiceChip>)}
                 </div>
                 {linkChoice === "custom" && (
                   <input id="notification-link" className="vp-field mt-2.5" autoComplete="off" spellCheck={false} maxLength={LINK_MAX + 20} value={customLink}
@@ -145,7 +173,7 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
             </DialogBody>
             {serverError && <DialogError>{serverError}</DialogError>}
             <DialogFoot lead={lead}>
-              <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose} disabled={send.isPending}>Cancelar</button>
+              <button type="button" className="vp-ghost !h-12 justify-center" onClick={() => void requestClose()} disabled={send.isPending}>Cancelar</button>
               <button type="submit" className="vp-cta !h-12 justify-center sm:min-w-[170px]" disabled={send.isPending}>
                 {send.isPending ? <><Loader2 className="h-4 w-4 animate-spin" /> Enviando…</> : "Enviar aviso"}
               </button>
@@ -154,6 +182,7 @@ export function ComposeDialog({ open, onClose }: { open: boolean; onClose: () =>
         </DialogContent>
       </Dialog>
       {sensitive.dialog}
+      {confirm.dialog}
     </>
   );
 }

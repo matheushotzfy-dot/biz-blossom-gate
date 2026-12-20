@@ -1,4 +1,4 @@
-import type { Tone } from "@/features/admin-disputes/disputesModel";
+import type { Tone } from "@/features/admin-ui";
 import type { Attachment } from "@/lib/ticketAttachments";
 import { MESSAGE_MAX, splitTicketBody } from "@/components/support/supportModel";
 
@@ -21,8 +21,8 @@ export const FILTER_PILLS: { value: FilterKey; label: string }[] = [
 ];
 
 export const STAGE_INFO: Record<Stage, { label: string; tone: Tone }> = {
-  waiting: { label: "Aguardando a equipe", tone: "warning" },
-  answered: { label: "Respondido", tone: "success" },
+  waiting: { label: "Aguardando a equipe", tone: "warn" },
+  answered: { label: "Respondido", tone: "good" },
   done: { label: "Encerrado", tone: "neutral" },
 };
 
@@ -35,8 +35,8 @@ export const PRIORITY_OPTIONS: { value: Priority; label: string }[] = [
 
 export function priorityInfo(p: string): { label: string; tone: Tone } {
   switch (p) {
-    case "urgent": return { label: "Urgente", tone: "destructive" };
-    case "high": return { label: "Alta", tone: "warning" };
+    case "urgent": return { label: "Urgente", tone: "bad" };
+    case "high": return { label: "Alta", tone: "warn" };
     case "low": return { label: "Baixa", tone: "neutral" };
     default: return { label: "Normal", tone: "neutral" };
   }
@@ -167,30 +167,45 @@ export function durationLabel(seconds: number): string {
   return d === 1 ? "1 dia" : `${d} dias`;
 }
 
+/** O servidor grava "(anexo)" quando a resposta vai só com arquivo: isso não é texto de ninguém. */
+export const ATTACHMENT_ONLY_BODY = "(anexo)";
+
+/** O texto da mensagem como deve aparecer: vazio quando ela é só o arquivo. */
+export function messageText(m: Pick<ThreadMessage, "body" | "attachments">): string {
+  return m.body.trim() === ATTACHMENT_ONLY_BODY && m.attachments.length > 0 ? "" : m.body;
+}
+
 /** Uma linha de prévia: quem falou por último e o começo do texto, sem o cabeçalho de categoria. */
 export function previewLine(r: Pick<TicketRow, "last_sender" | "last_body">): string {
-  const text = splitTicketBody(r.last_body).text.replace(/\s+/g, " ").trim();
+  const raw = splitTicketBody(r.last_body).text.replace(/\s+/g, " ").trim();
+  const text = raw === ATTACHMENT_ONLY_BODY ? "Arquivo anexado" : raw;
   return `${r.last_sender === "staff" ? "Equipe: " : ""}${text}`;
 }
 
-export function accountStatusLabel(status: string | null): string {
+/**
+ * Situação do cadastro, com os nomes do produto (`components/account/accountMeta.ts`): `pending` é quem ainda
+ * não enviou os documentos; `pending_review` é quem está em análise. Serve ao Suporte e às Premiações.
+ */
+export function accountStatusInfo(status: string | null): { label: string; tone: Tone } {
   switch (status) {
-    case "approved": return "Cadastro aprovado";
-    case "pending": return "Cadastro em análise";
-    case "rejected": return "Cadastro reprovado";
-    case "blocked": case "suspended": return "Conta bloqueada";
-    default: return status ? "Situação do cadastro: " + status : "Sem cadastro";
+    case "approved": return { label: "Cadastro aprovado", tone: "good" };
+    case "pending": return { label: "Documentos ainda não enviados", tone: "neutral" };
+    case "pending_review": return { label: "Documentos em análise", tone: "warn" };
+    case "rejected": return { label: "Cadastro reprovado", tone: "bad" };
+    case "blocked": case "suspended": return { label: "Conta bloqueada", tone: "bad" };
+    case null: case "": return { label: "Sem cadastro", tone: "neutral" };
+    default: return { label: "Situação do cadastro não reconhecida", tone: "neutral" };
   }
 }
 
-export const salesText = (n: number): string => (n === 1 ? "1 venda paga" : `${n.toLocaleString("pt-BR")} vendas pagas`);
+export const accountStatusLabel = (status: string | null): string => accountStatusInfo(status).label;
 
 export function emptyCopy(filter: FilterKey, searching: boolean, hasAny: boolean): { title: string; subtitle: string } {
   if (searching) return { title: "Nada por aqui", subtitle: "Nenhum chamado bate com essa busca." };
   if (!hasAny) return { title: "Nenhum chamado ainda", subtitle: "Quando um seller abrir um chamado, ele aparece aqui." };
   switch (filter) {
     case "waiting": return { title: "Todos os chamados foram respondidos", subtitle: "Nenhum chamado está esperando a equipe agora." };
-    case "unread": return { title: "Nenhuma mensagem sem ler", subtitle: "Você abriu todas as conversas com mensagem nova." };
+    case "unread": return { title: "Nenhuma mensagem sem ler", subtitle: "A equipe já abriu todas as conversas com mensagem nova." };
     case "urgent": return { title: "Nenhum chamado urgente", subtitle: "Os chamados marcados como urgentes e ainda abertos aparecem aqui." };
     case "answered": return { title: "Nenhum chamado respondido", subtitle: "Os que a equipe respondeu e o seller ainda não retornou aparecem aqui." };
     case "done": return { title: "Nenhum chamado encerrado", subtitle: "Os chamados encerrados ficam guardados aqui." };
@@ -218,4 +233,25 @@ export function messageLabel(m: ThreadMessage, sellerLabel: string, roleLabels: 
   if (m.sender_type === "customer") return { who: sellerLabel, role: null };
   const role = m.sender_role ? (roleLabels[m.sender_role] ?? "Suporte") : "Suporte";
   return { who: m.sender_name ?? role, role };
+}
+
+/* ───────── anexos, digitando e som ───────── */
+
+/** Imagens que o bucket `ticket-attachments` aceita (migration 20261128100000). O resto é recusado na tela, com o motivo. */
+const BUCKET_IMAGES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/heic", "image/heif"];
+
+export function bucketImageProblem(file: { name: string; type?: string }): string | null {
+  const type = (file.type ?? "").toLowerCase();
+  if (!type.startsWith("image/") || BUCKET_IMAGES.includes(type)) return null;
+  return `"${file.name}": esse tipo de imagem não é aceito. Envie JPG, PNG, WEBP, GIF, AVIF ou HEIC.`;
+}
+
+/** Quem está digitando no chamado aberto: o seller e, à parte, outro atendente. */
+export function typingState(others: { role: string }[]): { seller: boolean; staff: boolean } {
+  return { seller: others.some((o) => o.role === "customer"), staff: others.some((o) => o.role === "staff") };
+}
+
+/** Toca o aviso só quando CHEGA mensagem do seller no chamado aberto (marcar como lido também gera evento). */
+export function isIncomingCustomerMessage(payload: { eventType?: string; new?: { sender_type?: string; ticket_id?: string } }, openId: string | null): boolean {
+  return payload.eventType === "INSERT" && !!openId && payload.new?.sender_type === "customer" && payload.new.ticket_id === openId;
 }

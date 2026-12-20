@@ -31,8 +31,14 @@ export interface CouponItem {
   product_id: string | null; product_name: string | null; product_deleted: boolean;
   seller_user_id: string; seller_name: string; seller_email: string | null;
   sales: number; buyers: number; discount: number; gross: number; open_reservations: number;
+  /** Rodada 5: 100%, ou valor fixo que cobre o preço (de algum produto no ar, se vale para todos). `undefined` = servidor antigo. */
+  zeroes_price?: boolean;
 }
-export interface CouponsSummary { all: number; active: number; paused: number; expired: number; exhausted: number; held: number; full_discount: number; sales: number; buyers: number; discount: number }
+export interface CouponsSummary {
+  all: number; active: number; paused: number; expired: number; exhausted: number; held: number; full_discount: number; sales: number; buyers: number; discount: number;
+  /** Ativos que zeram o preço (inclui valor fixo). `undefined` = servidor antigo: vale `full_discount` (só os de 100%). */
+  zero_price?: number;
+}
 export interface CouponsPage { items: CouponItem[]; total: number; summary: CouponsSummary }
 
 function parseItem(r: Record<string, unknown>): CouponItem {
@@ -43,6 +49,7 @@ function parseItem(r: Record<string, unknown>): CouponItem {
     product_id: strOrNull(r.product_id), product_name: strOrNull(r.product_name), product_deleted: r.product_deleted === true,
     seller_user_id: str(r.seller_user_id), seller_name: str(r.seller_name) || str(r.seller_email) || "Seller sem nome", seller_email: strOrNull(r.seller_email),
     sales: num(r.sales), buyers: num(r.buyers), discount: num(r.discount), gross: num(r.gross), open_reservations: num(r.open_reservations),
+    ...("zeroes_price" in r ? { zeroes_price: r.zeroes_price === true } : {}),
   };
 }
 
@@ -51,13 +58,19 @@ export function parseCouponsPage(raw: unknown): CouponsPage {
   const s = isObj(raw.summary) ? raw.summary : {};
   return {
     items: raw.items.filter(isObj).map(parseItem), total: num(raw.total),
-    summary: { all: num(s.all), active: num(s.active), paused: num(s.paused), expired: num(s.expired), exhausted: num(s.exhausted), held: num(s.held), full_discount: num(s.full_discount), sales: num(s.sales), buyers: num(s.buyers), discount: num(s.discount) },
+    summary: {
+      all: num(s.all), active: num(s.active), paused: num(s.paused), expired: num(s.expired), exhausted: num(s.exhausted), held: num(s.held), full_discount: num(s.full_discount), sales: num(s.sales), buyers: num(s.buyers), discount: num(s.discount),
+      ...("zero_price" in s ? { zero_price: num(s.zero_price) } : {}),
+    },
   };
 }
 
 export interface CouponSale { id: string; status: string; amount: number; discount_amount: number; payment_method: string | null; created_at: string; buyer_name: string | null; buyer_email: string | null; simulated: boolean }
 export interface CouponDetail {
-  coupon: Omit<CouponItem, "product_id" | "product_name" | "product_deleted" | "seller_user_id" | "seller_name" | "seller_email" | "sales" | "buyers" | "discount" | "gross" | "open_reservations">;
+  coupon: Omit<CouponItem, "product_id" | "product_name" | "product_deleted" | "seller_user_id" | "seller_name" | "seller_email" | "sales" | "buyers" | "discount" | "gross" | "open_reservations"> & {
+    /** Produtos no ar do seller em que a venda sai por R$ 0,01 com este cupom. `undefined` = servidor antigo. */
+    zeroed_products?: number;
+  };
   product: { id: string; name: string; price: number; deleted: boolean } | null;
   seller: { user_id: string; name: string; email: string | null; account_status: string | null };
   stats: { sales: number; buyers: number; discount: number; gross: number; refunds: number; chargebacks: number; open_reservations: number; lost: number; simulated: number };
@@ -73,6 +86,8 @@ export function parseCouponDetail(raw: unknown): CouponDetail {
       id: str(c.id), code: str(c.code) || "(sem código)", state: state(c.state), discount_type: c.discount_type === "fixed" ? "fixed" : "percentage", discount_value: num(c.discount_value),
       apply_to_bumps: c.apply_to_bumps === true, max_uses: numOrNull(c.max_uses), current_uses: num(c.current_uses), is_active: c.is_active === true,
       expires_at: strOrNull(c.expires_at), created_at: str(c.created_at), hold_reason: strOrNull(c.hold_reason), hold_at: strOrNull(c.hold_at),
+      ...("zeroes_price" in c ? { zeroes_price: c.zeroes_price === true } : {}),
+      ...("zeroed_products" in c ? { zeroed_products: num(c.zeroed_products) } : {}),
     },
     product: p ? { id: str(p.id), name: str(p.name) || "Produto sem nome", price: num(p.price), deleted: p.deleted === true } : null,
     seller: { user_id: str(s.user_id), name: str(s.name) || "Seller sem nome", email: strOrNull(s.email), account_status: strOrNull(s.account_status) },
@@ -113,11 +128,16 @@ export function discountLabel(c: { discount_type: string; discount_value: number
 export const isFullDiscount = (c: { discount_type: string; discount_value: number }) => c.discount_type === "percentage" && c.discount_value >= 100;
 
 /**
- * Zera o preço: 100% ou valor fixo igual ou maior que o preço do produto (quando o preço é conhecido).
- * Em qualquer caso o comprador paga R$ 0,01.
+ * Zera o preço: a venda sai por R$ 0,01 (`validate_coupon`: desconto limitado a valor - 0,01). Vale o `zeroes_price` do
+ * servidor (rodada 5: 100%, ou valor fixo >= preço - 0,01, olhando os produtos no ar do seller quando o cupom vale para
+ * todos). Sem a chave, a conta antiga: 100% ou valor fixo >= preço - 0,01 do produto conhecido.
  */
-export const zeroesPrice = (c: { discount_type: string; discount_value: number }, price?: number | null) =>
-  isFullDiscount(c) || (c.discount_type === "fixed" && price != null && price > 0 && c.discount_value >= price);
+export const zeroesPrice = (c: { discount_type: string; discount_value: number; zeroes_price?: boolean }, price?: number | null) =>
+  c.zeroes_price !== undefined ? c.zeroes_price
+    : isFullDiscount(c) || (c.discount_type === "fixed" && price != null && price > 0 && c.discount_value >= price - 0.01);
+
+/** Quantos cupons no ar zeram o preço: `zero_price` do servidor, ou `full_discount` (só 100%) no servidor antigo. */
+export const zeroPriceCount = (s: Pick<CouponsSummary, "zero_price" | "full_discount">) => s.zero_price ?? s.full_discount;
 
 /** "38 de 100 usos" com limite, "2 usos" sem limite. */
 export const usesLabel = (c: { current_uses: number; max_uses: number | null }) =>
@@ -149,6 +169,6 @@ export function historyLabel(action: string): string {
 }
 
 export const RELEASE_PRESETS = ["Seller explicou e foi combinado", "Análise concluída sem problema", "Pausa feita por engano"];
-export const HOLD_PRESETS = ["Desconto usado para fraude", "Autocompra do seller", "Cupom de 100% sem justificativa", "Denúncia de comprador", "Desconto acima do combinado"];
+export const HOLD_PRESETS = ["Desconto usado para fraude", "Autocompra do seller", "Cupom que zera o preço sem justificativa", "Denúncia de comprador", "Desconto acima do combinado"];
 export const REASON_MIN = 5;
 export const checkReason = (text: string) => (text.trim().length < REASON_MIN ? `Escreva o motivo (mínimo ${REASON_MIN} caracteres).` : null);

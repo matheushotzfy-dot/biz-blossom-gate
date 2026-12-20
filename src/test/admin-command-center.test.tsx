@@ -27,7 +27,7 @@ import AdminCommandCenterTab from "@/pages/admin/tabs/AdminCommandCenterTab";
 
 const ops = (over: Record<string, unknown> = {}) => ({
   withdrawals: { count: 2, amount: 2450, oldest: new Date(Date.now() - 30 * 3600000).toISOString() },
-  kyc: 3, med: 1, chargebacks: 1, refunds: 0, support: 4, error_count: 1,
+  kyc: 3, med: 1, chargebacks: 1, refunds: 0, support: 4, support_waiting: 2, error_count: 1,
   errors: [{ id: "e1", error_type: "checkout_pix", message: "Timeout ao gerar Pix", created_at: "2026-11-25T10:00:00Z" }],
   fraud: [{ id: "f1", block_type: "blacklist", block_reason: "Documento em lista de bloqueio", matched_value: "***.456.789-**", created_at: "2026-11-25T10:00:00Z" }],
   webhooks: { delivered: 10, failed: 1, pending: 0 }, apps: { delivered: 0, failed: 0, pending: 0 },
@@ -153,7 +153,7 @@ describe("AdminCommandCenterTab", () => {
     expect(await screen.findByText("Não foi possível buscar agora.")).toBeInTheDocument();
   });
 
-  it("busca: código curto avisa que precisa do código inteiro; o resultado mostra a situação do kit e abre a ficha da venda", async () => {
+  it("busca: começo do código (com # e maiúsculas) vai ao servidor sem aviso de código inteiro; o resultado mostra a situação do kit e abre a ficha da venda", async () => {
     setup((n) => (n === "admin_search_transactions"
       ? { data: [{ id: "8f2a1c9e-0000-4000-8000-000000000001", amount: 97, status: "approved", customer_email: "a@b.com", customer_name: "Ana", created_at: "2026-11-25T10:00:00Z" }], error: null }
       : ok()(n)));
@@ -162,10 +162,11 @@ describe("AdminCommandCenterTab", () => {
     renderTab();
     await screen.findByText("Saque parado há mais de 24 h");
     fireEvent.click(screen.getByRole("tab", { name: "Buscar venda" }));
-    fireEvent.change(screen.getByLabelText("Buscar transação"), { target: { value: "8f2a1c9e" } });
-    expect(screen.getByText(/pede o código inteiro/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Buscar transação"), { target: { value: "ana" } });
+    expect(screen.getByLabelText("Buscar transação")).toHaveAttribute("placeholder", "Código, e-mail, nome ou CPF/CNPJ");
+    fireEvent.change(screen.getByLabelText("Buscar transação"), { target: { value: "#8F2A1C" } });
+    expect(screen.queryByText(/código inteiro/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Buscar venda" }));
+    await waitFor(() => expect(rpc.mock.calls.filter((c) => c[0] === "admin_search_transactions").map((c) => c[1])).toEqual([{ _query: "#8F2A1C" }]));
     expect((await screen.findAllByText("Aprovada")).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Abrir venda de Ana" }));
     expect(await screen.findByText("ficha da venda 8f2a1c9e-0000-4000-8000-000000000001")).toBeInTheDocument();

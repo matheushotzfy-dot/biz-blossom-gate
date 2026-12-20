@@ -1,7 +1,9 @@
-import type { Tone } from "@/features/admin-disputes/disputesModel";
+import { money, type Tone } from "@/features/admin-ui";
 import { fmtDateTime } from "@/features/admin-finance/format";
+import { accountStatusInfo, accountStatusLabel } from "@/features/admin-support/supportAdminModel";
 
 export type { Tone };
+export { accountStatusInfo, accountStatusLabel };
 
 export const PAGE_SIZE = 25;
 export const dateLabel = fmtDateTime;
@@ -20,11 +22,11 @@ export const FILTER_PILLS: { value: ClaimFilter; label: string }[] = [
 ];
 
 export const STATUS_INFO: Record<ClaimStatus, { label: string; tone: Tone }> = {
-  pending: { label: "Aguardando", tone: "warning" },
+  pending: { label: "Aguardando", tone: "warn" },
   preparing: { label: "Em preparo", tone: "info" },
   shipped: { label: "Postado", tone: "info" },
-  delivered: { label: "Entregue", tone: "success" },
-  cancelled: { label: "Cancelado", tone: "destructive" },
+  delivered: { label: "Entregue", tone: "good" },
+  cancelled: { label: "Cancelado", tone: "neutral" },
 };
 
 /** Estados de pedidos antigos ("approved" foi o nome de "preparing") caem no mais próximo. */
@@ -32,8 +34,6 @@ export const statusOf = (v: unknown): ClaimStatus => {
   if (v === "approved") return "preparing";
   return v === "preparing" || v === "shipped" || v === "delivered" || v === "cancelled" ? v : "pending";
 };
-
-export const isClosed = (s: ClaimStatus) => s === "delivered" || s === "cancelled";
 
 /* ───────── leitura das respostas do servidor ───────── */
 
@@ -171,16 +171,6 @@ export function daysLabel(days: number): string {
   return r === 1 ? "1 dia" : `${String(r).replace(".", ",")} dias`;
 }
 
-export function accountStatusLabel(status: string | null): string {
-  switch (status) {
-    case "approved": return "Cadastro aprovado";
-    case "pending": return "Cadastro em análise";
-    case "rejected": return "Cadastro reprovado";
-    case "blocked": case "suspended": return "Conta bloqueada";
-    default: return status ? "Situação do cadastro: " + status : "Sem cadastro";
-  }
-}
-
 export function emptyCopy(filter: ClaimFilter, searching: boolean, hasAny: boolean): { title: string; subtitle: string } {
   if (searching) return { title: "Nada por aqui", subtitle: "Nenhum pedido bate com essa busca." };
   if (!hasAny) return { title: "Nenhum pedido ainda", subtitle: "Quando um seller bater uma meta e pedir a premiação, o pedido aparece aqui." };
@@ -219,13 +209,14 @@ export function labelText(c: ClaimDetail): string {
 
 /* ───────── andamento ───────── */
 
-export type StepKind = "prepare" | "ship" | "deliver" | "cancel" | "reopen";
+/** `handover`: entregue sem postagem (peça que não viaja: acesso a grupo, encontro). O servidor aceita aguardando ou em preparo direto para entregue. */
+export type StepKind = "prepare" | "ship" | "deliver" | "handover" | "cancel" | "reopen";
 
 /** O que dá para fazer com o pedido agora, na ordem em que aparece. O servidor confere as mesmas regras. */
 export function stepsFor(status: ClaimStatus): StepKind[] {
   switch (status) {
-    case "pending": return ["prepare", "cancel"];
-    case "preparing": return ["ship", "cancel"];
+    case "pending": return ["prepare", "handover", "cancel"];
+    case "preparing": return ["ship", "handover", "cancel"];
     case "shipped": return ["deliver", "cancel"];
     case "cancelled": return ["reopen"];
     default: return [];
@@ -233,13 +224,13 @@ export function stepsFor(status: ClaimStatus): StepKind[] {
 }
 
 export const STEP_LABEL: Record<StepKind, string> = {
-  prepare: "Aceitar e preparar", ship: "Marcar como postado", deliver: "Marcar como entregue", cancel: "Cancelar pedido", reopen: "Reabrir pedido",
+  prepare: "Aceitar e preparar", ship: "Marcar como postado", deliver: "Marcar como entregue", handover: "Entregue sem postagem", cancel: "Cancelar pedido", reopen: "Reabrir pedido",
 };
 
 /* ───────── regras dos formulários (o servidor confere as mesmas) ───────── */
 
 export const MESSAGE_MAX = 500;
-export const REASON_MIN = 5;
+const REASON_MIN = 5;
 const URL_RE = /^https?:\/\/[^\s<>"'\\]+$/i;
 
 export interface TrackingForm { carrier: string; code: string; url: string; message: string }
@@ -335,3 +326,47 @@ export function tierImpact(t: TierItem): string {
   if (t.reached > 0) return `${t.reached} ${t.reached === 1 ? "seller já bateu" : "sellers já bateram"} esta meta.`;
   return "Nenhum pedido nem seller na meta ainda.";
 }
+
+/* ───────── textos da lista e da ficha ───────── */
+
+const shortDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—");
+export { shortDate };
+
+/**
+ * O que mais importa de cada pedido, conforme a etapa. "Em preparo" conta desde o PEDIDO: o servidor não guarda
+ * quando a etapa começou e `updated_at` muda em qualquer correção (endereço, rastreio).
+ */
+export function statusLine(c: Pick<ClaimRow, "status" | "created_at" | "updated_at" | "delivered_at" | "tracking_code" | "tracking_carrier" | "has_message">, now = Date.now()): string {
+  switch (c.status) {
+    case "pending": return `Espera há ${waitLabel(c.created_at, now)}`;
+    case "preparing": return `Pedido há ${waitLabel(c.created_at, now)}`;
+    case "shipped": return c.tracking_code ? `${c.tracking_carrier ? `${c.tracking_carrier} ` : ""}${c.tracking_code}` : "Sem código de rastreio";
+    case "delivered": return `Entregue em ${shortDate(c.delivered_at ?? c.updated_at)}`;
+    default: return c.has_message ? "Cancelado, com motivo" : "Cancelado";
+  }
+}
+
+/** "R$ 99.999,60 de R$ 100.000": sem centavos, a não ser quando a diferença some no arredondamento. */
+export function revenueVsGoal(revenue: number, goal: number): { text: string; below: boolean } {
+  const below = revenue < goal;
+  const fine = below && goal - revenue < 1;
+  const f = fine ? money : brl0;
+  return { text: `${f(revenue)} de ${f(goal)}`, below };
+}
+
+/** Código de 8 caracteres colado sem o "#": o servidor só reconhece o código com ele. */
+export function claimSearchTerm(raw: string): string {
+  const t = raw.trim();
+  return /^(?=.*\d)[0-9a-f]{8}$/i.test(t) ? `#${t}` : t;
+}
+
+/** A primeira peça fora da ordem crescente de meta (o seller vê a "próxima peça" pela ordem da lista). */
+export function tierOrderProblem(items: Pick<TierItem, "title" | "value" | "is_active">[]): { piece: string; after: string } | null {
+  const live = items.filter((t) => t.is_active);
+  for (let i = 1; i < live.length; i++) if (live[i].value < live[i - 1].value) return { piece: live[i].title, after: live[i - 1].title };
+  return null;
+}
+
+/** As sete peças que acompanham o app (`features/awards/awards-data.ts`): só elas têm texto e frase padrão. */
+const BASE_TIER_IDS = ["10k", "100k", "250k", "500k", "1m", "5m", "10m"];
+export const hasDefaultText = (id: string | null | undefined): boolean => !!id && BASE_TIER_IDS.includes(id);

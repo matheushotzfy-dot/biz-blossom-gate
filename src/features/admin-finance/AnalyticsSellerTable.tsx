@@ -7,7 +7,7 @@ import {
 import { friendlyError } from "@/lib/friendlyError";
 import { SellerSheet } from "./SellerSheet";
 import { occurrencesText, plural } from "./sellersModel";
-import { sellerSituation, type AnalyticsData, type AnalyticsFilters, type AnalyticsSeller, type AnalyticsSort } from "./analyticsModel";
+import { sellerSituation, type AnalyticsFilters, type AnalyticsSellersPage, type AnalyticsSeller, type AnalyticsSort } from "./analyticsModel";
 
 const SORTS: { value: AnalyticsSort; label: string }[] = [
   { value: "volume", label: "Maior volume" }, { value: "sales", label: "Mais vendas" }, { value: "risk", label: "Mais ocorrências" }, { value: "newest", label: "Mais recentes" },
@@ -37,7 +37,7 @@ const columns: Column<AnalyticsSeller>[] = [
 ];
 
 export interface AnalyticsSellerTableProps {
-  query: { data?: AnalyticsData; isPending: boolean; isFetching: boolean; isError: boolean; isPlaceholderData: boolean; error: unknown; refetch: () => unknown };
+  query: { data?: AnalyticsSellersPage; isPending: boolean; isFetching: boolean; isError: boolean; isPlaceholderData: boolean; error: unknown; refetch: () => unknown };
   filters: AnalyticsFilters;
   onFilters: (update: (f: AnalyticsFilters) => AnalyticsFilters) => void;
   /** Abre o Ranking de sellers (exporta CSV). */

@@ -124,8 +124,12 @@ export const categoryLabel = (v: string | null) => (v ? getCategoryLabel(v) || "
 export const DESCRIPTION_CUT = 600;
 export const looksCut = (text: string) => text.length >= DESCRIPTION_CUT;
 
-/** "Libera 7 dias depois da compra" quando a aula tem liberação programada. */
-export const dripLabel = (days: number | null | undefined) => (days && days > 0 ? `Libera ${days} ${days === 1 ? "dia" : "dias"} depois da compra` : null);
+/**
+ * Liberação programada da aula (rodada 5: `drip_days` vem em toda aula; 0 = libera na hora). Mesmo texto do construtor
+ * do seller ("libera no dia N"). Sem a chave (servidor antigo) não afirma nada.
+ */
+export const dripLabel = (days: number | null | undefined): string | null =>
+  days === undefined || days === null ? null : days > 0 ? `Libera no dia ${days.toLocaleString("pt-BR")}` : "Na hora";
 
 export function productStateLabel(p: { status: string | null; deleted: boolean } | null): string | null {
   if (!p) return null;

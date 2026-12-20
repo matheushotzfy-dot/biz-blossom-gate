@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 type Res = { data?: unknown; error?: unknown };
 const rpc = vi.fn();
+const bucket = vi.hoisted(() => ({
+  createSignedUrl: async (p: string) => ({ data: { signedUrl: `https://assinado.exemplo.com/${p}` }, error: null }),
+  upload: vi.fn(async () => ({ error: null })), getPublicUrl: (p: string) => ({ data: { publicUrl: `https://x.supabase.co/storage/v1/object/public/race-assets/${p}` } }),
+  list: vi.fn(async () => ({ data: [], error: null })), remove: vi.fn(async (_paths: string[]) => ({ error: null as null })),
+}));
 vi.mock("@/integrations/supabase/client", () => {
   const ch: Record<string, unknown> = {};
   ch.on = () => ch; ch.subscribe = () => ch;
-  const bucket = {
-    createSignedUrl: async (p: string) => ({ data: { signedUrl: `https://assinado.exemplo.com/${p}` }, error: null }),
-    upload: vi.fn(async () => ({ error: null })), getPublicUrl: (p: string) => ({ data: { publicUrl: `https://x.supabase.co/storage/v1/object/public/race-assets/${p}` } }),
-    list: vi.fn(async () => ({ data: [], error: null })), remove: vi.fn(async () => ({ error: null })),
-  };
   return { supabase: { rpc: (...a: unknown[]) => rpc(...a), from: () => ({}), channel: () => ch, removeChannel: vi.fn(), functions: { invoke: vi.fn() }, storage: { from: () => bucket } } };
 });
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
@@ -31,7 +31,7 @@ vi.mock("@/components/seller-ui/copy", () => ({ copyText: (...a: unknown[]) => c
 import { toast } from "sonner";
 import RaceCenter from "@/features/admin-race/RaceCenter";
 import {
-  assetPath, entryErrors, fromSpInput, heroStatus, historyEntry, holdersFor, imageProblem, parseRaceDetail, parseRaces, phaseLine, phaseOf, prizeErrors, prizeHolders,
+  assetPath, entryErrors, raceDates, timeLeft, matchesView, fromSpInput, heroStatus, historyEntry, holdersFor, imageProblem, parseRaceDetail, parseRaces, phaseLine, phaseOf, prizeErrors, prizeHolders,
   prizeNeedsPassword, raceErrors, raceNeedsPassword, raceTag, toSpInput, winnersText, type BoardRow, type PrizeItem, type RaceForm,
 } from "@/features/admin-race/raceModel";
 
@@ -76,7 +76,7 @@ function wrap(ui: React.ReactElement) {
 }
 
 beforeEach(() => {
-  rpc.mockReset(); askReason.mockReset(); askConfirm.mockReset(); confirmSpy.mockReset(); copySpy.mockReset();
+  rpc.mockReset(); askReason.mockReset(); askConfirm.mockReset(); confirmSpy.mockReset(); copySpy.mockReset(); bucket.remove.mockClear(); bucket.upload.mockClear();
   for (const k of Object.keys(handlers)) delete handlers[k];
   vi.mocked(toast.error).mockClear(); vi.mocked(toast.success).mockClear();
   handlers.get_admin_races = () => ({ data: races(), error: null });
@@ -84,9 +84,16 @@ beforeEach(() => {
   rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => (handlers[name] ? handlers[name](args) : { data: { id: R1 }, error: null }));
 });
 
-const open = async () => { wrap(<RaceCenter />); await screen.findByRole("heading", { level: 2, name: "Corrida Hotzfy" }); };
-const tab = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-const fill = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const open = async () => { wrap(<RaceCenter />); await screen.findByRole("button", { name: "Abrir a corrida Corrida Hotzfy" }); };
+const openRace = async (title: string) => {
+  fireEvent.click(screen.getByRole("button", { name: `Abrir a corrida ${title}` }));
+  const sheet = await screen.findByRole("dialog", { name: title });
+  await within(sheet).findByRole("tab", { name: /^Ranking/ });
+  return sheet;
+};
+const tab = (sheet: HTMLElement, name: RegExp) => fireEvent.click(within(sheet).getByRole("tab", { name }));
+const openMenu = (name: string, scope: HTMLElement = document.body) => fireEvent.keyDown(within(scope).getByRole("button", { name }), { key: "Enter" });
+const pick = async (name: string) => fireEvent.click(await screen.findByRole("menuitem", { name }));
 
 /* ───────── modelo ───────── */
 
@@ -117,9 +124,28 @@ describe("modelo das corridas do admin", () => {
   it("rotula a corrida pela situação para os sellers", () => {
     const now = Date.now();
     expect(raceTag({ is_live: false, starts_at: ago(5), ends_at: ago(-5) }, now)).toEqual({ label: "Oculta", tone: "neutral" });
+    expect(raceTag({ is_live: true, starts_at: ago(5), ends_at: ago(-5) }, now).tone).toBe("good");
     expect(raceTag({ is_live: true, starts_at: ago(5), ends_at: ago(-5) }, now).label).toBe("No ar");
     expect(raceTag({ is_live: true, starts_at: ago(-5), ends_at: ago(-50) }, now).label).toBe("Agendada");
-    expect(raceTag({ is_live: true, starts_at: ago(50), ends_at: ago(5) }, now)).toEqual({ label: "Encerrada, visível", tone: "warning" });
+    expect(raceTag({ is_live: true, starts_at: ago(50), ends_at: ago(5) }, now)).toEqual({ label: "Encerrada, visível", tone: "warn" });
+  });
+
+  it("separa as abas por fase, sem que uma corrida caia em duas, e diz quanto falta", () => {
+    const now = Date.now();
+    const hiddenEnded = { starts_at: ago(50), ends_at: ago(5) };
+    expect((["running", "upcoming", "ended"] as const).filter((v) => matchesView(hiddenEnded, v, now))).toEqual(["ended"]);
+    expect(matchesView(hiddenEnded, "all", now)).toBe(true);
+    expect(timeLeft({ starts_at: ago(5), ends_at: ago(-24 * 30) }, now).value).toBe("30 dias");
+    expect(timeLeft({ starts_at: ago(50), ends_at: ago(5) }, now)).toMatchObject({ value: "Encerrada", tone: "warn" });
+  });
+
+  it("devolve as datas que a pessoa não mexeu com o instante exato de antes", () => {
+    const race = { starts_at: "2026-07-14T15:42:17.123456+00:00", ends_at: "2026-08-13T15:42:17.123456+00:00" };
+    const same = { starts: toSpInput(race.starts_at), ends: toSpInput(race.ends_at) };
+    expect(raceDates(race, same)).toEqual({ starts: race.starts_at, ends: race.ends_at });
+    expect(raceDates(race, { ...same, ends: "2026-08-20T00:00" })).toEqual({ starts: race.starts_at, ends: "2026-08-20T03:00:00.000Z" });
+    expect(raceDates(null, { starts: "2026-12-01T00:00", ends: "2026-12-31T00:00" })).toEqual({ starts: "2026-12-01T03:00:00.000Z", ends: "2026-12-31T03:00:00.000Z" });
+    expect(raceNeedsPassword(race, same, Date.parse("2026-08-01T00:00:00Z"))).toBe(false);
   });
 
   it("trata as datas no horário de Brasília", () => {
@@ -182,6 +208,8 @@ describe("modelo das corridas do admin", () => {
     expect(entryErrors({ ...f, mode: "account", name: "" }, true, false).seller).toBe("Escolha o seller.");
     expect(entryErrors({ ...f, mode: "account", name: "" }, true, true).name).toBeUndefined();
     expect(entryErrors({ ...f, sales: "1,5" }, true, false).sales).toBeTruthy();
+    expect(entryErrors({ ...f, revenue: "" }, true, false).revenue).toMatch(/Informe o faturamento/);
+    expect(entryErrors({ ...f, mode: "account", name: "" }, true, true, true).seller).toMatch(/já tem valor fixo/);
   });
 
   it("descobre quem leva cada prêmio pelo ranking", () => {
@@ -195,6 +223,8 @@ describe("modelo das corridas do admin", () => {
     expect(text).toContain("Bryan G. (sem conta)");
     expect(text).toContain("ninguém ainda");
     expect(text).toContain("marina@exemplo.com");
+    expect(text).not.toContain("100 primeiros");
+    expect(winnersText("Corrida", prizeHolders([p3], b), true)).toContain("fora deles não está nesta lista");
   });
 
   it("conta o histórico em português", () => {
@@ -216,12 +246,12 @@ describe("modelo das corridas do admin", () => {
   });
 
   it("resume a corrida no topo", () => {
-    expect(heroStatus(undefined, true).tone).toBe("destructive");
-    expect(heroStatus(undefined, false).label).toMatch(/Carregando/);
-    expect(heroStatus(parseRaces(races([])), false).label).toBe("Nenhuma corrida criada");
-    expect(heroStatus(parseRaces(races([race({ is_live: false })])), false).label).toBe("Nenhuma corrida no ar");
-    expect(heroStatus(parseRaces(races()), false).tone).toBe("warning");
-    expect(heroStatus(parseRaces(races([race({ ends_at: ago(-24 * 5) })])), false).tone).toBe("success");
+    expect(heroStatus(undefined, true)?.tone).toBe("bad");
+    expect(heroStatus(undefined, false)).toBeNull();
+    expect(heroStatus(parseRaces(races([])), false)?.label).toBe("Nenhuma corrida criada");
+    expect(heroStatus(parseRaces(races([race({ is_live: false })])), false)?.label).toBe("Nenhuma corrida no ar");
+    expect(heroStatus(parseRaces(races()), false)?.tone).toBe("warn");
+    expect(heroStatus(parseRaces(races([race({ ends_at: ago(-24 * 5) })])), false)?.tone).toBe("good");
   });
 });
 
@@ -234,15 +264,41 @@ describe("Corridas do admin", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("mostra a corrida no ar, os avisos e o ranking com valores exatos", async () => {
+  it("tem um cabeçalho só, a ação principal no topo, os números da corrida no ar e a tabela", async () => {
     await open();
-    expect(screen.getAllByText("Encerrada, visível").length).toBeGreaterThan(0);
-    expect(screen.getByText(/continua visível para os sellers/)).toBeInTheDocument();
-    expect(screen.getByText(/1 participante sem conta aparece/)).toBeInTheDocument();
-    expect(screen.getAllByText("R$ 875.000,00").length).toBeGreaterThan(0);
-    expect(screen.getByText("marina@exemplo.com")).toBeInTheDocument();
-    expect(screen.getAllByText("Sem conta").length).toBeGreaterThan(0);
-    expect(calls("get_admin_race_detail")[0]._id).toBe(R1);
+    expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["Corridas"]);
+    expect(screen.getByText("A corrida no ar já terminou")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nova corrida" })).toBeInTheDocument();
+    expect(screen.getByText("Tempo restante")).toBeInTheDocument();
+    expect(screen.getByText("Encerrada")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Todas 2" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Agendadas 1" })).toBeInTheDocument();
+    const rows = within(screen.getByRole("table")).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    expect(within(rows[1]).getAllByText("Encerrada, visível").length).toBeGreaterThan(0);
+    expect(within(rows[1]).getByText("1 sem conta")).toBeInTheDocument();
+  });
+
+  it("a lista relê sozinha a cada minuto", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await open();
+      const before = calls("get_admin_races").length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+      expect(calls("get_admin_races").length).toBeGreaterThan(before);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("filtra por fase e por nome", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("tab", { name: "Agendadas 1" }));
+    expect(screen.getByRole("button", { name: "Abrir a corrida Corrida de Dezembro" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Abrir a corrida Corrida Hotzfy" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Todas 2" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar corrida" }), { target: { value: "hotzfy" } });
+    expect(screen.queryByRole("button", { name: "Abrir a corrida Corrida de Dezembro" })).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar corrida" }), { target: { value: "nada" } });
+    expect(screen.getByText("Nenhuma corrida com esses filtros")).toBeInTheDocument();
   });
 
   it("mostra erro com nova tentativa quando a lista falha", async () => {
@@ -250,93 +306,134 @@ describe("Corridas do admin", () => {
     wrap(<RaceCenter />);
     expect(await screen.findByText("Não foi possível carregar as corridas.")).toBeInTheDocument();
     handlers.get_admin_races = () => ({ data: races(), error: null });
-    fireEvent.click(screen.getByRole("button", { name: /Tentar de novo/ }));
-    expect(await screen.findByRole("heading", { level: 2, name: "Corrida Hotzfy" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByRole("button", { name: "Abrir a corrida Corrida Hotzfy" })).toBeInTheDocument();
   });
 
   it("sem corrida criada, convida a criar a primeira", async () => {
     handlers.get_admin_races = () => ({ data: races([]), error: null });
     wrap(<RaceCenter />);
-    expect((await screen.findAllByText("Nenhuma corrida criada")).length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole("button", { name: /Criar a primeira corrida/ }));
-    expect(await screen.findByRole("dialog")).toHaveTextContent("Nova corrida");
+    fireEvent.click(await screen.findByRole("button", { name: "Criar a primeira corrida" }));
+    expect(await screen.findByRole("dialog", { name: "Nova corrida" })).toBeInTheDocument();
+  });
+
+  it("a ficha mostra a corrida, os avisos e o ranking com valores exatos", async () => {
+    await open();
+    const sheet = await openRace("Corrida Hotzfy");
+    expect(calls("get_admin_race_detail")[0]._id).toBe(R1);
+    expect(within(sheet).getByText(/continua visível para os sellers/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/1 participante sem conta aparece/)).toBeInTheDocument();
+    expect(within(sheet).getAllByText(/R\$\s875\.000,00/).length).toBeGreaterThan(0);
+    expect(within(sheet).getByText("marina@exemplo.com")).toBeInTheDocument();
+    expect(within(sheet).getByRole("tab", { name: "Ranking 3" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("tab", { name: "Prêmios 3" })).toBeInTheDocument();
+  });
+
+  it("mostra erro com nova tentativa quando o detalhe de uma corrida falha", async () => {
+    handlers.get_admin_race_detail = () => ({ error: { message: "falhou" } });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Abrir a corrida Corrida de Dezembro" }));
+    const sheet = await screen.findByRole("dialog", { name: "Corrida de Dezembro" });
+    expect(await within(sheet).findByText("Não foi possível carregar a corrida.")).toBeInTheDocument();
   });
 
   it("cria uma corrida com as datas em horário de Brasília e avisa que nasce oculta", async () => {
     handlers.admin_save_race = () => ({ data: { id: R2 }, error: null });
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Nova corrida/ }));
-    const dlg = await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Nova corrida" }));
+    const dlg = await screen.findByRole("dialog", { name: "Nova corrida" });
     fireEvent.change(within(dlg).getByLabelText("Nome da corrida"), { target: { value: "Corrida de verão" } });
     fireEvent.change(within(dlg).getByLabelText("Início"), { target: { value: "2026-12-01T00:00" } });
     fireEvent.change(within(dlg).getByLabelText("Fim"), { target: { value: "2026-12-31T23:59" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Criar corrida" }));
     await waitFor(() => expect(calls("admin_save_race")).toHaveLength(1));
-    const a = calls("admin_save_race")[0];
-    expect(a._id).toBeNull();
-    expect(a._title).toBe("Corrida de verão");
-    expect(a._starts_at).toBe("2026-12-01T03:00:00.000Z");
-    expect(a._ends_at).toBe("2027-01-01T02:59:00.000Z");
+    expect(calls("admin_save_race")[0]).toMatchObject({ _id: null, _title: "Corrida de verão", _starts_at: "2026-12-01T03:00:00.000Z", _ends_at: "2027-01-01T02:59:00.000Z" });
     expect(confirmSpy).not.toHaveBeenCalled();
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/oculta/)));
   });
 
   it("não envia a corrida com dados inválidos e mostra o motivo", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Nova corrida/ }));
-    const dlg = await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Nova corrida" }));
+    const dlg = await screen.findByRole("dialog", { name: "Nova corrida" });
     fireEvent.click(within(dlg).getByRole("button", { name: "Criar corrida" }));
     expect(await within(dlg).findByText(/Dê um nome à corrida/)).toBeInTheDocument();
     expect(calls("admin_save_race")).toHaveLength(0);
   });
 
+  it("editar só o nome não pede senha e devolve as datas exatas de antes (com segundos)", async () => {
+    const d = detail({ race: race({ starts_at: "2026-07-14T15:42:17.123456+00:00", ends_at: "2026-08-13T15:42:17.123456+00:00" }) });
+    handlers.get_admin_race_detail = () => ({ data: d, error: null });
+    await open();
+    const sheet = await openRace("Corrida Hotzfy");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Editar corrida" }));
+    const dlg = await screen.findByRole("dialog", { name: "Editar corrida" });
+    expect(within(dlg).queryByText("Banner")).toBeNull();
+    fireEvent.change(within(dlg).getByLabelText("Nome da corrida"), { target: { value: "Temporada Premium" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Salvar corrida" }));
+    await waitFor(() => expect(calls("admin_save_race")).toHaveLength(1));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(calls("admin_save_race")[0]).toMatchObject({ _id: R1, _title: "Temporada Premium", _starts_at: "2026-07-14T15:42:17.123456+00:00", _ends_at: "2026-08-13T15:42:17.123456+00:00" });
+  });
+
   it("editar as datas de uma corrida que já começou pede a senha", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /^Editar$/ }));
-    const dlg = await screen.findByRole("dialog");
+    const sheet = await openRace("Corrida Hotzfy");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Editar corrida" }));
+    const dlg = await screen.findByRole("dialog", { name: "Editar corrida" });
     fireEvent.change(within(dlg).getByLabelText("Fim"), { target: { value: "2027-01-10T12:00" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Salvar corrida" }));
     await waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(1));
     expect(confirmSpy.mock.calls[0][0]).toMatch(/quem vence/);
     await waitFor(() => expect(calls("admin_save_race")).toHaveLength(1));
-    expect(calls("admin_save_race")[0]._id).toBe(R1);
+    expect(calls("admin_save_race")[0]._ends_at).toBe("2027-01-10T15:00:00.000Z");
   });
 
-  it("editar só o nome não pede senha", async () => {
+  it("logo enviado e não salvo sai do bucket ao cancelar; o trocado sai depois de salvar", async () => {
+    const old = `https://x.supabase.co/storage/v1/object/public/race-assets/${R1}/logo-1-antigo.png`;
+    handlers.get_admin_race_detail = () => ({ data: detail({ race: race({ logo_url: old }) }), error: null });
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /^Editar$/ }));
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.change(within(dlg).getByLabelText("Nome da corrida"), { target: { value: "Temporada Premium" } });
+    const sheet = await openRace("Corrida Hotzfy");
+    const file = () => new File(["x"], "logo.png", { type: "image/png" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Editar corrida" }));
+    let dlg = await screen.findByRole("dialog", { name: "Editar corrida" });
+    fireEvent.change(within(dlg).getByLabelText("Enviar imagem: Logo"), { target: { files: [file()] } });
+    await waitFor(() => expect(bucket.upload).toHaveBeenCalledTimes(1));
+    await within(dlg).findByRole("button", { name: "Remover" });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(bucket.remove).toHaveBeenCalledTimes(1));
+    expect(bucket.remove.mock.calls[0][0]).toEqual([expect.stringMatching(new RegExp(`^${R1}/logo-\\d+-logo\\.png$`))]);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Editar corrida" })).toBeNull());
+    fireEvent.click(within(sheet).getByRole("button", { name: "Editar corrida" }));
+    dlg = await screen.findByRole("dialog", { name: "Editar corrida" });
+    fireEvent.change(within(dlg).getByLabelText("Enviar imagem: Logo"), { target: { files: [file()] } });
+    await waitFor(() => expect(bucket.upload).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(dlg).getByRole("button", { name: "Salvar corrida" })).toBeEnabled());
     fireEvent.click(within(dlg).getByRole("button", { name: "Salvar corrida" }));
     await waitFor(() => expect(calls("admin_save_race")).toHaveLength(1));
-    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(String(calls("admin_save_race")[0]._logo_url)).toMatch(/logo-\d+-logo\.png$/);
+    await waitFor(() => expect(bucket.remove).toHaveBeenCalledTimes(2));
+    expect(bucket.remove.mock.calls[1][0]).toEqual([`${R1}/logo-1-antigo.png`]);
   });
 
-  it("tira a corrida do ar depois de confirmar", async () => {
-    askConfirm.mockResolvedValue(true);
+  it("tira a corrida do ar depois de confirmar, e não tira se a pessoa desistir", async () => {
+    askConfirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Tirar do ar/ }));
-    await waitFor(() => expect(calls("admin_set_race_active")).toHaveLength(1));
-    expect(calls("admin_set_race_active")[0]).toEqual({ _id: R1, _active: false, _replace: false });
-    expect(askConfirm.mock.calls[0][0].description).toMatch(/dá para colocar no ar de novo/);
-  });
-
-  it("não tira do ar se a pessoa desistir", async () => {
-    askConfirm.mockResolvedValue(false);
-    await open();
-    fireEvent.click(screen.getByRole("button", { name: /Tirar do ar/ }));
-    await waitFor(() => expect(askConfirm).toHaveBeenCalled());
+    const sheet = await openRace("Corrida Hotzfy");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Tirar do ar" }));
+    await waitFor(() => expect(askConfirm).toHaveBeenCalledTimes(1));
     expect(calls("admin_set_race_active")).toHaveLength(0);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Tirar do ar" }));
+    await waitFor(() => expect(calls("admin_set_race_active")).toEqual([{ _id: R1, _active: false, _replace: false }]));
+    expect(askConfirm.mock.calls[1][0].description).toMatch(/dá para colocar no ar de novo/);
   });
 
   it("colocar outra corrida no ar avisa que a atual sai e pede a troca explícita", async () => {
     askConfirm.mockResolvedValue(true);
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Corrida de Dezembro/ }));
-    await screen.findByRole("heading", { level: 2, name: "Corrida de Dezembro" });
-    fireEvent.click(screen.getByRole("button", { name: /Colocar no ar/ }));
-    await waitFor(() => expect(calls("admin_set_race_active")).toHaveLength(1));
-    expect(calls("admin_set_race_active")[0]).toEqual({ _id: R2, _active: true, _replace: true });
+    const sheet = await openRace("Corrida de Dezembro");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Colocar no ar" }));
+    await waitFor(() => expect(calls("admin_set_race_active")).toEqual([{ _id: R2, _active: true, _replace: true }]));
     const opts = askConfirm.mock.calls[0][0];
     expect(opts.title).toMatch(/Trocar a corrida no ar/);
     expect(opts.description).toMatch(/“Corrida Hotzfy”/);
@@ -345,128 +442,169 @@ describe("Corridas do admin", () => {
 
   it("mostra o erro do servidor se a troca falhar, sem fingir que deu certo", async () => {
     askConfirm.mockResolvedValue(true);
-    handlers.admin_set_race_active = () => ({ error: { message: "já existe uma corrida no ar: “Corrida Hotzfy”. Confirme a troca para continuar" } });
+    handlers.admin_set_race_active = () => ({ error: { message: "já existe uma corrida no ar" } });
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Corrida de Dezembro/ }));
-    await screen.findByRole("heading", { level: 2, name: "Corrida de Dezembro" });
-    fireEvent.click(screen.getByRole("button", { name: /Colocar no ar/ }));
-    expect(await screen.findByText(/já existe uma corrida no ar/)).toBeInTheDocument();
+    const sheet = await openRace("Corrida de Dezembro");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Colocar no ar" }));
+    expect(await within(sheet).findByText("Já existe uma corrida no ar.")).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("a corrida no ar não pode ser apagada e o motivo aparece", async () => {
+  it("a corrida no ar e a com vendas reais não podem ser apagadas, e o motivo aparece", async () => {
     await open();
-    const del = screen.getByRole("button", { name: /Apagar Corrida Hotzfy/ });
-    expect(del).toBeDisabled();
-    expect(screen.getByText("Tire a corrida do ar antes de apagar.")).toBeInTheDocument();
+    let sheet = await openRace("Corrida Hotzfy");
+    openMenu("Mais ações da corrida", sheet);
+    await pick("Apagar corrida");
+    expect(await within(sheet).findByText(/Tire a corrida do ar antes de apagar/)).toBeInTheDocument();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Fechar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Corrida Hotzfy" })).toBeNull());
+    handlers.get_admin_race_detail = () => ({ data: detail({ race: race({ id: R2, title: "Corrida de Dezembro", is_active: false, is_live: false }) }), error: null });
+    sheet = await openRace("Corrida de Dezembro");
+    openMenu("Mais ações da corrida", sheet);
+    await pick("Apagar corrida");
+    expect(await within(sheet).findByText(/31 vendas reais no período: oculte em vez de apagar/)).toBeInTheDocument();
   });
 
-  it("apagar uma corrida oculta pede a senha e chama a função", async () => {
+  it("apagar uma corrida oculta pede a senha, tira da lista e não relê o que sumiu", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Corrida de Dezembro/ }));
-    await screen.findByRole("heading", { level: 2, name: "Corrida de Dezembro" });
-    fireEvent.click(screen.getByRole("button", { name: /Apagar Corrida de Dezembro/ }));
-    await waitFor(() => expect(confirmSpy).toHaveBeenCalled());
-    expect(confirmSpy.mock.calls[0][0]).toMatch(/não pode ser desfeito/);
+    const sheet = await openRace("Corrida de Dezembro");
+    const reads = calls("get_admin_race_detail").length;
+    handlers.get_admin_races = () => ({ data: races([race()]), error: null });
+    openMenu("Mais ações da corrida", sheet);
+    await pick("Apagar corrida");
     await waitFor(() => expect(calls("admin_delete_race")).toEqual([{ _id: R2 }]));
+    expect(confirmSpy.mock.calls[0][0]).toMatch(/não pode ser desfeito/);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/foi apagada/)));
-  });
-
-  it("corrida com vendas reais não pode ser apagada, só ocultada", async () => {
-    handlers.get_admin_race_detail = () => ({ data: detail({ race: race({ is_active: false, is_live: false }) }), error: null });
-    await open();
-    expect(screen.getByRole("button", { name: /Apagar Corrida Hotzfy/ })).toBeDisabled();
-    expect(screen.getByText(/31 vendas reais no período: oculte em vez de apagar/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Abrir a corrida Corrida de Dezembro" })).toBeNull());
+    expect(calls("get_admin_race_detail").length).toBe(reads);
   });
 
   it("adiciona alguém sem conta ao ranking com motivo e senha", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Novo valor fixo/ }));
-    const dlg = await screen.findByRole("dialog");
+    const sheet = await openRace("Corrida Hotzfy");
+    tab(sheet, /^Valores fixos/);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Novo valor fixo" }));
+    const dlg = await screen.findByRole("dialog", { name: "Novo valor fixo" });
     fireEvent.click(within(dlg).getByRole("radio", { name: /Alguém sem conta/ }));
-    expect(within(dlg).getByText(/Os sellers veem esta pessoa no ranking como se fosse real/)).toBeInTheDocument();
+    expect(within(dlg).getByText(/como se fosse real/)).toBeInTheDocument();
     fireEvent.click(within(dlg).getByRole("button", { name: "Adicionar ao ranking" }));
     expect(await within(dlg).findByText(/Explique o motivo/)).toBeInTheDocument();
-    expect(calls("admin_save_race_entry")).toHaveLength(0);
+    expect(within(dlg).getByText(/Informe o faturamento/)).toBeInTheDocument();
     fireEvent.change(within(dlg).getByLabelText("Nome exibido"), { target: { value: "Larissa M." } });
     fireEvent.change(within(dlg).getByLabelText("Faturamento"), { target: { value: "100000" } });
     fireEvent.change(within(dlg).getByLabelText("Vendas"), { target: { value: "42" } });
     fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Participante de demonstração" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Adicionar ao ranking" }));
-    await waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(1));
-    expect(confirmSpy.mock.calls[0][0]).toMatch(/como se fosse real/);
     await waitFor(() => expect(calls("admin_save_race_entry")).toHaveLength(1));
-    expect(calls("admin_save_race_entry")[0]).toMatchObject({ _id: null, _race_id: R1, _seller_id: null, _display_name: "Larissa M.", _revenue_cents: 100000, _sales_count: 42, _reason: "Participante de demonstração" });
+    expect(confirmSpy.mock.calls[0][0]).toMatch(/como se fosse real/);
+    expect(calls("admin_save_race_entry")[0]).toMatchObject({ _id: null, _race_id: R1, _seller_id: null, _display_name: "Larissa M.", _revenue_cents: 100000, _sales_count: 42 });
   });
 
-  it("escolher um seller da plataforma troca o faturamento real e avisa disso", async () => {
-    handlers.admin_search_sellers = () => ({ data: [{ user_id: "s9", name: "Marina Duarte", email: "marina@exemplo.com" }], error: null });
+  it("fixa o valor de um seller direto da linha do ranking, com o seller já escolhido", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Novo valor fixo/ }));
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.change(within(dlg).getByPlaceholderText(/Nome ou e-mail/), { target: { value: "mari" } });
-    fireEvent.click(await within(dlg).findByRole("button", { name: /Marina Duarte/ }, { timeout: 2000 }));
+    const sheet = await openRace("Corrida Hotzfy");
+    openMenu("Mais ações de Marina Duarte", sheet);
+    await pick("Fixar valor");
+    const dlg = await screen.findByRole("dialog", { name: "Novo valor fixo" });
+    expect(within(dlg).getByText("Marina Duarte")).toBeInTheDocument();
+    expect(within(dlg).getByText("Em branco, usa o nome do seller.")).toBeInTheDocument();
     fireEvent.change(within(dlg).getByLabelText("Faturamento"), { target: { value: "50000" } });
     fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Venda fora da plataforma" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Adicionar ao ranking" }));
     await waitFor(() => expect(calls("admin_save_race_entry")).toHaveLength(1));
     expect(confirmSpy.mock.calls[0][0]).toMatch(/no lugar do faturamento real/);
-    expect(calls("admin_save_race_entry")[0]).toMatchObject({ _seller_id: "s9", _revenue_cents: 50000, _display_name: "" });
+    expect(calls("admin_save_race_entry")[0]).toMatchObject({ _seller_id: "s1", _revenue_cents: 50000, _display_name: "" });
   });
 
-  it("mostra o erro do servidor ao salvar o valor fixo e não diz que salvou", async () => {
+  it("nome em branco de seller com nome comprido vai cortado em 40", async () => {
+    const long = "Comércio Digital de Produtos Naturais e Orgânicos Ltda";
+    handlers.get_admin_race_detail = () => ({ data: detail({ board: [...board().slice(0, 1), { ...board()[1], name: long }] }), error: null });
+    await open();
+    const sheet = await openRace("Corrida Hotzfy");
+    openMenu(`Mais ações de ${long}`, sheet);
+    await pick("Fixar valor");
+    const dlg = await screen.findByRole("dialog", { name: "Novo valor fixo" });
+    fireEvent.change(within(dlg).getByLabelText("Faturamento"), { target: { value: "50000" } });
+    fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Venda fora da plataforma" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Adicionar ao ranking" }));
+    await waitFor(() => expect(calls("admin_save_race_entry")).toHaveLength(1));
+    expect(String(calls("admin_save_race_entry")[0]._display_name).length).toBeLessThanOrEqual(40);
+    expect(calls("admin_save_race_entry")[0]._display_name).toBe(long.slice(0, 40).trim());
+  });
+
+  it("barra antes do motivo e da senha o seller que já tem valor fixo", async () => {
+    handlers.get_admin_race_detail = () => ({ data: detail({ entries: [entry(), entry({ id: "e2", seller_id: "s9", display_name: "Marina", seller: { name: "Marina Duarte", email: "marina@exemplo.com" } })] }), error: null });
+    handlers.admin_search_sellers = () => ({ data: [{ user_id: "s9", name: "Marina Duarte", email: "marina@exemplo.com" }], error: null });
+    await open();
+    const sheet = await openRace("Corrida Hotzfy");
+    tab(sheet, /^Valores fixos/);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Novo valor fixo" }));
+    const dlg = await screen.findByRole("dialog", { name: "Novo valor fixo" });
+    fireEvent.change(within(dlg).getByPlaceholderText(/Nome ou e-mail/), { target: { value: "mari" } });
+    fireEvent.click(await within(dlg).findByRole("button", { name: /Marina Duarte/ }, { timeout: 2000 }));
+    expect(await within(dlg).findByText(/já tem valor fixo nesta corrida/)).toBeInTheDocument();
+    fireEvent.change(within(dlg).getByLabelText("Faturamento"), { target: { value: "50000" } });
+    fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Venda fora da plataforma" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Adicionar ao ranking" }));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(calls("admin_save_race_entry")).toHaveLength(0);
+  });
+
+  it("ao editar, a dica do nome em branco não aparece e o erro do servidor fica no diálogo", async () => {
     handlers.admin_save_race_entry = () => ({ error: { message: "este seller já tem valor fixo nesta corrida" } });
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /^Editar Bryan G\.$/ }));
-    const dlg = await screen.findByRole("dialog");
+    const sheet = await openRace("Corrida Hotzfy");
+    tab(sheet, /^Valores fixos/);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Editar Bryan G." }));
+    const dlg = await screen.findByRole("dialog", { name: "Editar valor fixo" });
+    expect(within(dlg).queryByText("Em branco, usa o nome do seller.")).toBeNull();
     fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Ajuste do valor" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Salvar valor" }));
     expect(await within(dlg).findByText(/já tem valor fixo/)).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("remove um valor fixo pedindo motivo e depois a senha", async () => {
-    askReason.mockResolvedValue("Participante de teste");
+  it("tira do ranking pedindo motivo (até 300) e depois a senha; cancelar o motivo não faz nada", async () => {
+    askReason.mockResolvedValueOnce(null).mockResolvedValueOnce("Participante de teste");
     await open();
-    fireEvent.click(screen.getByRole("button", { name: /Remover Bryan G\./ }));
-    await waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(1));
-    expect(askReason.mock.calls[0][0]).toMatchObject({ minLength: 5, tone: "danger" });
-    expect(confirmSpy.mock.calls[0][0]).toMatch(/pode mudar quem recebe os prêmios/);
-    await waitFor(() => expect(calls("admin_delete_race_entry")).toEqual([{ _id: "e1", _reason: "Participante de teste" }]));
-  });
-
-  it("não remove o valor fixo se a pessoa cancelar o motivo", async () => {
-    askReason.mockResolvedValue(null);
-    await open();
-    fireEvent.click(screen.getByRole("button", { name: /Remover Bryan G\./ }));
-    await waitFor(() => expect(askReason).toHaveBeenCalled());
+    const sheet = await openRace("Corrida Hotzfy");
+    tab(sheet, /^Valores fixos/);
+    openMenu("Mais ações de Bryan G.", sheet);
+    await pick("Tirar do ranking");
+    await waitFor(() => expect(askReason).toHaveBeenCalledTimes(1));
     expect(confirmSpy).not.toHaveBeenCalled();
-    expect(calls("admin_delete_race_entry")).toHaveLength(0);
+    openMenu("Mais ações de Bryan G.", sheet);
+    await pick("Tirar do ranking");
+    await waitFor(() => expect(calls("admin_delete_race_entry")).toEqual([{ _id: "e1", _reason: "Participante de teste" }]));
+    expect(askReason.mock.calls[1][0]).toMatchObject({ minLength: 5, maxLength: 300, tone: "danger" });
+    expect(confirmSpy.mock.calls[0][0]).toMatch(/pode mudar quem recebe os prêmios/);
   });
 
   it("cria um prêmio por colocação e recusa a colocação repetida", async () => {
     await open();
-    tab(/^Prêmios/);
-    fireEvent.click(await screen.findByRole("button", { name: /Novo prêmio/ }));
-    const dlg = await screen.findByRole("dialog");
+    const sheet = await openRace("Corrida Hotzfy");
+    tab(sheet, /^Prêmios/);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Novo prêmio" }));
+    const dlg = await screen.findByRole("dialog", { name: "Novo prêmio" });
     expect(within(dlg).getByLabelText("Colocação")).toHaveValue("3");
     fireEvent.change(within(dlg).getByLabelText("Colocação"), { target: { value: "1" } });
     fireEvent.change(within(dlg).getByLabelText("Nome do prêmio"), { target: { value: "AirPods" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Criar prêmio" }));
     expect(await within(dlg).findByText(/1º lugar já tem um prêmio/)).toBeInTheDocument();
-    expect(calls("admin_save_race_prize")).toHaveLength(0);
     fireEvent.change(within(dlg).getByLabelText("Colocação"), { target: { value: "3" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Criar prêmio" }));
-    await waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(calls("admin_save_race_prize")).toHaveLength(1));
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(calls("admin_save_race_prize")[0]).toMatchObject({ _id: null, _race_id: R1, _title: "AirPods", _kind: "place", _position: 3, _goal_cents: null });
   });
 
   it("cria um prêmio por meta de faturamento", async () => {
     await open();
-    tab(/^Prêmios/);
-    fireEvent.click(await screen.findByRole("button", { name: /Novo prêmio/ }));
-    const dlg = await screen.findByRole("dialog");
+    const sheet = await openRace("Corrida Hotzfy");
+    tab(sheet, /^Prêmios/);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Novo prêmio" }));
+    const dlg = await screen.findByRole("dialog", { name: "Novo prêmio" });
     fireEvent.click(within(dlg).getByRole("radio", { name: /meta de faturamento/i }));
     fireEvent.change(within(dlg).getByLabelText("Nome do prêmio"), { target: { value: "Placa 1 milhão" } });
     fireEvent.change(within(dlg).getByLabelText("Meta de faturamento"), { target: { value: "10000000" } });
@@ -475,43 +613,50 @@ describe("Corridas do admin", () => {
     expect(calls("admin_save_race_prize")[0]).toMatchObject({ _kind: "goal", _position: null, _goal_cents: 10_000_000 });
   });
 
-  it("reordena e apaga prêmios", async () => {
+  it("reordena e apaga prêmios pelo menu da linha, com o nome escrito", async () => {
     await open();
-    tab(/^Prêmios/);
-    fireEvent.click(await screen.findByRole("button", { name: "Descer MacBook Air" }));
+    const sheet = await openRace("Corrida Hotzfy");
+    tab(sheet, /^Prêmios/);
+    openMenu("Mais ações de MacBook Air", sheet);
+    expect(await screen.findByRole("menuitem", { name: "Mover para cima" })).toHaveAttribute("data-disabled");
+    await pick("Mover para baixo");
     await waitFor(() => expect(calls("admin_move_race_prize")).toEqual([{ _id: "pz1", _dir: "down" }]));
-    expect(screen.getByRole("button", { name: "Subir MacBook Air" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Apagar iPhone" }));
-    await waitFor(() => expect(confirmSpy).toHaveBeenCalled());
-    expect(confirmSpy.mock.calls[0][0]).toMatch(/já começou/);
+    openMenu("Mais ações de iPhone", sheet);
+    await pick("Apagar prêmio");
     await waitFor(() => expect(calls("admin_delete_race_prize")).toEqual([{ _id: "pz2" }]));
+    expect(confirmSpy.mock.calls[0][0]).toMatch(/já começou/);
   });
 
   it("mostra quem leva cada prêmio, avisa de quem não tem conta e copia a lista", async () => {
     await open();
-    tab("Quem leva");
-    expect(await screen.findByText(/Resultado final: a corrida terminou em/)).toBeInTheDocument();
-    expect(screen.getByText(/Um prêmio está com alguém sem conta|prêmios estão com alguém sem conta/)).toBeInTheDocument();
-    expect(screen.getAllByText("Sem conta, ninguém para receber").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Marina Duarte").length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole("button", { name: /Copiar lista/ }));
-    expect(copySpy).toHaveBeenCalledTimes(1);
+    const sheet = await openRace("Corrida Hotzfy");
+    tab(sheet, /^Quem leva/);
+    expect(within(sheet).getByText(/Resultado pelo ranking de agora; a corrida terminou em/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/Um prêmio está com alguém sem conta|prêmios estão com alguém sem conta/)).toBeInTheDocument();
+    expect(within(sheet).getAllByText("Sem conta, ninguém para receber").length).toBeGreaterThan(0);
+    expect(within(sheet).queryByText(/traz todos/)).toBeNull();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Copiar lista" }));
     expect(copySpy.mock.calls[0][0]).toContain("MacBook Air");
     expect(copySpy.mock.calls[0][0]).toContain("Bryan G. (sem conta)");
   });
 
-  it("mostra o histórico da corrida", async () => {
+  it("avisa quando o ranking veio cortado em 100 e há prêmio por meta", async () => {
+    const many = Array.from({ length: 100 }, (_, i) => ({ rank: i + 1, seller_id: `x${i}`, name: `Seller ${i + 1}`, revenue_cents: 1_000_000 - i, sales_count: 1, is_manual: false, has_account: true, email: null }));
+    handlers.get_admin_race_detail = () => ({ data: detail({ board: many, entries: [] }), error: null });
     await open();
-    tab("Histórico");
-    expect(await screen.findByText("Colocada no ar")).toBeInTheDocument();
-    expect(screen.getByText("Participante sem conta adicionado")).toBeInTheDocument();
-    expect(screen.getByText(/Motivo: Demonstração do lançamento/)).toBeInTheDocument();
+    const sheet = await openRace("Corrida Hotzfy");
+    expect(within(sheet).getByText(/Mostrando os 100 primeiros/)).toBeInTheDocument();
+    tab(sheet, /^Quem leva/);
+    expect(within(sheet).getByText(/Quem bateu uma meta fora dos 100 primeiros não aparece aqui/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/a lista copiada traz os 100/)).toBeInTheDocument();
   });
 
-  it("mostra erro com nova tentativa quando o detalhe de uma corrida falha", async () => {
+  it("mostra o histórico da corrida", async () => {
     await open();
-    handlers.get_admin_race_detail = () => ({ error: { message: "falhou" } });
-    fireEvent.click(screen.getByRole("button", { name: /Corrida de Dezembro/ }));
-    expect(await screen.findByText("Não foi possível carregar a corrida.")).toBeInTheDocument();
+    const sheet = await openRace("Corrida Hotzfy");
+    tab(sheet, /^Histórico/);
+    expect(within(sheet).getByText("Colocada no ar")).toBeInTheDocument();
+    expect(within(sheet).getByText("Participante sem conta adicionado")).toBeInTheDocument();
+    expect(within(sheet).getByText(/Motivo: Demonstração do lançamento/)).toBeInTheDocument();
   });
 });

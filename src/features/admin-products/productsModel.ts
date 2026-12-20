@@ -40,6 +40,7 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 const strOrNull = (v: unknown) => (typeof v === "string" && v ? v : null);
 const arr = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isObj) : []);
 const cls = (v: unknown): Classification => (v === "gray" || v === "black" ? v : "white");
+const numOrNull = (v: unknown) => (v == null ? null : num(v));
 /** `approved_at` só vale quando o servidor manda a chave; sem ela fica `undefined` (desconhecido). */
 const approvedAt = (r: Record<string, unknown>): string | null | undefined => ("approved_at" in r ? strOrNull(r.approved_at) : undefined);
 
@@ -51,6 +52,8 @@ export interface ProductItem {
   created_at: string; updated_at: string | null; deleted_at: string | null;
   seller_user_id: string; seller_name: string; seller_email: string | null;
   attempts: number; sales: number; gross: number; refunds: number; refunded: number; chargebacks: number;
+  /** Tentativas que já foram pagas (vendas + reembolsadas inteiras + chargebacks). `null` = o servidor não mandou. */
+  ever_paid: number | null;
 }
 export interface ProductsSummary { live: number; pending_review: number; active: number; draft: number; inactive: number; deleted: number }
 export interface ClassCounts { all: number; white: number; gray: number; black: number }
@@ -64,6 +67,7 @@ function parseItem(r: Record<string, unknown>): ProductItem {
     created_at: str(r.created_at), updated_at: strOrNull(r.updated_at), deleted_at: strOrNull(r.deleted_at),
     seller_user_id: str(r.seller_user_id), seller_name: str(r.seller_name) || str(r.seller_email) || "Seller sem nome", seller_email: strOrNull(r.seller_email),
     attempts: num(r.attempts), sales: num(r.sales), gross: num(r.gross), refunds: num(r.refunds), refunded: num(r.refunded), chargebacks: num(r.chargebacks),
+    ever_paid: numOrNull(r.ever_paid),
   };
 }
 
@@ -82,30 +86,59 @@ export interface ProductDetail {
   product: {
     id: string; name: string; description: string; price: number; status: string; classification: Classification; rejection_reason: string | null;
     approved_at?: string | null;
-    /** Oferta depois da compra: só quando o servidor manda os detalhes. */
+    /** Oferta depois da compra. `undefined` = o servidor não manda a chave; `null` = nada configurado. */
     upsell?: PostOffer | null; downsell?: PostOffer | null;
+    /** O que a conta do seller pode vender e o que o comprador vê (produto E conta). `undefined` = servidor antigo. */
+    account_methods?: MethodSet; buyer_methods?: MethodSet;
     image_url: string | null; checkout_url: string | null; created_at: string; updated_at: string | null; deleted_at: string | null; delivery_type: string | null;
     pix: boolean; card: boolean; boleto: boolean; timer: number | null; guarantee: boolean; address_required: boolean;
     affiliate_enabled: boolean; affiliate_commission: number; co_production_enabled: boolean; upsell_enabled: boolean; downsell_enabled: boolean;
   };
   seller: { user_id: string; name: string; email: string | null; phone: string | null; document_masked: string | null; account_status: string | null; products_total: number };
-  stats: { attempts: number; sales: number; gross: number; net: number; fees: number; pending: number; failed: number; refunds: number; refunded: number; chargebacks: number; chargeback_amount: number };
+  stats: { attempts: number; sales: number; gross: number; net: number; fees: number; pending: number; failed: number; refunds: number; refunded: number; chargebacks: number; chargeback_amount: number; ever_paid: number | null };
   methods: { method: string; count: number; gross: number }[];
   recent_sales: { id: string; amount: number; status: string; payment_method: string | null; created_at: string; buyer: string }[];
   bumps: { id: string; name: string; price: number; is_active: boolean }[];
   disputes: { total: number; open: number; amount: number; items: { id: string; type: string; status: string; amount: number; created_at: string }[] };
-  affiliate: { sales: number; commission: number };
+  /** Só vendas `approved` (igual à aba Afiliados); as estornadas vêm à parte. */
+  affiliate: { sales: number; commission: number; refunded_sales: number; reversed_commission: number };
   courses: { id: string; title: string; is_published: boolean }[];
   history: { id: string; action: string; created_at: string; admin_name: string | null; reason: string | null; from: string | null; to: string | null }[];
 }
 
-export interface PostOffer { name: string | null; price: number | null; url: string | null }
+export interface MethodSet { pix: boolean; card: boolean; boleto: boolean }
+const methodSet = (v: unknown): MethodSet | undefined => (isObj(v) ? { pix: v.pix === true, card: v.card === true, boleto: v.boleto === true } : undefined);
+
+/**
+ * Upsell/downsell como o servidor descreve (rodada 5). `shown` = o comprador vê de fato (ligado, tipo página ou popup,
+ * link https, produto no ar). O downsell não tem nome gravado: `name` vem sempre nulo.
+ */
+export interface PostOffer {
+  enabled: boolean; name: string | null; price: number | null; url: string | null; shown: boolean;
+  type: string | null; discount: number | null; delay: number | null;
+}
 const postOffer = (p: Record<string, unknown>, key: "upsell" | "downsell"): PostOffer | null | undefined => {
   const v = p[key];
   if (v === undefined) return undefined;
   if (!isObj(v)) return null;
-  return { name: strOrNull(v.name), price: v.price == null ? null : num(v.price), url: strOrNull(v.url) };
+  return {
+    enabled: v.enabled === true, name: key === "downsell" ? null : strOrNull(v.name), price: v.price == null ? null : num(v.price), url: strOrNull(v.url),
+    shown: v.shown === true, type: strOrNull(v.type), discount: v.discount == null ? null : num(v.discount), delay: v.delay == null ? null : num(v.delay),
+  };
 };
+
+/** Por que a oferta ligada não aparece para o comprador (a mesma regra do servidor, na ordem em que ela confere). */
+export function offerHiddenReason(kind: "upsell" | "downsell", o: PostOffer, upsell: PostOffer | null | undefined, live: boolean): string {
+  const https = !!o.url && /^https:\/\/\S+$/i.test(o.url) && o.url.length <= 2000;
+  if (kind === "upsell" && o.type !== "page" && o.type !== "popup") return "o tipo da oferta não é página nem popup";
+  if (!https) return o.url ? "o link não é https" : "falta o link da oferta";
+  if (kind === "downsell" && !upsell?.shown) return "só aparece quando o upsell aparece";
+  if (!live) return "o produto não está no ar";
+  return "o servidor não liberou a oferta";
+}
+
+/** Aprovação da lista e da ficha: `ever_paid` ÷ tentativas (null sem tentativa ou quando o servidor não manda). */
+export const productApproval = (x: { ever_paid: number | null; attempts: number }) => (x.ever_paid === null ? null : approvalRate(x.ever_paid, x.attempts));
 
 export function parseProductDetail(raw: unknown): ProductDetail {
   if (!isObj(raw) || !isObj(raw.product)) throw new Error("Resposta inesperada do servidor.");
@@ -116,6 +149,7 @@ export function parseProductDetail(raw: unknown): ProductDetail {
       id: str(p.id), name: str(p.name) || "Produto sem nome", description: str(p.description), price: num(p.price), status: str(p.status), classification: cls(p.classification),
       rejection_reason: strOrNull(p.rejection_reason), image_url: strOrNull(p.image_url), checkout_url: strOrNull(p.checkout_url),
       approved_at: approvedAt(p), upsell: postOffer(p, "upsell"), downsell: postOffer(p, "downsell"),
+      account_methods: methodSet(p.account_methods), buyer_methods: methodSet(p.buyer_methods),
       created_at: str(p.created_at), updated_at: strOrNull(p.updated_at), deleted_at: strOrNull(p.deleted_at), delivery_type: strOrNull(p.delivery_type),
       pix: p.pix === true, card: p.card === true, boleto: p.boleto === true, timer: p.timer == null ? null : num(p.timer),
       guarantee: p.guarantee === true, address_required: p.address_required === true,
@@ -126,12 +160,13 @@ export function parseProductDetail(raw: unknown): ProductDetail {
     stats: {
       attempts: num(st.attempts), sales: num(st.sales), gross: num(st.gross), net: num(st.net), fees: num(st.fees), pending: num(st.pending), failed: num(st.failed),
       refunds: num(st.refunds), refunded: num(st.refunded), chargebacks: num(st.chargebacks), chargeback_amount: num(st.chargeback_amount),
+      ever_paid: numOrNull(st.ever_paid),
     },
     methods: arr(raw.methods).map((m) => ({ method: str(m.method), count: num(m.count), gross: num(m.gross) })),
     recent_sales: arr(raw.recent_sales).map((t) => ({ id: str(t.id), amount: num(t.amount), status: str(t.status), payment_method: strOrNull(t.payment_method), created_at: str(t.created_at), buyer: str(t.buyer) })),
     bumps: arr(raw.bumps).map((b) => ({ id: str(b.id), name: str(b.name) || "Produto removido", price: num(b.price), is_active: b.is_active !== false })),
     disputes: { total: num(d.total), open: num(d.open), amount: num(d.amount), items: arr(d.items).map((x) => ({ id: str(x.id), type: str(x.type), status: str(x.status), amount: num(x.amount), created_at: str(x.created_at) })) },
-    affiliate: { sales: num(a.sales), commission: num(a.commission) },
+    affiliate: { sales: num(a.sales), commission: num(a.commission), refunded_sales: num(a.refunded_sales), reversed_commission: num(a.reversed_commission) },
     courses: arr(raw.courses).map((c) => ({ id: str(c.id), title: str(c.title) || "Curso sem título", is_published: c.is_published === true })),
     history: arr(raw.history).map((h) => {
       const det = isObj(h.details) ? h.details : {};

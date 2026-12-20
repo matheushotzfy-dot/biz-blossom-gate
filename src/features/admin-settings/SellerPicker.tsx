@@ -8,7 +8,7 @@ import { SELLER_SEARCH_MIN, parseSellers, type SellerHit } from "@/features/admi
 import { friendlyError } from "@/lib/friendlyError";
 
 /** Escolhe um seller por nome ou e-mail. A busca roda no servidor (`admin_search_sellers`), nunca numa lista carregada. */
-export function SellerPicker({ id, value, onChange, error }: { id: string; value: SellerHit | null; onChange: (s: SellerHit | null) => void; error?: string | null }) {
+export function SellerPicker({ id, value, onChange, error, label = "Seller", maxLength = 120 }: { id: string; value: SellerHit | null; onChange: (s: SellerHit | null) => void; error?: string | null; label?: string; maxLength?: number }) {
   const [term, setTerm] = useState("");
   const debounced = useDebouncedValue(term.trim());
   const ready = debounced.length >= SELLER_SEARCH_MIN;
@@ -26,7 +26,7 @@ export function SellerPicker({ id, value, onChange, error }: { id: string; value
   if (value) {
     return (
       <div>
-        <FieldLabel>Seller</FieldLabel>
+        <FieldLabel>{label}</FieldLabel>
         <div className="flex items-start justify-between gap-3 rounded-[16px] bg-accent/60 p-4 shadow-[inset_0_0_0_1px_hsl(var(--primary)/.35)]">
           <div className="min-w-0">
             <p className="truncate text-[14.5px] font-bold text-foreground">{value.name}</p>
@@ -39,10 +39,10 @@ export function SellerPicker({ id, value, onChange, error }: { id: string; value
   }
   return (
     <div>
-      <FieldLabel htmlFor={id}>Seller</FieldLabel>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <div className="relative">
         <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <input id={id} className="vp-field" style={{ paddingLeft: 42 }} autoComplete="off" value={term} onChange={(e) => setTerm(e.target.value)}
+        <input id={id} className="vp-field" style={{ paddingLeft: 42 }} autoComplete="off" value={term} maxLength={maxLength} onChange={(e) => setTerm(e.target.value.slice(0, maxLength))}
           placeholder="Nome ou e-mail do seller" aria-describedby={`${id}-msg`} aria-invalid={!!error} />
       </div>
       <div id={`${id}-msg`} aria-live="polite">

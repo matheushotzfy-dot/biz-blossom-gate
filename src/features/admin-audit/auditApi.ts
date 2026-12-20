@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { callRpc } from "@/features/admin-errors/errorsApi";
 import { downloadCsv } from "@/features/admin-tools/toolsApi";
-import { EXPORT_MAX, EXPORT_PAGE, periodDays, parseAuditPage, type AuditFilters, type AuditItem } from "./auditModel";
+import { EXPORT_MAX, EXPORT_PAGE, periodDays, parseAuditPage, searchArg, type AuditFilters, type AuditItem } from "./auditModel";
 
 export { callRpc, downloadCsv };
 
@@ -23,7 +23,7 @@ export function pageArgs(f: AuditFilters): Record<string, unknown> {
     _days: periodDays(f.period),
     _actor: f.actor,
     _entity: f.entity,
-    _search: f.search.trim() || null,
+    _search: searchArg(f.search) || null,
     _only_sensitive: f.sensitive,
   };
 }

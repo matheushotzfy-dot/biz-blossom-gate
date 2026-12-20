@@ -49,7 +49,7 @@ export function CreateDialog({ open, onClose }: { open: boolean; onClose: () => 
       }}>
       <div className="cr-fields">
         <div>
-          <SellerPicker id="referral-seller" value={seller} onChange={setSeller} error={touched ? problems.seller ?? null : null} />
+          <SellerPicker id="referral-seller" label="Quem indicou" value={seller} onChange={setSeller} error={touched ? problems.seller ?? null : null} />
           {!seller && <FieldHint>Quem indicou: a conta que recebe a recompensa.</FieldHint>}
         </div>
 

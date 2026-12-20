@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Flag, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -7,8 +7,8 @@ import { DialogBody, DialogError, DialogFoot, DialogHead, FormField, dialogBox }
 import { useSensitiveConfirm } from "@/features/admin-finance/useSensitiveConfirm";
 import { friendlyError } from "@/lib/friendlyError";
 import { AssetField } from "./AssetField";
-import { callRpc } from "./raceApi";
-import { LIMITS, fromSpInput, raceErrors, raceNeedsPassword, toSpInput, type RaceForm, type RaceItem } from "./raceModel";
+import { callRpc, useAssetUploads } from "./raceApi";
+import { LIMITS, fromSpInput, raceDates, raceErrors, raceNeedsPassword, toSpInput, type RaceForm, type RaceItem } from "./raceModel";
 
 const DAY = 86_400_000;
 
@@ -24,18 +24,30 @@ const fromRace = (r: RaceItem): RaceForm => ({
   title: r.title, description: r.description, starts: toSpInput(r.starts_at), ends: toSpInput(r.ends_at), banner_url: r.banner_url ?? "", logo_url: r.logo_url ?? "",
 });
 
-/** Criar ou editar uma corrida. A corrida nova nasce oculta: os sellers só veem depois de "Colocar no ar". */
+/**
+ * Criar ou editar uma corrida. A corrida nova nasce oculta: os sellers só veem depois de "Colocar no ar".
+ * O banner não é mais pedido: a página da corrida do seller não o mostra (o valor gravado é mantido).
+ */
 export function RaceDialog({ race, open, onClose, onDone }: { race: RaceItem | null; open: boolean; onClose: () => void; onDone: (id: string) => void }) {
   const creating = race === null;
   const sensitive = useSensitiveConfirm("Confirme sua senha");
   const [f, setF] = useState<RaceForm>(defaultForm);
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const uploads = useAssetUploads();
+  // Preenche só na abertura: o objeto `race` troca de referência quando outra pessoa mexe na corrida e zerava o que estava sendo digitado.
+  const raceAtOpen = useRef(race);
+  raceAtOpen.current = open ? raceAtOpen.current : race;
+  const base = raceAtOpen.current;
 
   useEffect(() => {
     if (!open) return;
-    setF(race ? fromRace(race) : defaultForm()); setTouched(false); setServerError(null);
-  }, [open, race]);
+    raceAtOpen.current = race;
+    setF(race ? fromRace(race) : defaultForm()); setTouched(false); setServerError(null); uploads.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const close = () => { uploads.cancelled(); onClose(); };
 
   const errors = raceErrors(f);
   const err = (k: keyof RaceForm) => (touched ? errors[k] ?? null : null);
@@ -43,20 +55,25 @@ export function RaceDialog({ race, open, onClose, onDone }: { race: RaceItem | n
 
   const save = useMutation({
     mutationFn: async () => {
+      const dates = raceDates(base, f);
       const out = await callRpc("admin_save_race", {
-        _id: race?.id ?? null, _title: f.title.trim(), _description: f.description.trim(), _starts_at: fromSpInput(f.starts), _ends_at: fromSpInput(f.ends),
+        _id: base?.id ?? null, _title: f.title.trim(), _description: f.description.trim(), _starts_at: dates.starts, _ends_at: dates.ends,
         _banner_url: f.banner_url.trim() || null, _logo_url: f.logo_url.trim() || null,
       });
-      return (out as { id?: string } | null)?.id ?? race?.id ?? "";
+      return (out as { id?: string } | null)?.id ?? base?.id ?? "";
     },
-    onSuccess: (id) => { toast.success(creating ? "Corrida criada, oculta. Coloque no ar quando estiver pronta." : "Corrida salva."); onDone(id); onClose(); },
+    onSuccess: (id) => {
+      uploads.saved([f.banner_url, f.logo_url], [base?.banner_url, base?.logo_url]);
+      toast.success(creating ? "Corrida criada, oculta. Coloque no ar quando estiver pronta." : "Corrida salva.");
+      onDone(id); onClose();
+    },
     onError: (e) => setServerError(friendlyError(e, "Não foi possível salvar a corrida. Nada mudou.")),
   });
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault(); setTouched(true); setServerError(null);
     if (Object.keys(errors).length > 0) return;
-    if (raceNeedsPassword(race, f)) {
+    if (raceNeedsPassword(base, f)) {
       sensitive.confirm("Mudar o início ou o fim de uma corrida que já começou muda quais vendas contam e, com isso, quem vence.", async () => { await save.mutateAsync().catch(() => undefined); });
       return;
     }
@@ -64,7 +81,7 @@ export function RaceDialog({ race, open, onClose, onDone }: { race: RaceItem | n
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o && !save.isPending) onClose(); }}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o && !save.isPending) close(); }}>
       <DialogContent className={dialogBox("lg")}>
         <DialogHead icon={<Flag className="h-5 w-5" />} title={creating ? "Nova corrida" : "Editar corrida"}
           subtitle={creating ? "Nasce oculta: os sellers só veem depois que você colocar no ar." : "Início e fim valem no horário de Brasília."} />
@@ -84,18 +101,16 @@ export function RaceDialog({ race, open, onClose, onDone }: { race: RaceItem | n
                 <input id="race-ends" type="datetime-local" className="vp-field tabular-nums" value={f.ends} onChange={set("ends")} aria-invalid={err("ends") ? true : undefined} />
               </FormField>
             </div>
-            {creating ? (
-              <p className="rounded-[12px] bg-muted/40 px-4 py-3 text-[13px] leading-relaxed text-muted-foreground">Depois de criar a corrida, edite para enviar o banner e o logo.</p>
+            {creating || !base ? (
+              <p className="text-[13px] leading-relaxed text-muted-foreground">O logo se envia depois de criar a corrida, em Editar corrida.</p>
             ) : (
-              <div className="space-y-5">
-                <AssetField id="race-banner" label="Banner" raceId={race.id} kind="banner" value={f.banner_url} onChange={(u) => setF((p) => ({ ...p, banner_url: u }))} />
-                <AssetField id="race-logo" label="Logo" raceId={race.id} kind="logo" value={f.logo_url} onChange={(u) => setF((p) => ({ ...p, logo_url: u }))} />
-              </div>
+              <AssetField id="race-logo" label="Logo" raceId={base.id} kind="logo" value={f.logo_url} hint="Aparece no topo da corrida para os sellers. PNG, JPG, WebP ou GIF, até 5 MB."
+                onUploaded={uploads.track} onChange={(u) => setF((p) => ({ ...p, logo_url: u }))} />
             )}
           </DialogBody>
           {serverError && <DialogError>{serverError}</DialogError>}
           <DialogFoot>
-            <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose} disabled={save.isPending}>Cancelar</button>
+            <button type="button" className="vp-ghost !h-12 justify-center" onClick={close} disabled={save.isPending}>Cancelar</button>
             <button type="submit" className="vp-cta !h-12 justify-center sm:min-w-[150px]" disabled={save.isPending}>
               {save.isPending ? <><Loader2 className="h-4 w-4 animate-spin" /> Salvando…</> : creating ? "Criar corrida" : "Salvar corrida"}
             </button>

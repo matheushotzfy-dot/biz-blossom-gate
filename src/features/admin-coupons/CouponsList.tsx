@@ -1,13 +1,13 @@
 import { IdentityCell, MoneyCell, StatusBadge, money, type Column } from "@/features/admin-ui";
 import { NumCell, kitTone, plural } from "@/features/admin-products/catalog";
-import { discountLabel, expiryLabel, isFullDiscount, stateInfo, usesLabel, type CouponItem } from "./couponsModel";
+import { discountLabel, expiryLabel, stateInfo, usesLabel, zeroesPrice, type CouponItem } from "./couponsModel";
 
 /** Situação: etiqueta e uma linha (cupom que zera o preço, motivo da pausa da equipe ou validade). */
 export function CouponStateCell({ c }: { c: CouponItem }) {
   const st = stateInfo(c.state);
   const expiry = expiryLabel(c);
   const note = c.state === "held" && c.hold_reason ? { text: `Motivo: ${c.hold_reason}`, tone: undefined }
-    : isFullDiscount(c) && c.state === "active" ? { text: "100%: o preço cai para R$ 0,01", tone: "warn" as const }
+    : zeroesPrice(c) && c.state === "active" ? { text: "A venda sai por R$ 0,01", tone: "warn" as const }
       : expiry ? { text: expiry, tone: undefined } : null;
   return (
     <span className="cat-state">

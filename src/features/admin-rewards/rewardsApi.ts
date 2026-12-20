@@ -1,4 +1,5 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { parseTiers, type TierItem } from "./rewardsModel";
 import { supabase } from "@/integrations/supabase/client";
 
 export const REWARDS_KEY = ["admin-rewards"] as const;
@@ -29,3 +30,13 @@ export const setClaim = (a: SetClaimArgs) =>
   callRpc("admin_set_reward_claim", {
     _id: a.id, _status: a.status ?? null, _carrier: a.carrier ?? null, _code: a.code ?? null, _url: a.url ?? null, _message: a.message ?? null,
   });
+
+/** As peças (`get_admin_award_tiers`): a visão Peças e os números dela leem a mesma consulta. */
+export function useTiers(enabled = true): UseQueryResult<TierItem[]> {
+  return useQuery({
+    queryKey: [...TIERS_KEY],
+    enabled,
+    queryFn: async () => parseTiers(await callRpc("get_admin_award_tiers")),
+    placeholderData: keepPreviousData,
+  });
+}

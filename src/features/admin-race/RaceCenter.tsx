@@ -1,36 +1,53 @@
 import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Banknote, Flag, Loader2, Plus, Timer, Users } from "lucide-react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Flag, Plus } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
-import { ToneTag } from "@/features/admin-products/parts";
+import {
+  AdminButton, AdminPage, DataTable, EmptyState, Notice, ResultCount, SearchInput, Stat, StatRow, Toolbar, ViewTabs, count, money, useLastValue,
+} from "@/features/admin-ui";
+import { LIST_REFRESH_MS, SEARCH_MAX, forgetItem, matchesSearch, niceError, useClock } from "@/features/admin-corridas/shared";
 import { uniqueChannelName } from "@/lib/realtime";
-import { cn } from "@/lib/utils";
-import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
-import { RaceDetail } from "./RaceDetail";
 import { RaceDialog } from "./RaceDialog";
-import { LIST_KEY, callRpc, useRefreshRace } from "./raceApi";
-import { brl0, heroStatus, parseRaces, phaseLine, plural, raceTag, shortDate } from "./raceModel";
+import { RaceSheet } from "./RaceSheet";
+import { DETAIL_KEY, LIST_KEY, callRpc, useRefreshRace } from "./raceApi";
+import { raceCardMeta, raceColumns, raceRowLabel, raceRowTone } from "./raceColumns";
+import { heroStatus, matchesView, parseRaces, plural, timeLeft, type RaceItem, type RaceView } from "./raceModel";
 
 /** Corridas de faturamento: criar, colocar no ar, ranking, prêmios e quem leva cada um. Só administrador. */
 export default function RaceCenter({ isAdmin = true }: { isAdmin?: boolean }) {
-  if (!isAdmin) return <PremiumEmpty icon={Flag} title="A gestão das corridas é do administrador" subtitle="Peça ao administrador para acompanhar as corridas." />;
+  if (!isAdmin) {
+    return (
+      <AdminPage title="Corridas" refresh={false}>
+        <EmptyState icon={Flag} title="A gestão das corridas é do administrador" text="Peça ao administrador para acompanhar as corridas." />
+      </AdminPage>
+    );
+  }
   return <Center />;
 }
 
-function Center() {
-  const refresh = useRefreshRace();
-  const [selected, setSelected] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
+const VIEWS: Array<{ value: RaceView; label: string }> = [
+  { value: "all", label: "Todas" }, { value: "running", label: "Em andamento" }, { value: "upcoming", label: "Agendadas" }, { value: "ended", label: "Encerradas" },
+];
 
+function Center() {
+  const qc = useQueryClient();
+  const refresh = useRefreshRace();
+  const now = useClock();
+  const [view, setView] = useState<RaceView>("all");
+  const [search, setSearch] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const shownId = useLastValue(openId);
+
+  // A lista também relê a cada minuto: as vendas mudam participantes e faturamento sem passar pelo realtime (bug B3).
   const q = useQuery({
     queryKey: [...LIST_KEY],
     queryFn: async () => parseRaces(await callRpc("get_admin_races")),
     placeholderData: keepPreviousData,
+    refetchInterval: LIST_REFRESH_MS,
   });
 
-  // outra pessoa da equipe mexeu, ou uma venda mudou o ranking: atualiza, mas espera a rajada passar
+  // outra pessoa da equipe mexeu na corrida, num prêmio ou num valor fixo: atualiza, mas espera a rajada passar
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const bump = () => { clearTimeout(timer); timer = setTimeout(refresh, 800); };
@@ -45,68 +62,68 @@ function Center() {
 
   const items = useMemo(() => q.data?.items ?? [], [q.data]);
   const live = items.find((r) => r.is_live) ?? null;
-  const currentId = selected && items.some((r) => r.id === selected) ? selected : (live?.id ?? items[0]?.id ?? null);
-  const n = (v?: number) => (v === undefined ? "—" : v.toLocaleString("pt-BR"));
-  const pending = q.isError ? "Indisponível" : "Carregando…";
-  const loaded = !!q.data;
-  const tag = live ? raceTag(live) : null;
+  const rows = items.filter((r) => matchesView(r, view, now) && matchesSearch(r.title, search));
+  const counts = q.data ? Object.fromEntries(VIEWS.map((v) => [v.value, items.filter((r) => matchesView(r, v.value, now)).length])) : null;
+  const filtered = view !== "all" || !!search.trim();
+  const clear = () => { setView("all"); setSearch(""); };
+  const dash = q.isError ? "Indisponível" : "Carregando";
+  const left = live ? timeLeft(live, now) : null;
+  const seed: RaceItem | null = items.find((r) => r.id === shownId) ?? null;
+
+  const onDeleted = (id: string) => {
+    setOpenId(null);
+    forgetItem(qc, LIST_KEY, DETAIL_KEY, id);
+    void qc.invalidateQueries({ queryKey: LIST_KEY });
+  };
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader eyebrow="Conteúdo" title="Corridas" status={heroStatus(q.data, q.isError)}
-        subtitle="A disputa de faturamento que os sellers veem em Premiações: período, prêmios, ranking e quem leva cada prêmio." />
-
-      <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={Timer} label="Corrida no ar" value={loaded ? (tag ? tag.label : "Nenhuma") : "—"} tone={tag?.tone === "warning" ? "warning" : tag?.tone === "success" ? "success" : undefined}
-          sub={loaded ? (live ? `${live.title}, ${phaseLine(live).toLowerCase()}` : "os sellers não veem corrida") : pending} />
-        <PremiumMetric icon={Users} label="Participantes reais" value={n(live?.participants)} sub={loaded ? (live ? "com venda paga no período" : "—") : pending} />
-        <PremiumMetric icon={Banknote} label="Faturamento no período" value={live ? brl0(live.revenue_cents) : "—"} sub={loaded ? (live ? plural(live.sales, "venda paga", "vendas pagas") : "—") : pending} />
-        <PremiumMetric icon={AlertTriangle} label="Participantes sem conta" value={n(live?.fictional)} tone={live && live.fictional > 0 ? "warning" : undefined}
-          sub={loaded ? (live ? (live.fictional > 0 ? "aparecem como pessoas reais" : "nenhum no ranking") : "—") : pending} />
-      </PremiumMetricGrid>
-
-      {q.isError && !q.data ? (
-        <PremiumPanel><ErrorBlock title="Não foi possível carregar as corridas." error={q.error} onRetry={() => void q.refetch()} /></PremiumPanel>
-      ) : q.isPending ? (
-        <PremiumPanel><p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando as corridas…</p></PremiumPanel>
-      ) : items.length === 0 ? (
-        <PremiumPanel>
-          <PremiumEmpty icon={Flag} title="Nenhuma corrida criada" subtitle="A corrida nasce oculta; você coloca no ar quando o ranking e os prêmios estiverem prontos." />
-          <div className="-mt-6 pb-4 text-center"><button type="button" className="vp-cta !h-11 gap-1.5 !px-5" onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" aria-hidden /> Criar a primeira corrida</button></div>
-        </PremiumPanel>
-      ) : (
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
-          <PremiumPanel title="Corridas" icon={Flag} action={<button type="button" className="vp-ghost !h-9 gap-1.5 !px-3 !text-[13px]" onClick={() => setCreateOpen(true)}><Plus className="h-3.5 w-3.5" aria-hidden /> Nova corrida</button>}>
-            <ul className="-m-2 space-y-1" aria-label="Corridas">
-              {items.map((r) => {
-                const t = raceTag(r);
-                const on = r.id === currentId;
-                return (
-                  <li key={r.id}>
-                    <button type="button" onClick={() => setSelected(r.id)} aria-current={on ? "true" : undefined}
-                      style={on ? { boxShadow: "inset 0 0 0 1.5px hsl(var(--primary))" } : undefined}
-                      className={cn("flex w-full flex-col gap-1 rounded-[14px] px-3.5 py-3 text-left transition-colors hover:bg-muted/40", on && "bg-primary/5")}>
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[14.5px] font-semibold text-foreground">{r.title}</span>
-                        <ToneTag tone={t.tone}>{t.label}</ToneTag>
-                      </span>
-                      <span className="text-[12.5px] text-muted-foreground">{shortDate(r.starts_at)} a {shortDate(r.ends_at)}</span>
-                      <span className="text-[12.5px] text-muted-foreground">
-                        {plural(r.prizes, "prêmio", "prêmios")}, {plural(r.participants, "participante", "participantes")}
-                        {r.fictional > 0 && <span className="font-semibold text-warning">, {plural(r.fictional, "sem conta", "sem conta")}</span>}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </PremiumPanel>
-
-          {currentId && <RaceDetail key={currentId} id={currentId} onDeleted={() => setSelected(null)} onSaved={(id) => { setSelected(id); refresh(); }} />}
-        </div>
+    <AdminPage title="Corridas" badge={heroStatus(q.data, q.isError, now)}
+      description="A disputa de faturamento que os sellers veem em Premiações: período, prêmios e ranking."
+      actions={<AdminButton variant="primary" icon={Plus} onClick={() => setCreateOpen(true)}>Nova corrida</AdminButton>}>
+      {q.data && !live && items.length > 0 ? (
+        <Notice tone="info">Nenhuma corrida no ar: os sellers não veem corrida em Premiações.</Notice>
+      ) : (q.data?.items.length ?? 1) > 0 && (
+        <StatRow cols={4} label="Corrida no ar">
+          <Stat label="Tempo restante" value={left ? left.value : "—"} tone={left?.tone ?? "neutral"} hint={live ? live.title : dash}
+            onClick={live ? () => setOpenId(live.id) : undefined} actionLabel="Abrir a corrida no ar" />
+          <Stat label="Participantes" value={live ? count(live.participants) : "—"} hint={live ? "Com venda paga no período" : dash} />
+          <Stat label="Faturamento no período" value={live ? money(live.revenue_cents / 100) : "—"} hint={live ? plural(live.sales, "venda paga", "vendas pagas") : dash} />
+          <Stat label="Sem conta no ranking" value={live ? count(live.fictional) : "—"} tone={live && live.fictional > 0 ? "warn" : "neutral"}
+            hint={live ? (live.fictional > 0 ? "Os sellers veem como pessoas reais" : "Ninguém") : dash} />
+        </StatRow>
       )}
 
-      <RaceDialog race={null} open={createOpen} onClose={() => setCreateOpen(false)} onDone={(id) => { setSelected(id); refresh(); }} />
-    </div>
+      <ViewTabs<RaceView> label="Fase das corridas" value={view} onChange={setView} panelId="race-lista"
+        tabs={VIEWS.map((v) => ({ value: v.value, label: v.label, count: counts ? counts[v.value] : null }))} />
+
+      <Toolbar end={<>
+        {filtered && <AdminButton variant="quiet" size="sm" onClick={clear}>Limpar filtros</AdminButton>}
+        {q.data && <ResultCount>{plural(rows.length, "corrida", "corridas")}</ResultCount>}
+      </>}>
+        <SearchInput label="Buscar corrida" placeholder="Nome da corrida" value={search} onChange={(v) => setSearch(v.slice(0, SEARCH_MAX))} />
+      </Toolbar>
+
+      <div id="race-lista" role="tabpanel" aria-label="Lista de corridas">
+        <DataTable<RaceItem>
+          caption="Corridas"
+          columns={raceColumns(now)}
+          rows={rows}
+          rowKey={(r) => r.id}
+          onRowClick={(r) => setOpenId(r.id)}
+          rowLabel={raceRowLabel}
+          cardMeta={(r) => raceCardMeta(r, now)}
+          rowTone={(r) => raceRowTone(r, now)}
+          loading={q.isPending}
+          error={q.isError && !q.data ? { title: "Não foi possível carregar as corridas.", text: niceError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch(), retrying: q.isFetching } : null}
+          empty={filtered
+            ? <EmptyState icon={Flag} title="Nenhuma corrida com esses filtros" text="Mude a fase ou a busca." action={{ label: "Limpar filtros", onClick: clear }} />
+            : <EmptyState icon={Flag} title="Nenhuma corrida criada" text="A corrida nasce oculta; você coloca no ar quando o ranking e os prêmios estiverem prontos." action={{ label: "Criar a primeira corrida", onClick: () => setCreateOpen(true) }} />}
+          footer={items.length >= 100 ? <span className="co-lede">Mostrando as 100 corridas mais recentes.</span> : undefined}
+        />
+      </div>
+
+      {shownId && <RaceSheet key={shownId} id={shownId} open={openId === shownId} seed={seed} now={now} onClose={() => setOpenId(null)} onDeleted={onDeleted} />}
+      <RaceDialog race={null} open={createOpen} onClose={() => setCreateOpen(false)} onDone={(id) => { refresh(); if (id) setOpenId(id); }} />
+    </AdminPage>
   );
 }

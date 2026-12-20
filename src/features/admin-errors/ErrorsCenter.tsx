@@ -1,34 +1,33 @@
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CheckCheck, Clock, Loader2, Search, Trash2, Users, X } from "lucide-react";
+import { Bug, CheckCheck } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import AdminPager from "@/components/admin/AdminPager";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { useConfirm } from "@/components/seller-ui/confirm";
-import { ErrorBlock } from "@/features/admin-antifraud/BlacklistPanel";
+import {
+  AdminButton, AdminPage, DataTable, EmptyState, FilterSelect, Notice, Pager, ResultCount, RowMenu, SearchInput, Stat, StatRow, Toolbar, ViewTabs,
+  count, type BadgeSpec, type FilterOption,
+} from "@/features/admin-ui";
 import { useDebouncedValue } from "@/features/admin-antifraud/antifraudModel";
-import { Chip } from "@/features/admin-settings/Chip";
+import { plural } from "@/features/admin-sistema/parts";
 import { friendlyError } from "@/lib/friendlyError";
 import { uniqueChannelName } from "@/lib/realtime";
-import { PremiumEmpty, PremiumMetric, PremiumMetricGrid, PremiumPanel, PremiumSegmented } from "@/pages/admin/tabs/AdminPremium";
 import { DeleteDialog } from "./DeleteDialog";
 import { ERRORS_KEY, callRpc, useRefreshErrors, useSetResolved } from "./errorsApi";
-import { ErrorsCards, ErrorsTable } from "./ErrorsList";
+import { errorCardMeta, errorColumns, errorRowLabel, errorRowTone } from "./ErrorsList";
 import { ErrorSheet } from "./ErrorSheet";
 import {
-  AREAS, PAGE_SIZE, STATUS_PILLS, agoLabel, areaInfo, dayLabel, parseErrorsPage, resolveAllText, sizeLabel,
+  AREAS, PAGE_SIZE, STATUS_PILLS, dayLabel, oldScopePossible, openAgeLabel, parseErrorsPage, resolveAllText, sizeLabel,
   type AreaFilter, type ErrItem, type StatusFilter,
 } from "./errorsModel";
 
-/** Erros que o site mostrou para vendedores, alunos e compradores. Só administrador. */
-export default function ErrorsCenter({ isAdmin = true }: { isAdmin?: boolean }) {
-  if (!isAdmin) return <PremiumEmpty icon={AlertTriangle} title="Os erros do site são do administrador" subtitle="Peça ao administrador para revisar um erro." />;
-  return <Center />;
-}
+/** Sem realtime garantido (a tabela pode não estar na publicação), a lista se relê sozinha a cada 30 s. */
+export const ERRORS_REFRESH_MS = 30_000;
 
-function Center() {
+const AREA_OPTIONS: FilterOption<AreaFilter>[] = [{ value: "all", label: "Todas as partes" }, ...AREAS.map((a) => ({ value: a.value as AreaFilter, label: a.label }))];
+
+/** Erros que o site mostrou para vendedores, alunos e compradores. Só administrador (a casca só monta para admin). */
+export default function ErrorsCenter(_props: { isAdmin?: boolean }) {
   const refresh = useRefreshErrors();
   const set = useSetResolved();
   const confirm = useConfirm();
@@ -45,6 +44,15 @@ function Center() {
     queryKey: [...ERRORS_KEY, status, area, debounced, page],
     queryFn: async () => parseErrorsPage(await callRpc("get_admin_error_logs_page", { _status: status, _area: area === "all" ? null : area, _search: debounced || null, _page: page, _page_size: PAGE_SIZE })),
     placeholderData: keepPreviousData,
+    refetchInterval: ERRORS_REFRESH_MS,
+  });
+
+  /* Quantos abertos "Resolver abertos" vai atingir: os abertos da parte escolhida, sem a busca (a RPC de resolver só filtra por parte). */
+  const openQ = useQuery({
+    queryKey: [...ERRORS_KEY, "open-count", area],
+    enabled: area !== "all",
+    queryFn: async () => parseErrorsPage(await callRpc("get_admin_error_logs_page", { _status: "open", _area: area, _search: null, _page: 1, _page_size: 1 })).summary.open,
+    refetchInterval: ERRORS_REFRESH_MS,
   });
 
   useEffect(() => {
@@ -59,33 +67,27 @@ function Center() {
   const total = q.data?.total ?? 0;
   const s = q.data?.summary;
   const prog = q.data?.program ?? null;
-  const areaCounts = q.data?.areas ?? {};
   const seed: ErrItem | null = useMemo(() => items.find((i) => i.id === openId) ?? null, [items, openId]);
 
   // resolver o último erro de uma página deixa a página vazia: volta para a primeira
   useEffect(() => { if (q.data && q.data.items.length === 0 && page > 1) setPage(1); }, [q.data, page]);
 
-  const filtersActive = status !== "open" || area !== "all" || !!debounced;
-  const clear = () => { setStatus("open"); setArea("all"); setSearch(""); setPage(1); };
-  const n = (v?: number) => (v === undefined ? "—" : v.toLocaleString("pt-BR"));
-  const pending = q.isError ? "Indisponível" : "Carregando…";
+  const filtersActive = area !== "all" || !!debounced;
+  const clear = () => { setArea("all"); setSearch(""); setPage(1); };
+  const dash = q.isError ? "Indisponível" : "Carregando";
 
-  const heroStatus = !prog ? (q.isError ? { tone: "destructive" as const, label: "Não foi possível carregar" } : { tone: "neutral" as const, label: "Carregando…" })
-    : prog.open > 0 ? { tone: "warning" as const, label: `${prog.open.toLocaleString("pt-BR")} ${prog.open === 1 ? "erro aberto" : "erros abertos"}`, pulse: true }
-      : prog.total === 0 ? { tone: "neutral" as const, label: "Nenhum erro registrado" }
-        : { tone: "success" as const, label: "Nenhum erro aberto" };
+  /* Abertos que o botão vai resolver: todos do site, ou os da parte escolhida (consulta própria). */
+  const openTarget: number | null = area === "all" ? (prog ? prog.open : null) : openQ.data ?? null;
+  const canResolveAll = openTarget !== null && openTarget > 0;
 
-  const pills = useMemo(() => STATUS_PILLS.map((p) => ({ ...p, label: s ? `${p.label} · ${s[p.value].toLocaleString("pt-BR")}` : p.label })), [s]);
-  // só as partes do site que têm erro nesta visão (mais a escolhida, para ela poder ser desligada)
-  const areaChips = useMemo(() => AREAS.filter((a) => (areaCounts[a.value] ?? 0) > 0 || a.value === area), [areaCounts, area]);
-
-  const noOpenHere = status === "open" && area !== "all" && (areaCounts[area] ?? 0) === 0;
-  const canResolveAll = !!prog && prog.open > 0 && !noOpenHere;
+  const badge: BadgeSpec | null = !prog ? (q.isError ? { tone: "bad", label: "Não foi possível carregar" } : null)
+    : prog.open > 0 ? { tone: "warn", label: plural(prog.open, "erro aberto", "erros abertos") }
+      : prog.total === 0 ? null : { tone: "good", label: "Nenhum erro aberto" };
 
   const resolveAll = async () => {
     const ok = await confirm.ask({
-      title: resolveAllText(area, prog?.open ?? 0), tone: "warning", icon: <CheckCheck className="h-5 w-5" />, confirmLabel: "Marcar como resolvidos",
-      description: "Isso só marca os erros como vistos, não corrige a causa de nenhum. Se um deles voltar a acontecer, ele reabre sozinho. Fica na auditoria.",
+      title: resolveAllText(area, openTarget), tone: "warning", icon: <CheckCheck className="h-5 w-5" />, confirmLabel: "Marcar como resolvidos",
+      description: `${debounced ? "A busca não entra: vale para todos os abertos" + (area === "all" ? " do site" : " desta parte") + ". " : ""}Isso só marca os erros como vistos, não corrige a causa de nenhum. Se um deles voltar a acontecer, ele reabre sozinho. Fica na auditoria.`,
     });
     if (!ok) return;
     setResolvingAll(true);
@@ -98,94 +100,82 @@ function Center() {
     finally { setResolvingAll(false); }
   };
 
+  const columns = useMemo(() => errorColumns({
+    onToggle: (r) => set.mutate({ id: r.id, resolved: !r.resolved }),
+    busyId: set.isPending ? set.variables?.id ?? null : null,
+  }), [set]);
+
+  const tabs = STATUS_PILLS.map((p) => ({ value: p.value, label: p.label, count: s ? s[p.value] : null }));
+
+  const empty = filtersActive
+    ? <EmptyState icon={Bug} title="Nenhum erro bate com esses filtros" text="Troque a parte do site ou a busca." action={{ label: "Limpar filtros", onClick: clear }} />
+    : status === "open" && prog && prog.total > 0
+      ? <EmptyState icon={CheckCheck} title="Nenhum erro aberto" text="Tudo o que o site registrou já foi resolvido. Se um erro voltar a acontecer, ele aparece aqui de novo." action={{ label: "Ver resolvidos", onClick: () => { setStatus("resolved"); setPage(1); } }} />
+      : status === "resolved" && prog && prog.total > 0
+        ? <EmptyState icon={CheckCheck} title="Nenhum erro resolvido" text="Os erros que alguém marcar como resolvidos aparecem aqui." />
+        : <EmptyState icon={CheckCheck} title="Nenhum erro registrado ainda" text="Quando uma tela do site quebrar para alguém, o erro aparece aqui." />;
+
   return (
-    <div className="space-y-5 animate-fade-in">
-      <AdminPageHeader eyebrow="Sistema" title="Error Logs" status={heroStatus}
-        subtitle="Erros que o site mostrou para vendedores, alunos e compradores. O mesmo erro repetido vira uma linha só, com a contagem de vezes, e um erro resolvido que volta a acontecer reabre sozinho." />
+    <AdminPage
+      title="Erros do site"
+      description="Erros que o navegador registrou. O mesmo erro repetido vira uma linha só."
+      badge={badge}
+      actions={<>
+        <RowMenu label="Mais ações dos erros" items={[
+          { label: "Apagar erros resolvidos", danger: true, disabled: !prog || prog.resolved === 0, onSelect: () => setDeleting(true) },
+        ]} />
+        <AdminButton variant="primary" icon={CheckCheck} busy={resolvingAll} disabled={!canResolveAll} onClick={() => void resolveAll()}>
+          {openTarget !== null && openTarget > 0 && area !== "all" ? `Resolver ${count(openTarget)} abertos` : "Resolver abertos"}
+        </AdminButton>
+      </>}
+    >
+      <StatRow cols={4} label="Números dos erros">
+        <Stat label="Abertos" value={prog ? count(prog.open) : "—"} tone={prog && prog.open > 0 ? "warn" : "neutral"}
+          hint={prog ? (prog.open > 0 ? plural(prog.occurrences_open, "ocorrência", "ocorrências") : "Nenhum aberto") : dash} />
+        <Stat label="Na última hora" value={prog ? count(prog.seen_last_hour) : "—"} hint={prog ? `${count(prog.seen_today)} hoje` : dash} />
+        <Stat label="Contas afetadas" value={prog ? count(prog.affected_users) : "—"} hint={prog ? "No mínimo" : dash} />
+        <Stat label="Aberto há mais tempo" value={prog?.oldest_open ? openAgeLabel(prog.oldest_open) : "—"}
+          hint={prog ? (prog.oldest_open ? `Desde ${dayLabel(prog.oldest_open)}` : "Nada aberto") : dash} />
+      </StatRow>
 
-      <PremiumMetricGrid cols={4}>
-        <PremiumMetric icon={AlertTriangle} label="Abertos" value={n(prog?.open)} tone={prog && prog.open > 0 ? "warning" : prog ? "success" : undefined}
-          sub={prog ? (prog.open > 0 ? `${prog.occurrences_open.toLocaleString("pt-BR")} ocorrências` : "nenhum aberto") : pending} />
-        <PremiumMetric icon={Clock} label="Na última hora" value={n(prog?.seen_last_hour)} tone={prog && prog.seen_last_hour > 0 ? "info" : undefined}
-          sub={prog ? `hoje: ${prog.seen_today.toLocaleString("pt-BR")}` : pending} />
-        <PremiumMetric icon={Users} label="Contas afetadas" value={n(prog?.affected_users)} sub={prog ? "no mínimo" : pending} />
-        <PremiumMetric icon={AlertTriangle} label="Aberto há mais tempo" value={prog ? (prog.oldest_open ? agoLabel(prog.oldest_open) : "—") : "—"}
-          sub={prog ? (prog.oldest_open ? `desde ${dayLabel(prog.oldest_open)}` : "nada aberto") : pending} />
-      </PremiumMetricGrid>
+      <Notice tone="info" details={<>
+        Só chegam aqui erros que o navegador captura: tela que quebrou e erro no código da página. Falhas de pagamento e erros das funções do servidor não são gravados aqui. Quem não estava logado aparece como visitante.
+        {prog && <> O registro ocupa {sizeLabel(prog.size_bytes)}{prog.oldest ? ` e o mais antigo é de ${dayLabel(prog.oldest)}` : ""}. Nada é apagado sozinho: apague os resolvidos em Mais ações.</>}
+      </>}>
+        Um erro resolvido que volta a acontecer reabre sozinho.
+      </Notice>
 
-      <PremiumPanel title="Erros registrados" icon={AlertTriangle}
-        action={<Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={!canResolveAll || resolvingAll} onClick={() => void resolveAll()}>
-          {resolvingAll ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCheck className="h-3.5 w-3.5" />} Resolver abertos
-        </Button>}>
-        <p className="mb-4 max-w-3xl text-[13px] leading-relaxed text-muted-foreground">
-          Só chegam aqui erros que o navegador captura (tela que quebrou, erro no código da página). Falhas de pagamento e erros das funções do servidor não são gravados nesta tela.
-          Quem não estava logado aparece como visitante.
-        </p>
-        <div className="mb-3 flex flex-wrap items-center gap-3">
-          <PremiumSegmented<StatusFilter> value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={pills} />
-          <div className="relative min-w-[240px] max-w-md flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input aria-label="Buscar erros" placeholder="Mensagem, página, nome ou e-mail" value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }} style={{ paddingLeft: 40 }}
-              className="h-10 w-full rounded-xl border border-border bg-muted/30 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary/40 focus:outline-none" />
-          </div>
-          {filtersActive && <Button type="button" variant="ghost" size="sm" className="gap-1" onClick={clear}><X className="h-3.5 w-3.5" /> Limpar filtros</Button>}
-        </div>
-        <div role="group" aria-label="Parte do site" className="mb-4 flex flex-wrap gap-2">
-          <Chip active={area === "all"} onClick={() => { setArea("all"); setPage(1); }} className="!h-9 px-3.5 text-[13px]">Todas as partes</Chip>
-          {areaChips.map((a) => (
-            <Chip key={a.value} active={area === a.value} onClick={() => { setArea(a.value); setPage(1); }} className="!h-9 px-3.5 text-[13px]">
-              {`${a.label} · ${(areaCounts[a.value] ?? 0).toLocaleString("pt-BR")}`}
-            </Chip>
-          ))}
-        </div>
+      <ViewTabs<StatusFilter> label="Situação dos erros" value={status} onChange={(v) => { setStatus(v); setPage(1); }} tabs={tabs} panelId="errors-lista" />
 
-        {q.isError && !q.isFetching ? (
-          <ErrorBlock title="Não foi possível carregar os erros." error={q.error} onRetry={() => void q.refetch()} />
-        ) : q.isPending ? (
-          <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando os erros…</p>
-        ) : items.length === 0 ? (
-          <div>
-            {filtersActive ? (
-              <>
-                <PremiumEmpty icon={AlertTriangle} title="Nada por aqui" subtitle="Nenhum erro bate com esses filtros." />
-                <div className="-mt-8 pb-6 text-center"><Button type="button" variant="outline" size="sm" onClick={clear}>Limpar filtros</Button></div>
-              </>
-            ) : prog && prog.total > 0 ? (
-              <>
-                <PremiumEmpty icon={CheckCheck} title="Nenhum erro aberto" subtitle="Tudo o que o site registrou já foi resolvido. Se um erro voltar a acontecer, ele aparece aqui de novo." />
-                <div className="-mt-8 pb-6 text-center"><Button type="button" variant="outline" size="sm" onClick={() => { setStatus("resolved"); setPage(1); }}>Ver resolvidos</Button></div>
-              </>
-            ) : (
-              <PremiumEmpty icon={CheckCheck} title="Nenhum erro registrado ainda" subtitle="Quando uma tela do site quebrar para alguém, o erro aparece aqui." />
-            )}
-          </div>
-        ) : (
-          <div aria-busy={q.isPlaceholderData} className={q.isPlaceholderData ? "opacity-60 transition-opacity" : undefined}>
-            <ErrorsTable rows={items} onOpen={(r) => setOpenId(r.id)} onToggle={(r) => set.mutate({ id: r.id, resolved: !r.resolved })} busyId={set.isPending ? set.variables?.id ?? null : null} />
-            <ErrorsCards rows={items} onOpen={(r) => setOpenId(r.id)} onToggle={(r) => set.mutate({ id: r.id, resolved: !r.resolved })} busyId={set.isPending ? set.variables?.id ?? null : null} />
-            <AdminPager page={page} pageSize={PAGE_SIZE} totalCount={total} onPageChange={setPage} loading={q.isFetching} />
-          </div>
-        )}
-      </PremiumPanel>
+      <Toolbar end={<>
+        {filtersActive && <AdminButton variant="quiet" size="sm" onClick={clear}>Limpar filtros</AdminButton>}
+        {q.data && <ResultCount>{plural(total, "erro", "erros")}</ResultCount>}
+      </>}>
+        <SearchInput label="Buscar erros" placeholder="Mensagem, página, nome ou e-mail" value={search} onChange={(v) => { setSearch(v.slice(0, 120)); setPage(1); }} />
+        <FilterSelect<AreaFilter> label="Filtrar por parte do site" value={area} onChange={(v) => { setArea(v); setPage(1); }} options={AREA_OPTIONS} />
+      </Toolbar>
 
-      <PremiumPanel title="Limpeza" icon={Trash2}>
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <p className="max-w-3xl text-[13px] leading-relaxed text-muted-foreground">
-            {prog
-              ? <>Este registro ocupa {sizeLabel(prog.size_bytes)}{prog.oldest ? ` e o mais antigo é de ${dayLabel(prog.oldest)}` : ""}. Nada é apagado sozinho: apague os já resolvidos de tempos em tempos. Erros abertos não podem ser apagados, só resolvidos.</>
-              : "Os erros resolvidos podem ser apagados daqui. Os abertos não."}
-          </p>
-          <Button type="button" variant="outline" size="sm" className="gap-1.5" disabled={!prog || prog.resolved === 0} onClick={() => setDeleting(true)}
-            title={prog && prog.resolved === 0 ? "Não há erros resolvidos para apagar." : undefined}>
-            <Trash2 className="h-3.5 w-3.5" /> Apagar resolvidos
-          </Button>
-        </div>
-      </PremiumPanel>
+      <div id="errors-lista" role="tabpanel" aria-label="Lista de erros">
+        <DataTable<ErrItem>
+          caption="Erros registrados"
+          columns={columns}
+          rows={items}
+          rowKey={(r) => r.id}
+          onRowClick={(r) => setOpenId(r.id)}
+          rowLabel={errorRowLabel}
+          rowTone={errorRowTone}
+          cardMeta={errorCardMeta}
+          loading={q.isPending}
+          stale={q.isPlaceholderData}
+          error={q.isError && !q.isFetching ? { title: "Não foi possível carregar os erros.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch() } : null}
+          empty={empty}
+          footer={<Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} busy={q.isFetching} noun="erros" />}
+        />
+      </div>
 
       <ErrorSheet id={openId} seed={seed} onClose={() => setOpenId(null)} />
-      <DeleteDialog open={deleting} onClose={() => setDeleting(false)} resolved={prog?.resolved ?? 0} />
+      <DeleteDialog open={deleting} onClose={() => setDeleting(false)} resolved={prog?.resolved ?? 0} oldPossible={oldScopePossible(prog?.oldest ?? null)} />
       {confirm.dialog}
-    </div>
+    </AdminPage>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAlerts, commandCenterSchema, deliveryAnswer, isShortCode, saoPauloBounds, validateCommandSearch } from "@/features/admin-finance/commandCenterModel";
+import { buildAlerts, commandCenterSchema, deliveryAnswer, saoPauloBounds, validateCommandSearch } from "@/features/admin-finance/commandCenterModel";
 
 describe("command center safeguards", () => {
   it("rejects unavailable and malformed data instead of showing healthy zeroes", () => {
@@ -54,10 +54,10 @@ describe("apoios do centro de comando", () => {
   it("período em dias de Brasília", () => {
     expect(saoPauloBounds({ from: new Date(2026, 10, 1), to: new Date(2026, 10, 30) })).toEqual({ from: "2026-11-01T00:00:00-03:00", to: "2026-11-30T23:59:59.999-03:00" });
   });
-  it("reconhece o código curto das listas", () => {
-    expect(isShortCode(" 8f2a1c9e ")).toBe(true);
-    expect(isShortCode("8f2a1c9e-0000")).toBe(false);
-    expect(isShortCode("ana@x.com")).toBe(false);
+  it("support_waiting é lido quando o servidor manda e opcional quando não manda", () => {
+    const base = commandCenterSchema.shape;
+    expect(base.support_waiting.safeParse(undefined).success).toBe(true);
+    expect(base.support_waiting.safeParse("3").data).toBe(3);
   });
   it("resposta da entrega em uma linha", () => {
     expect(deliveryAnswer({ response_status: 500, error: "x" })).toBe("Respondeu HTTP 500");

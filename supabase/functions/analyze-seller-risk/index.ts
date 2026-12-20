@@ -3,6 +3,7 @@ import { createOpenAI } from "npm:@ai-sdk/openai@2";
 import { streamText } from "npm:ai@5";
 import { aiSettings, stripJsonFence } from "../_shared/ai.ts";
 import { baseHeaders, json, preflight, safeError } from "../_shared/security.ts";
+import { buildRiskFacts, coverageNote, LIST_CAP, parseSalesSummary, SALES_FALLBACK_CAP, summarizeSales, type SaleRow, type SalesSummary } from "./facts.ts";
 
 const MODEL = "openai/gpt-6-astra";
 const RUN_ID_HEADER = "X-Lovable-AIG-Run-ID";
@@ -54,36 +55,45 @@ Deno.serve(async (req) => {
     if (!ai) return json(req, { success: false, error: "Análise de IA indisponível" }, 503);
 
     const f = from.toISOString(), t = to.toISOString();
-    const [profile, txs, disputes, actions, balance] = await Promise.all([
+    const [profile, sales, disputes, actions, balance] = await Promise.all([
       admin.from("profiles").select("created_at, account_status, frozen, balance_frozen").eq("user_id", sellerId).maybeSingle(),
-      admin.from("transactions").select("amount, net_amount, status, payment_method, refunded_amount, created_at")
-        .eq("user_id", sellerId).eq("is_simulated", false).gte("created_at", f).lt("created_at", t).limit(2000),
-      admin.from("disputes").select("type, status, amount, reason, created_at, resolved_at, seller_response")
-        .eq("seller_user_id", sellerId).gte("created_at", f).lt("created_at", t).limit(300),
-      admin.from("financial_action_log").select("action, actor_role, amount, balance_before, balance_after, reason, created_at")
-        .eq("seller_user_id", sellerId).gte("created_at", f).lt("created_at", t).order("created_at").limit(300),
+      admin.rpc("seller_risk_sales_summary", { _seller: sellerId, _from: f, _to: t }),
+      // Sem `reason` (texto livre) nem a resposta do seller: só a situação e os valores.
+      admin.from("disputes").select("type, status, amount, created_at, resolved_at, seller_response", { count: "exact" })
+        .eq("seller_user_id", sellerId).gte("created_at", f).lt("created_at", t).order("created_at").order("id").limit(LIST_CAP),
+      admin.from("financial_action_log").select("action, actor_role, amount, balance_before, balance_after, created_at", { count: "exact" })
+        .eq("seller_user_id", sellerId).gte("created_at", f).lt("created_at", t).order("created_at").order("id").limit(LIST_CAP),
       admin.rpc("calculate_ledger_balance", { _user_id: sellerId }),
     ]);
     if (!profile.data) return json(req, { success: false, error: "Seller não encontrado" }, 404);
 
-    // Aggregate on the server so the model sees compact, factual numbers (no personal data).
-    const tx = txs.data ?? [];
-    const paid = tx.filter((x) => ["approved", "paid", "completed"].includes(x.status));
-    const sum = (arr: { amount: number | null }[]) => arr.reduce((a, x) => a + Number(x.amount ?? 0), 0);
-    const facts = {
-      period: { from: f, to: t },
-      account: { created_at: profile.data.created_at, status: profile.data.account_status, frozen: profile.data.frozen || profile.data.balance_frozen },
-      current_ledger_balance: Number(balance.data ?? 0),
-      sales: {
-        total: tx.length, paid_count: paid.length, paid_amount: sum(paid),
-        refunded_count: tx.filter((x) => x.status === "refunded" || Number(x.refunded_amount) > 0).length,
-        refunded_amount: tx.reduce((a, x) => a + Number(x.refunded_amount ?? 0), 0),
-        chargeback_count: tx.filter((x) => ["chargeback", "disputed"].includes(x.status)).length,
-        by_method: Object.fromEntries(["pix", "credit_card", "boleto"].map((m) => [m, tx.filter((x) => x.payment_method === m).length])),
-      },
-      disputes: (disputes.data ?? []).map((d) => ({ ...d, reason: d.reason?.slice(0, 200), seller_response: d.seller_response ? "enviada" : "não enviada" })),
-      balance_movements: (actions.data ?? []).map((a) => ({ ...a, reason: a.reason?.slice(0, 200) })),
-    };
+    // As vendas são somadas no banco (todas do período). Se a função do banco ainda não existir, soma aqui lendo
+    // em páginas, até SALES_FALLBACK_CAP, e avisa o modelo quando a amostra ficou parcial.
+    let salesSummary: SalesSummary | null = sales.error ? null : parseSalesSummary(sales.data);
+    if (!salesSummary) {
+      const rows: SaleRow[] = [];
+      let complete = true;
+      for (let from0 = 0; ; from0 += 1000) {
+        const page = await admin.from("transactions").select("amount, status, payment_method, refunded_amount")
+          .eq("user_id", sellerId).eq("is_simulated", false).gte("created_at", f).lt("created_at", t)
+          .order("created_at").order("id").range(from0, from0 + 999);
+        if (page.error) throw page.error;
+        rows.push(...((page.data ?? []) as SaleRow[]));
+        if ((page.data ?? []).length < 1000) break;
+        if (rows.length >= SALES_FALLBACK_CAP) { complete = false; break; }
+      }
+      salesSummary = summarizeSales(rows, complete);
+    }
+
+    const facts = buildRiskFacts({
+      from: f, to: t,
+      account: { created_at: profile.data.created_at, status: profile.data.account_status, frozen: !!(profile.data.frozen || profile.data.balance_frozen) },
+      balance: balance.data,
+      sales: salesSummary,
+      disputes: disputes.data ?? [], disputesTotal: disputes.count ?? null,
+      movements: actions.data ?? [], movementsTotal: actions.count ?? null,
+    });
+    const note = coverageNote(facts);
 
     let runId = req.headers.get(RUN_ID_HEADER)?.trim() || undefined;
     const gatewayFetch: typeof fetch = async (input, init) => {
@@ -98,7 +108,7 @@ Deno.serve(async (req) => {
     const result = streamText({
       model: ai.kind === "lovable" ? openai.responses(ai.model) : openai.chat(ai.model),
       system: "Você é analista de risco de uma plataforma de pagamentos brasileira. Analise somente os dados fornecidos, sem inventar fatos. Considere índice de chargeback/MED acima de 1% como crítico, reembolsos altos, disputas sem defesa, saldo negativo e ajustes manuais frequentes. Responda SOMENTE JSON válido, sem markdown, em português: {\"risk_level\":\"low|medium|high|critical\",\"summary\":\"até 4 frases\",\"risks\":[{\"title\":\"\",\"detail\":\"\",\"severity\":\"low|medium|high\"}],\"next_actions\":[{\"priority\":1,\"action\":\"ação concreta no painel\",\"reason\":\"\"}]}. No máximo 6 riscos e 6 ações. Se houver poucos dados, diga isso no resumo.",
-      prompt: JSON.stringify(facts),
+      prompt: note ? `${note}\n${JSON.stringify(facts)}` : JSON.stringify(facts),
       abortSignal: req.signal,
       // As opções de raciocínio são da API de respostas do gateway; outro provedor recebe só o básico.
       ...(ai.kind === "lovable" ? { providerOptions: { openai: { store: false, forceReasoning: true, reasoningEffort: "medium", reasoningSummary: "auto", include: ["reasoning.encrypted_content"] } } } : {}),
@@ -116,7 +126,7 @@ Deno.serve(async (req) => {
 
     await admin.from("audit_logs").insert({ admin_user_id: callerId, action: "seller_risk_ai_analysis", entity_type: "profile", entity_id: sellerId, details: { from: f, to: t, risk_level: analysis.risk_level, model: MODEL } });
 
-    return new Response(JSON.stringify({ success: true, analysis, facts: { sales: facts.sales, disputes: facts.disputes.length, movements: facts.balance_movements.length, balance: facts.current_ledger_balance } }), {
+    return new Response(JSON.stringify({ success: true, analysis, facts: { sales: facts.sales, disputes: facts.disputes_total, movements: facts.balance_movements_total, balance: facts.current_ledger_balance } }), {
       status: 200, headers: { ...baseHeaders(req), "Content-Type": "application/json", ...(runId ? { [RUN_ID_HEADER]: runId } : {}) },
     });
   } catch (error) {

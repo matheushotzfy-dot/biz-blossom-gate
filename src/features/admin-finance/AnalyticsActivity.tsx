@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Section, Segmented, count, money } from "@/features/admin-ui";
-import type { AnalyticsData } from "./analyticsModel";
+import type { AnalyticsSummaryData } from "./analyticsModel";
 
 const LABELS = { sales: "Vendas pagas", sellers: "Sellers vendendo", clients: "Clientes", registrations: "Novos cadastros" } as const;
 type ActivityMetric = keyof typeof LABELS;
@@ -10,10 +10,10 @@ const OPTIONS: { value: ActivityMetric; label: string }[] = [
 ];
 const INK = "hsl(var(--foreground))";
 const AXIS = { fontSize: 12, stroke: "hsl(var(--muted-foreground))", tickLine: false, axisLine: false } as const;
-type Row = AnalyticsData["daily"][number] & { label: string; full: string };
+type Row = AnalyticsSummaryData["daily"][number] & { label: string; full: string };
 
 /** Atividade por dia (vendas pagas, horário de Brasília): uma série em tinta, troca de medida, balão com os quatro números e o volume. */
-export function AnalyticsActivity({ daily }: { daily: AnalyticsData["daily"] }) {
+export function AnalyticsActivity({ daily }: { daily: AnalyticsSummaryData["daily"] }) {
   const [metric, setMetric] = useState<ActivityMetric>("sales");
   const data: Row[] = daily.map((r) => ({ ...r, label: `${r.day.slice(8, 10)}/${r.day.slice(5, 7)}`, full: r.day.split("-").reverse().join("/") }));
   const empty = data.every((r) => Number(r[metric]) === 0);

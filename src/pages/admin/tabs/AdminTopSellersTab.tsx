@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Download, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -9,7 +9,8 @@ import {
   count, money, percent, type Column,
 } from "@/features/admin-ui";
 import { SellerSheet } from "@/features/admin-finance/SellerSheet";
-import { analyticsSchema, type AnalyticsFilters, type AnalyticsSeller, type AnalyticsSort } from "@/features/admin-finance/analyticsModel";
+import { useAnalyticsSellersPage, useAnalyticsSummary } from "@/features/admin-finance/useAnalytics";
+import { type AnalyticsFilters, type AnalyticsSeller, type AnalyticsSort } from "@/features/admin-finance/analyticsModel";
 import { dateKey, overviewSchema } from "@/features/admin-finance/overviewModel";
 import { occurrencesText, plural } from "@/features/admin-finance/sellersModel";
 import { topSellersCSV } from "@/features/admin-finance/topSellersExport";
@@ -54,14 +55,9 @@ function TopSellers({ dateRange }: AdminTopSellersProps) {
     return () => window.clearTimeout(t);
   }, [search]);
 
-  const details = useQuery({
-    queryKey: ["admin-analytics-detail", user?.id, from, to, filters], enabled: !!user, staleTime: 60_000, retry: 1, placeholderData: keepPreviousData,
-    queryFn: async ({ signal }) => {
-      const res = await supabase.rpc("get_admin_analytics_detail", { _from: from, _to: to, _page: filters.page, _search: filters.search, _selling_only: filters.sellingOnly, _sort: filters.sort }).abortSignal(signal);
-      if (res.error) throw res.error;
-      return analyticsSchema.parse(res.data);
-    },
-  });
+  // rodada 5: resumo e página em leituras separadas (paginar ou buscar não refaz o resumo); sem get_admin_analytics_detail
+  const summary = useAnalyticsSummary(from, to, !!user, user?.id);
+  const details = useAnalyticsSellersPage(from, to, filters, !!user, user?.id);
   const overview = useQuery({
     queryKey: ["admin-analytics-overview", user?.id, from, to], enabled: !!user, staleTime: 60_000, retry: 1,
     queryFn: async ({ signal }) => {
@@ -89,7 +85,7 @@ function TopSellers({ dateRange }: AdminTopSellersProps) {
     <AdminPage title="Ranking de sellers" description="Quem mais vendeu no período, no horário de Brasília."
       actions={<AdminButton variant="primary" icon={Download} disabled={!data?.sellers.length || details.isError} onClick={exportPage}>Exportar CSV desta página</AdminButton>}>
       <StatRow cols={4} label="Totais da operação no período">
-        <Stat label="Sellers vendendo" value={data ? count(data.summary.selling_sellers) : "—"} hint={data ? `De ${count(data.summary.registered_sellers)} contas` : details.isError ? "Indisponível" : "Carregando"} />
+        <Stat label="Sellers vendendo" value={summary.data ? count(summary.data.summary.selling_sellers) : "—"} hint={summary.data ? `De ${count(summary.data.summary.registered_sellers)} contas` : summary.isError ? "Indisponível" : "Carregando"} />
         <Stat label="Volume aprovado" value={m ? money(m.gross) : "—"} hint={m ? plural(m.sales, "venda paga", "vendas pagas") : dash} />
         <Stat label="Ticket médio" value={m ? money(m.sales ? m.gross / m.sales : 0) : "—"} hint={m ? "Volume dividido pelas vendas pagas" : dash} />
         <Stat label="Resultado das taxas" value={m ? money(m.fees - m.acquirer) : "—"} tone={m && m.fees - m.acquirer < 0 ? "bad" : "neutral"} hint={m ? `Taxas menos ${money(m.acquirer)} de adquirentes` : dash} />

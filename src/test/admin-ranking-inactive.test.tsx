@@ -29,7 +29,8 @@ beforeEach(() => {
   rpc.mockReset();
   rpc.mockImplementation((name: string) => {
     if (name === "get_admin_inactive_sellers_page") return answer({ as_of: iso, page: 0, page_size: 25, totals: { count: 1, over30: 0, volume: 0, fees: 0, status_counts: { all: 4, approved: 2, pending: 1, rejected: 0, blocked: 1 } }, sellers: [inactive()] });
-    if (name === "get_admin_analytics_detail") return answer({ summary: zero, operations: { pending_refunds: 0, refunds_reserved: 0, pending_withdrawals: 0, withdrawal_amount: 0, open_med: 0, kyc_pending: 0, frozen_sellers: 0 }, daily: [], sellers: [ranked], seller_count: 1, page: 0, page_size: 25, checked_at: iso });
+    if (name === "get_admin_analytics_summary") return answer({ summary: zero, operations: { pending_refunds: 0, refunds_reserved: 0, pending_withdrawals: 0, withdrawal_amount: 0, open_med: 0, kyc_pending: 0, frozen_sellers: 0 }, daily: [], checked_at: iso });
+    if (name === "get_admin_analytics_sellers_page") return answer({ sellers: [ranked], seller_count: 1, page: 0, page_size: 25, checked_at: iso });
     if (name === "get_admin_overview_metrics") return answer({ summary: { gross: 18420.5, fees: 1289.4, acquirer: 0, profit: 1289.4, sales: 52, attempts: 80 }, daily: [], hourly: [], methods: [], risk: { chargebacks: 0, chargeback_amount: 0, med_count: 0, med_amount: 0, med_open: 0 }, new_users: 0, kyc_pending: 0, from: "2026-12-01", to: "2026-12-01", timezone: "America/Sao_Paulo" });
     return answer(null);
   });
@@ -73,5 +74,16 @@ describe("Ranking de sellers", () => {
     expect(screen.getByText("3 ocorrências")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Abrir ficha de Marina Duarte" }));
     expect(screen.getByRole("region", { name: "Ficha do seller" })).toHaveTextContent("00000000-0000-4000-8000-0000000000a1");
+  });
+
+  it("lê o resumo e a página em chamadas separadas e não chama mais a função antiga; buscar só refaz a página", async () => {
+    wrap(<AdminTopSellersTab dateRange={{ from: new Date("2026-12-01T00:00:00"), to: new Date("2026-12-01T23:59:59") }} />);
+    expect(await screen.findByText("De 14 contas")).toBeInTheDocument();
+    expect(args("get_admin_analytics_summary")).toEqual([{ _from: "2026-12-01", _to: "2026-12-01" }]);
+    expect(args("get_admin_analytics_sellers_page")[0]).toEqual({ _from: "2026-12-01", _to: "2026-12-01", _page: 0, _search: "", _selling_only: true, _sort: "volume" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar seller no ranking" }), { target: { value: "marina" } });
+    await waitFor(() => expect(args("get_admin_analytics_sellers_page").at(-1)).toMatchObject({ _search: "marina", _page: 0 }), { timeout: 2000 });
+    expect(args("get_admin_analytics_summary")).toHaveLength(1);
+    expect(args("get_admin_analytics_detail")).toHaveLength(0);
   });
 });

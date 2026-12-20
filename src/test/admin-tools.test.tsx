@@ -101,12 +101,14 @@ describe("modelo das ferramentas do admin", () => {
 
   it("o selo do topo mostra o que está pausado, e nunca 'tudo liberado' sem dado", () => {
     const t = (p: boolean, w: boolean) => parseTools({ switches: { payments: sw({ paused: p }), withdrawals: sw({ paused: w }) }, history: [] });
-    expect(heroStatus(undefined, false)).toEqual({ tone: "neutral", label: "Carregando…" });
-    expect(heroStatus(undefined, true)).toEqual({ tone: "destructive", label: "Não foi possível carregar" });
-    expect(heroStatus(t(false, false), false)).toEqual({ tone: "success", label: "Tudo liberado", pulse: true });
-    expect(heroStatus(t(true, false), false)).toEqual({ tone: "destructive", label: "Pagamentos pausados" });
-    expect(heroStatus(t(false, true), false)).toEqual({ tone: "destructive", label: "Saques pausados" });
-    expect(heroStatus(t(true, true), false)).toEqual({ tone: "destructive", label: "Pagamentos e saques pausados" });
+    expect(heroStatus(undefined, false)).toBeNull();
+    expect(heroStatus(undefined, true)).toEqual({ tone: "bad", label: "Não foi possível carregar" });
+    expect(heroStatus(t(false, false), false)).toEqual({ tone: "good", label: "Tudo liberado" });
+    expect(heroStatus(t(true, false), false)).toEqual({ tone: "bad", label: "Pagamentos pausados" });
+    expect(heroStatus(t(false, true), false)).toEqual({ tone: "bad", label: "Saques pausados" });
+    expect(heroStatus(t(true, true), false)).toEqual({ tone: "bad", label: "Pagamentos e saques pausados" });
+    // dado antigo com a leitura nova falhando: nunca "Tudo liberado"
+    expect(heroStatus(t(false, false), true)).toEqual({ tone: "warn", label: "Não foi possível atualizar" });
   });
 
   it("diz desde quando e por quem, só quando há registro", () => {
@@ -148,6 +150,11 @@ describe("modelo das ferramentas do admin", () => {
     const s = toCsv("sellers", [{ id: "u1", name: "Caio", email: "c@x.com", phone: null, status: "approved", created_at: "2026-01-02T03:00:00.000Z" }]).split("\r\n");
     expect(s[0]).toBe("Nome;E-mail;Telefone;Situação da conta;Cadastro;ID");
     expect(s[1]).toBe("Caio;c@x.com;;Ativa;02/01/2026 00:00:00;u1");
+    // situações reais que antes saíam em inglês
+    expect(toCsv("sellers", [{ id: "u2", name: "Bia", status: "pending_review" }])).toContain(";Em análise;");
+    expect(toCsv("transactions", [{ ...tx, status: "partially_refunded" }])).toContain(";Reembolsado em parte;");
+    expect(toCsv("transactions", [{ ...tx, status: "chargedback" }])).toContain(";Chargeback;");
+    expect(toCsv("transactions", [{ ...tx, status: "disputed" }])).toContain(";Em disputa;");
   });
 
   it("data e período seguem o fuso de Brasília e o nome do arquivo diz o recorte", () => {
@@ -183,26 +190,21 @@ describe("modelo das ferramentas do admin", () => {
 /* ───────── tela ───────── */
 
 describe("tela de Ferramentas", () => {
-  it("não chama nada para quem não é administrador", () => {
-    wrap(<ToolsCenter isAdmin={false} dateRange={RANGE} />);
-    expect(screen.getByText("As ferramentas são do administrador")).toBeInTheDocument();
-    expect(rpc).not.toHaveBeenCalled();
-  });
-
   it("mostra o estado das pausas, quem mexeu por último, as contagens e o histórico", async () => {
     await open();
+    expect(screen.getByRole("heading", { level: 1, name: "Ferramentas" })).toBeInTheDocument();
     expect(screen.getByText("Tudo liberado")).toBeInTheDocument();
     const pay = within(card("Pagamentos"));
     expect(pay.getByText("Liberados")).toBeInTheDocument();
-    expect(pay.getByText(/Liberado em .*, por Matheus\./)).toBeInTheDocument();
-    expect(pay.getByText("Motivo: Problema resolvido, tudo normalizado")).toBeInTheDocument();
+    expect(pay.getByText(/Liberado em .*, por Matheus\. Motivo: Problema resolvido, tudo normalizado/)).toBeInTheDocument();
     expect(pay.getByRole("button", { name: "Pausar pagamentos" })).toBeInTheDocument();
     const wd = within(card("Saques"));
-    expect(wd.getByText("Nunca foi pausado por aqui.")).toBeInTheDocument();
+    expect(wd.getByText(/Nunca foi pausado por aqui\./)).toBeInTheDocument();
     expect(wd.getByText(/os sellers não conseguem pedir novos saques/)).toBeInTheDocument();
-    expect(screen.getByText("7")).toBeInTheDocument();
-    expect(screen.getByText("nos últimos 30 dias")).toBeInTheDocument();
-    const history = within(screen.getByRole("list", { name: "Histórico das ferramentas" }));
+    expect(screen.getByRole("tab", { name: "Notas 7" })).toBeInTheDocument();
+    expect(screen.getByText(/3 exportações nos últimos 30 dias/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /^Histórico/ }));
+    const history = within(screen.getByRole("table", { name: "Histórico das ferramentas" }));
     expect(history.getByText("Exportação de transações")).toBeInTheDocument();
     expect(history.getByText("Pagamentos liberados")).toBeInTheDocument();
     expect(history.getByText("Nota criada")).toBeInTheDocument();
@@ -217,7 +219,20 @@ describe("tela de Ferramentas", () => {
     expect(screen.queryByRole("group", { name: "Pagamentos" })).not.toBeInTheDocument();
   });
 
-  it("pausar pede o motivo, depois a senha, e só então chama o servidor com os argumentos certos", async () => {
+  it("atualização que falha com dado antigo na tela avisa e não afirma 'tudo liberado'", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><ToolsCenter dateRange={RANGE} /></QueryClientProvider>);
+    await screen.findByRole("group", { name: "Pagamentos" });
+    handlers.get_admin_tools = () => ({ data: null, error: { message: "queda" } });
+    await client.refetchQueries({ queryKey: ["admin-tools", "overview"] });
+    expect(await screen.findByText("Não foi possível atualizar")).toBeInTheDocument();
+    expect(screen.getByText(/O que aparece aqui é de .* e pode ter mudado/)).toBeInTheDocument();
+    expect(screen.queryByText("Tudo liberado")).not.toBeInTheDocument();
+    // a pausa continua à mão: quem decide é o servidor
+    expect(within(card("Pagamentos")).getByRole("button", { name: "Pausar pagamentos" })).not.toBeDisabled();
+  });
+
+  it("pausar pede o motivo (5 a 300, o limite do servidor), depois a senha, e só então chama o servidor", async () => {
     handlers.admin_set_kill_switch = (a) => {
       toolsState = { ...toolsState, switches: { ...toolsState.switches, payments: sw({ paused: true, at: ago(0), by: "Matheus", reason: a._reason }) } };
       return { data: { changed: true, paused: true }, error: null };
@@ -226,14 +241,14 @@ describe("tela de Ferramentas", () => {
     await open();
     fireEvent.click(within(card("Pagamentos")).getByRole("button", { name: "Pausar pagamentos" }));
     await waitFor(() => expect(calls("admin_set_kill_switch")).toHaveLength(1));
-    expect(askReason.mock.calls[0][0]).toMatchObject({ minLength: 5, tone: "danger", label: "Motivo", confirmLabel: "Pausar pagamentos" });
+    expect(askReason.mock.calls[0][0]).toMatchObject({ minLength: 5, maxLength: 300, tone: "danger", label: "Motivo", confirmLabel: "Pausar pagamentos" });
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(calls("admin_set_kill_switch")[0]).toEqual({ _key: "payments", _paused: true, _reason: "Instabilidade na adquirente" });
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Pagamentos pausados."));
     expect(await screen.findByText("Pagamentos pausados")).toBeInTheDocument();
     const pay = within(card("Pagamentos"));
     expect(pay.getByText("Pausados")).toBeInTheDocument();
-    expect(pay.getByText("Motivo: Instabilidade na adquirente")).toBeInTheDocument();
+    expect(pay.getByText(/Motivo: Instabilidade na adquirente/)).toBeInTheDocument();
     expect(pay.getByRole("button", { name: "Liberar pagamentos" })).toBeInTheDocument();
   });
 
@@ -252,14 +267,14 @@ describe("tela de Ferramentas", () => {
     await open();
     const wd = within(card("Saques"));
     expect(wd.getByText("Pausados")).toBeInTheDocument();
-    expect(wd.getByText("Motivo: Fila de saques sob revisão")).toBeInTheDocument();
+    expect(wd.getByText(/Motivo: Fila de saques sob revisão/)).toBeInTheDocument();
     fireEvent.click(wd.getByRole("button", { name: "Liberar saques" }));
     await waitFor(() => expect(calls("admin_set_kill_switch")).toHaveLength(1));
     expect(askReason.mock.calls[0][0]).toMatchObject({ tone: "default", confirmLabel: "Liberar saques" });
     expect(calls("admin_set_kill_switch")[0]).toEqual({ _key: "withdrawals", _paused: false, _reason: "Revisão concluída" });
   });
 
-  it("erro do servidor aparece no cartão e não anuncia sucesso", async () => {
+  it("erro do servidor aparece na linha da pausa e não anuncia sucesso", async () => {
     handlers.admin_set_kill_switch = () => ({ data: null, error: { message: "reautenticação necessária: confirme sua senha" } });
     askReason.mockResolvedValue("Teste de falha");
     await open();
@@ -370,6 +385,7 @@ describe("exportação de dados", () => {
     wrap(<ToolsCenter dateRange={{ from: new Date("2025-01-01T03:00:00Z"), to: RANGE.to }} />);
     await screen.findByRole("group", { name: "Pagamentos" });
     expect(screen.getByText(/no máximo 400 dias/)).toBeInTheDocument();
+    expect(screen.getByText(/Escolha um menor no alto da tela/)).toBeInTheDocument();
     expect(exportBtn("Baixar CSV de transações")).toBeDisabled();
     expect(exportBtn("Baixar CSV de saques")).toBeDisabled();
     expect(exportBtn("Baixar CSV de sellers")).not.toBeDisabled();
@@ -379,68 +395,101 @@ describe("exportação de dados", () => {
 /* ───────── notas ───────── */
 
 describe("notas sobre sellers", () => {
-  const pick = async () => {
-    fireEvent.change(screen.getByPlaceholderText("Nome ou e-mail do seller"), { target: { value: "mar" } });
-    fireEvent.click(await screen.findByRole("button", { name: /Marina Duarte/ }));
-    await screen.findByText("Notas de Marina Duarte");
+  const openNotes = async () => {
+    await open();
+    fireEvent.click(screen.getByRole("tab", { name: /^Notas/ }));
+    return screen.findByRole("table", { name: "Notas mais recentes" });
+  };
+  const filterBy = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Filtrar por seller" }));
+    fireEvent.change(await screen.findByLabelText("Buscar seller por nome ou e-mail"), { target: { value: "mar" } });
+    fireEvent.click(await screen.findByRole("option", { name: /Marina Duarte/ }));
+  };
+  const writeNote = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Nova nota" }));
+    const sheet = await screen.findByRole("dialog", { name: "Nova nota" });
+    fireEvent.change(within(sheet).getByPlaceholderText("Nome ou e-mail do seller"), { target: { value: "mar" } });
+    fireEvent.click(await within(sheet).findByRole("button", { name: /Marina Duarte/ }));
+    return sheet;
   };
 
-  it("lista as notas mais recentes e, ao escolher um seller, só as dele", async () => {
-    await open();
-    const list = within(await screen.findByRole("list", { name: "Notas" }));
-    expect(list.getByText("Ligou sobre o saque.")).toBeInTheDocument();
-    expect(list.getByText(/Bia \(equipe\)/)).toBeInTheDocument();
-    expect(list.getByText(/, Matheus/)).toBeInTheDocument();
+  it("lista as notas mais recentes e, ao filtrar por um seller, só as dele", async () => {
+    const table = within(await openNotes());
+    expect(table.getByText("Ligou sobre o saque.")).toBeInTheDocument();
+    expect(table.getByText("Bia (equipe)")).toBeInTheDocument();
     expect(calls("get_admin_seller_notes")[0]).toEqual({ _seller_id: null, _limit: 30 });
-    await pick();
+    await filterBy();
     await waitFor(() => expect(calls("get_admin_seller_notes").some((c) => c._seller_id === "s1")).toBe(true));
-    await waitFor(() => expect(screen.queryByText("Ligou sobre o saque.")).not.toBeInTheDocument());
-    expect(screen.getByText("Pediu para adiar a análise de documentos.")).toBeInTheDocument();
+    const mine = within(await screen.findByRole("table", { name: "Notas sobre Marina Duarte" }));
+    await waitFor(() => expect(mine.queryByText("Ligou sobre o saque.")).not.toBeInTheDocument());
+    expect(mine.getByText("Pediu para adiar a análise de documentos.")).toBeInTheDocument();
   });
 
-  it("salva a nota do seller escolhido e atualiza a lista e os números", async () => {
+  it("clicar na linha abre a ficha com as notas daquele seller", async () => {
+    await openNotes();
+    fireEvent.click(screen.getByRole("button", { name: "Abrir notas de Loja do Caio" }));
+    const sheet = await screen.findByRole("dialog", { name: "Loja do Caio" });
+    await waitFor(() => expect(calls("get_admin_seller_notes").some((c) => c._seller_id === "s2")).toBe(true));
+    expect(await within(sheet).findByText("Ligou sobre o saque.")).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("Nova nota")).toBeInTheDocument();
+  });
+
+  it("mais de 30 notas: carrega mais até o limite do servidor", async () => {
+    const many = Array.from({ length: 30 }, (_, i) => note({ id: `m${i}`, content: `Nota ${i}` }));
+    handlers.get_admin_seller_notes = (a) => ({ data: { total: 45, items: Number(a._limit) > 30 ? [...many, ...many.slice(0, 15).map((n) => ({ ...n, id: `x${n.id}` }))] : many }, error: null });
+    await openNotes();
+    expect(screen.getByText(/Mostrando as 30 mais recentes de 45/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Carregar mais" }));
+    await waitFor(() => expect(calls("get_admin_seller_notes").at(-1)).toEqual({ _seller_id: null, _limit: 60 }));
+  });
+
+  it("nova nota: salva para o seller escolhido e atualiza a lista e os números", async () => {
     handlers.admin_add_seller_note = () => ({ data: { id: "n9", duplicate: false }, error: null });
-    await open();
-    await pick();
-    fireEvent.change(screen.getByLabelText("Nota"), { target: { value: "  Combinou prazo novo para os documentos  " } });
-    expect(screen.getByText("42/2.000")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Salvar nota" }));
+    await openNotes();
+    const sheet = await writeNote();
+    fireEvent.change(within(sheet).getByLabelText("Nota"), { target: { value: "  Combinou prazo novo para os documentos  " } });
+    expect(within(sheet).getByText("42/2.000")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Salvar nota" }));
     await waitFor(() => expect(calls("admin_add_seller_note")).toHaveLength(1));
     expect(calls("admin_add_seller_note")[0]).toEqual({ _seller_id: "s1", _content: "Combinou prazo novo para os documentos" });
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Nota salva."));
-    expect((screen.getByLabelText("Nota") as HTMLTextAreaElement).value).toBe("");
     await waitFor(() => expect(calls("get_admin_tools").length).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Nova nota" })).toBeNull());
   });
 
   it("sem seller ou com texto curto demais não chama o servidor", async () => {
-    await open();
-    fireEvent.click(screen.getByRole("button", { name: "Salvar nota" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Escolha o seller da nota.");
-    await pick();
-    fireEvent.change(screen.getByLabelText("Nota"), { target: { value: "ab" } });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar nota" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("pelo menos 3 caracteres");
+    await openNotes();
+    fireEvent.click(screen.getByRole("button", { name: "Nova nota" }));
+    const sheet = await screen.findByRole("dialog", { name: "Nova nota" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Salvar nota" }));
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent("Escolha o seller da nota.");
+    fireEvent.change(within(sheet).getByPlaceholderText("Nome ou e-mail do seller"), { target: { value: "mar" } });
+    fireEvent.click(await within(sheet).findByRole("button", { name: /Marina Duarte/ }));
+    fireEvent.change(within(sheet).getByLabelText("Nota"), { target: { value: "ab" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Salvar nota" }));
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent("pelo menos 3 caracteres");
     expect(calls("admin_add_seller_note")).toHaveLength(0);
   });
 
-  it("nota repetida avisa que já estava salva, e erro do servidor fica na tela", async () => {
-    handlers.admin_add_seller_note = () => ({ data: { id: "n1", duplicate: true }, error: null });
-    await open();
-    await pick();
-    fireEvent.change(screen.getByLabelText("Nota"), { target: { value: "Pediu para adiar a análise de documentos." } });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar nota" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Essa nota já estava salva."));
-
+  it("nota repetida avisa que já estava salva, e erro do servidor fica na ficha", async () => {
     handlers.admin_add_seller_note = () => ({ data: null, error: { message: "seller não encontrado" } });
-    fireEvent.change(screen.getByLabelText("Nota"), { target: { value: "Outra nota qualquer" } });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar nota" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("seller não encontrado");
-    expect((screen.getByLabelText("Nota") as HTMLTextAreaElement).value).toBe("Outra nota qualquer");
+    await openNotes();
+    const sheet = await writeNote();
+    fireEvent.change(within(sheet).getByLabelText("Nota"), { target: { value: "Outra nota qualquer" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Salvar nota" }));
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent("seller não encontrado");
+    expect((within(sheet).getByLabelText("Nota") as HTMLTextAreaElement).value).toBe("Outra nota qualquer");
+    handlers.admin_add_seller_note = () => ({ data: { id: "n1", duplicate: true }, error: null });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Salvar nota" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Essa nota já estava salva."));
   });
 
   it("diz de frente quem vê a nota", async () => {
-    await open();
-    expect(screen.getByText(/O seller não vê esta nota\. Quem tem acesso ao seller na equipe vê as notas feitas depois que recebeu o acesso\./)).toBeInTheDocument();
+    await openNotes();
+    fireEvent.click(screen.getByRole("button", { name: "Nova nota" }));
+    const sheet = await screen.findByRole("dialog", { name: "Nova nota" });
+    expect(within(sheet).getByText("O seller não vê. Não dá para editar nem apagar depois.")).toBeInTheDocument();
+    expect(within(sheet).getByText("Quem tem acesso ao seller na equipe vê as notas feitas depois que recebeu o acesso.")).toBeInTheDocument();
   });
 });
 

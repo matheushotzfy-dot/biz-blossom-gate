@@ -1,23 +1,29 @@
 import { History } from "lucide-react";
-import { PremiumEmpty } from "@/pages/admin/tabs/AdminPremium";
+import { AdminButton, DataTable, EmptyState, useAdminShell, type Column } from "@/features/admin-ui";
+import { TitledText } from "@/features/admin-sistema/parts";
 import { dateLabel, historyEntry, type HistoryItem } from "./toolsModel";
 
-/** O que a equipe fez nas ferramentas (pausas, notas e exportações), do mais recente para o mais antigo. */
+const columns: Column<HistoryItem>[] = [
+  { key: "what", header: "O quê", cell: (h) => { const e = historyEntry(h); return <TitledText title={e.title} text={e.text ?? ""} />; } },
+  { key: "who", header: "Quem", card: "hide", cell: (h) => h.by ?? "Equipe" },
+  { key: "at", header: "Quando", align: "end", tabular: true, card: "aside", cell: (h) => dateLabel(h.at) },
+];
+
+/** As últimas 25 pausas, notas e exportações, da mais recente para a mais antiga. O resto fica na Auditoria. */
 export function ToolsHistory({ history }: { history: HistoryItem[] }) {
-  if (history.length === 0) return <PremiumEmpty icon={History} title="Nada registrado ainda" subtitle="Pausar, liberar, exportar ou anotar aparece aqui." />;
+  const { navigate } = useAdminShell();
   return (
-    <ol className="space-y-4 border-l border-border pl-4" aria-label="Histórico das ferramentas">
-      {history.map((h, i) => {
-        const e = historyEntry(h);
-        return (
-          <li key={`${h.at}-${i}`} className="relative">
-            <span aria-hidden className="absolute -left-[21px] top-[7px] h-2 w-2 rounded-full bg-primary" />
-            <p className="text-[14px] font-semibold text-foreground">{e.title}</p>
-            <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.at)}{h.by ? `, ${h.by}` : ""}</p>
-            {e.text && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{e.text}</p>}
-          </li>
-        );
-      })}
-    </ol>
+    <DataTable<HistoryItem>
+      caption="Histórico das ferramentas"
+      columns={columns}
+      rows={history}
+      rowKey={(h) => `${h.at}-${h.action}-${h.by ?? ""}`}
+      cardMeta={(h) => <span>{h.by ?? "Equipe"}</span>}
+      empty={<EmptyState icon={History} title="Nada registrado ainda" text="Pausar, liberar, exportar ou anotar aparece aqui." />}
+      footer={<>
+        <span className="au-pager-text">As últimas {history.length.toLocaleString("pt-BR")} ações das ferramentas</span>
+        {navigate && <AdminButton size="sm" onClick={() => navigate("audit")}>Ver tudo na Auditoria</AdminButton>}
+      </>}
+    />
   );
 }

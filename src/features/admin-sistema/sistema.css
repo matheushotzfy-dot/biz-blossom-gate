@@ -1,0 +1,59 @@
+/* Peças pequenas das telas de Sistema (Erros do site, Avisos aos sellers, Ferramentas, Auditoria).
+   Prefixo `sis-`. Só tokens do kit (`--au-*`): nada de cor fixa. Nenhuma classe com "border" no nome. */
+
+/* Texto longo numa célula: duas linhas e reticências (mensagem de erro, texto do aviso, nota). */
+.sis-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 420px; overflow-wrap: anywhere; }
+.sis-clamp[data-strong="true"] { font-weight: 600; color: var(--au-ink); }
+.sis-clamp[data-soft="true"] { margin-top: 2px; font-size: 12.5px; color: var(--au-soft); }
+.sis-title { display: block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--au-ink); }
+.sis-sub { display: block; margin-top: 2px; font-size: 12.5px; color: var(--au-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+.sis-sub > * + * { margin-left: 8px; }
+
+/* Barra de leitura de um aviso. */
+.sis-read { display: inline-flex; flex-direction: column; gap: 6px; min-width: 120px; }
+.sis-read > span:first-child { font-size: 13px; font-weight: 600; color: var(--au-ink); white-space: nowrap; }
+.sis-read-track { display: block; width: 100%; height: 6px; overflow: hidden; border-radius: 999px; background: hsl(var(--foreground) / .08); }
+.sis-read-track > i { display: block; height: 100%; border-radius: inherit; background: var(--au-ink); }
+.sis-read-track[data-done="true"] > i { background: var(--au-good); }
+
+/* Texto corrido dentro da ficha (mensagem do aviso, mensagem do erro, nota). */
+p.sis-text.sis-text { margin: 0; font-size: 14px; line-height: 1.55; color: var(--au-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+p.sis-text.sis-text[data-strong="true"] { font-weight: 600; }
+p.sis-note.sis-note { margin: 8px 0 0; font-size: 12.5px; color: var(--au-soft); overflow-wrap: anywhere; }
+
+/* Lista simples dentro da ficha (quem recebeu, outras ações no alvo, campos que mudaram). */
+.sis-list { margin: 0; padding: 0; list-style: none; }
+.sis-list > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 0; }
+.sis-list > li + li { box-shadow: inset 0 1px 0 var(--au-line); }
+.sis-list-main { min-width: 0; }
+.sis-list-main > b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; color: var(--au-ink); }
+.sis-list-main > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--au-soft); }
+.sis-list-side { display: inline-flex; flex: none; align-items: center; gap: 8px; font-size: 12.5px; color: var(--au-soft); white-space: nowrap; }
+button.sis-list-btn { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 0; background: transparent !important; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.sis-list-btn:hover .sis-list-main > b { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Antes e depois de um campo na ficha da auditoria. */
+.sis-change { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 10px 0; font-size: 13.5px; }
+.sis-change + .sis-change { box-shadow: inset 0 1px 0 var(--au-line); }
+.sis-change > b { font-weight: 600; color: var(--au-ink); }
+.sis-change > span { color: var(--au-soft); overflow-wrap: anywhere; }
+.sis-change > span > em { font-style: normal; font-weight: 600; color: var(--au-ink); }
+@media (min-width: 640px) { .sis-change { grid-template-columns: 160px minmax(0, 1fr) minmax(0, 1fr); gap: 12px; } .sis-change > span[data-wide="true"] { grid-column: 2 / -1; } }
+
+/* Campo de busca dentro da ficha (lista de quem recebeu). */
+.sis-sheet-search { margin-bottom: 4px; }
+.sis-sheet-search .au-search { max-width: none; width: 100%; }
+
+/* Bloco de dados técnicos que abre e fecha. */
+.sis-details > summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--au-ink); list-style: revert; }
+.sis-details > .au-pre { margin-top: 10px; }
+
+/* Linha de pausa: situação e botão lado a lado. */
+.sis-pause { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
+@media (max-width: 767px) { .sis-pause { justify-content: flex-start; } }
+
+/* Progresso de exportação/limpeza. */
+.sis-progress { font-variant-numeric: tabular-nums; }
+
+/* Etiqueta que já aparece na linha de apoio da ficha do celular: some lá para não repetir. */
+@media (max-width: 767px) { html.vp-admin table[data-cards] .sis-hide-cards { display: none; } }

@@ -81,6 +81,11 @@ describe("filas (queueRows)", () => {
     expect(rows[0]).toMatchObject({ count: 2, amount: 2450 });
     expect(queueRows(cc() as never, null).some((r) => r.tabId === "staff-requests")).toBe(false);
   });
+
+  it("chamados: com support_waiting a fila conta só os que esperam a equipe; sem ele, diz 'não encerrados'", () => {
+    expect(queueRows(cc({ support_waiting: 1 }) as never, null).find((r) => r.tabId === "support")).toMatchObject({ label: "Chamados esperando a equipe", count: 1 });
+    expect(queueRows(cc() as never, null).find((r) => r.tabId === "support")).toMatchObject({ label: "Chamados não encerrados", count: 4 });
+  });
 });
 
 describe("AdminOverviewTab", () => {

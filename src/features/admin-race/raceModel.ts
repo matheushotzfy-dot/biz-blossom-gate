@@ -1,4 +1,4 @@
-import type { Tone } from "@/features/admin-disputes/disputesModel";
+import type { BadgeSpec, Tone } from "@/features/admin-ui";
 import { fmtDateTime } from "@/features/admin-finance/format";
 import { parseBRL } from "@/components/seller-ui/money";
 import { safeNavigationUrl } from "@/lib/safeUrl";
@@ -97,10 +97,22 @@ export function parseRaceDetail(raw: unknown): RaceDetail {
 
 /* ───────── datas (sempre no horário de Brasília) ───────── */
 
+/** "13 ago 2026, 00:00": data e hora no horário de Brasília. */
+export const stamp = (iso: string): string => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const day = d.toLocaleDateString("pt-BR", { timeZone: TZ, day: "numeric", month: "short", year: "numeric" }).replace(/\./g, "").replace(/ de /g, " ");
+  const hour = d.toLocaleTimeString("pt-BR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
+  return `${day}, ${hour}`;
+};
+
+/** Período com hora: a corrida padrão termina à 0h do último dia, então sem a hora "a 18 jan" enganava. */
+export const periodText = (r: { starts_at: string; ends_at: string }) => `${stamp(r.starts_at)} a ${stamp(r.ends_at)}`;
+
 export const shortDate = (iso: string): string => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("pt-BR", { timeZone: TZ, day: "numeric", month: "short", year: "numeric" }).replace(/\./g, "");
+  return d.toLocaleDateString("pt-BR", { timeZone: TZ, day: "numeric", month: "short", year: "numeric" }).replace(/\./g, "").replace(/ de /g, " ");
 };
 
 /** Valor do campo `datetime-local` (sem fuso) para um instante, no horário de Brasília. */
@@ -133,9 +145,7 @@ export function spanLabel(ms: number): string {
   if (h < 1) return "menos de 1 hora";
   if (h < 48) return `${h} ${h === 1 ? "hora" : "horas"}`;
   const d = Math.floor(h / 24);
-  if (d < 14) return `${d} dias`;
-  const w = Math.floor(d / 7);
-  return `${w} semanas`;
+  return `${d} dias`;
 }
 
 /** Em que pé a corrida está: "Termina em 12 dias", "Começa em 3 dias", "Terminou em 13 ago 2026". */
@@ -149,9 +159,21 @@ export function phaseLine(r: { starts_at: string; ends_at: string }, now = Date.
 export function raceTag(r: Pick<RaceItem, "is_live" | "starts_at" | "ends_at">, now = Date.now()): { label: string; tone: Tone } {
   if (!r.is_live) return { label: "Oculta", tone: "neutral" };
   const phase = phaseOf(r, now);
-  if (phase === "running") return { label: "No ar", tone: "success" };
+  if (phase === "running") return { label: "No ar", tone: "good" };
   if (phase === "upcoming") return { label: "Agendada", tone: "info" };
-  return { label: "Encerrada, visível", tone: "warning" };
+  return { label: "Encerrada, visível", tone: "warn" };
+}
+
+/** Abas da lista: por fase, que não se sobrepõe (a soma bate com o total). A visibilidade fica na etiqueta. */
+export type RaceView = "all" | Phase;
+export const matchesView = (r: { starts_at: string; ends_at: string }, v: RaceView, now = Date.now()) => v === "all" || phaseOf(r, now) === v;
+
+/** O primeiro número do topo: quanto falta para a corrida no ar acabar (ou começar). */
+export function timeLeft(r: { starts_at: string; ends_at: string }, now = Date.now()): { value: string; hint: string; tone: Tone } {
+  const phase = phaseOf(r, now);
+  if (phase === "running") return { value: spanLabel(Date.parse(r.ends_at) - now), hint: `Termina em ${stamp(r.ends_at)}`, tone: "neutral" };
+  if (phase === "upcoming") return { value: spanLabel(Date.parse(r.starts_at) - now), hint: `Para começar, em ${stamp(r.starts_at)}`, tone: "info" };
+  return { value: "Encerrada", hint: `Terminou em ${shortDate(r.ends_at)} e continua visível`, tone: "warn" };
 }
 
 /* ───────── dinheiro ───────── */
@@ -193,6 +215,16 @@ export function raceNeedsPassword(race: Pick<RaceItem, "starts_at" | "ends_at"> 
   return toSpInput(race.starts_at) !== f.starts || toSpInput(race.ends_at) !== f.ends;
 }
 
+/**
+ * Datas que vão para o servidor. Campo que a pessoa não mexeu volta com o instante EXATO de antes: o servidor
+ * compara com segundos e microssegundos e, com os segundos zerados, pedia a senha (sem a janela da senha na tela)
+ * e adiantava a corrida em até 59 s (bug B1).
+ */
+export function raceDates(race: Pick<RaceItem, "starts_at" | "ends_at"> | null, f: Pick<RaceForm, "starts" | "ends">): { starts: string | null; ends: string | null } {
+  const keep = (orig: string | undefined, field: string) => (orig && toSpInput(orig) === field ? orig : fromSpInput(field));
+  return { starts: keep(race?.starts_at, f.starts), ends: keep(race?.ends_at, f.ends) };
+}
+
 export interface PrizeForm { title: string; description: string; kind: PrizeKind; position: string; goal: string; image_url: string }
 
 export function prizeErrors(f: PrizeForm, taken: number[]): FormErrors<PrizeForm> {
@@ -225,13 +257,15 @@ export function prizeNeedsPassword(raceStarted: boolean, prize: PrizeItem | null
 export type EntryMode = "account" | "fictional";
 export interface EntryForm { mode: EntryMode; name: string; revenue: string; sales: string; reason: string }
 
-export function entryErrors(f: EntryForm, creating: boolean, hasSeller: boolean): FormErrors<EntryForm> & { seller?: string } {
+export function entryErrors(f: EntryForm, creating: boolean, hasSeller: boolean, sellerTaken = false): FormErrors<EntryForm> & { seller?: string } {
   const e: FormErrors<EntryForm> & { seller?: string } = {};
   const name = f.name.trim().replace(/\s+/g, " ");
   if (creating && f.mode === "account" && !hasSeller) e.seller = "Escolha o seller.";
+  else if (creating && f.mode === "account" && sellerTaken) e.seller = "Este seller já tem valor fixo nesta corrida. Edite o que já existe.";
   if (!(creating && f.mode === "account" && name === "") && (name.length < 2 || name.length > LIMITS.entryName)) e.name = `O nome exibido vai de 2 a ${LIMITS.entryName} caracteres.`;
   const rev = parseBRL(f.revenue);
-  if (rev < 0 || rev > LIMITS.maxEntryReais) e.revenue = "O faturamento vai de R$ 0 a R$ 1.000.000.000.";
+  if (f.revenue.trim() === "") e.revenue = "Informe o faturamento (pode ser R$ 0,00).";
+  else if (rev < 0 || rev > LIMITS.maxEntryReais) e.revenue = "O faturamento vai de R$ 0 a R$ 1.000.000.000.";
   const s = f.sales.trim();
   if (s !== "" && (!/^\d{1,8}$/.test(s) || Number(s) > LIMITS.maxSales)) e.sales = "Informe só números, de 0 a 10.000.000.";
   const reason = f.reason.trim();
@@ -260,8 +294,9 @@ export const prizeLabel = (p: PrizeItem) => (p.kind === "place" ? `${p.position}
 export const holderLine = (b: BoardRow) => `${b.name}${b.email ? ` <${b.email}>` : ""}${b.has_account ? "" : " (sem conta)"}`;
 
 /** Texto para colar numa planilha ou mensagem: um prêmio por bloco. */
-export function winnersText(race: string, rows: PrizeHolders[]): string {
+export function winnersText(race: string, rows: PrizeHolders[], cut = false): string {
   const lines = [race];
+  if (cut) lines.push("Ranking com os 100 primeiros: quem bateu uma meta fora deles não está nesta lista.");
   for (const { prize, holders } of rows) {
     lines.push("", `${prizeLabel(prize)}: ${prize.title}`);
     if (holders.length === 0) lines.push("  ninguém ainda");
@@ -324,12 +359,17 @@ export function imageProblem(file: { type: string; size: number }): string | nul
 
 /* ───────── textos de tela ───────── */
 
-export function heroStatus(data: RacesData | undefined, failed: boolean, now = Date.now()): { tone: Tone; label: string; pulse?: boolean } {
-  if (!data) return failed ? { tone: "destructive", label: "Não foi possível carregar" } : { tone: "neutral", label: "Carregando…" };
+/** Etiqueta ao lado do título da página. Carregando, não mostra nada. */
+export function heroStatus(data: RacesData | undefined, failed: boolean, now = Date.now()): BadgeSpec | null {
+  if (!data) return failed ? { tone: "bad", label: "Não foi possível carregar" } : null;
   const live = data.items.find((r) => r.is_live);
   if (!live) return { tone: "neutral", label: data.items.length === 0 ? "Nenhuma corrida criada" : "Nenhuma corrida no ar" };
   const phase = phaseOf(live, now);
-  if (phase === "running") return { tone: "success", label: `No ar, ${phaseLine(live, now).toLowerCase()}`, pulse: true };
+  if (phase === "running") return { tone: "good", label: `No ar, ${phaseLine(live, now).toLowerCase()}`, pulse: true };
   if (phase === "upcoming") return { tone: "info", label: `Agendada, ${phaseLine(live, now).toLowerCase()}` };
-  return { tone: "warning", label: "A corrida no ar já terminou" };
+  return { tone: "warn", label: "A corrida no ar já terminou" };
 }
+
+/** O ranking chega cortado nos 100 primeiros (limite de `race_leaderboard`). */
+export const BOARD_LIMIT = 100;
+export const boardCut = (board: BoardRow[]) => board.length >= BOARD_LIMIT;

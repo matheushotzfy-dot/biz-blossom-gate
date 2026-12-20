@@ -24,8 +24,10 @@ export function AssetThumb({ url, alt, className, icon }: { url: string | null; 
  * Envia uma imagem para a corrida e devolve o endereço por `onChange`. Só vale depois de salvar o formulário.
  * `raceId` nulo (corrida ainda por criar) desliga o envio.
  */
-export function AssetField({ id, label, raceId, kind, value, onChange, hint }: {
-  id: string; label: string; raceId: string | null; kind: string; value: string; onChange: (url: string) => void; hint?: string;
+export function AssetField({ id, label, raceId, kind, value, onChange, onUploaded, hint }: {
+  id: string; label: string; raceId: string | null; kind: string; value: string; onChange: (url: string) => void;
+  /** Avisa cada arquivo enviado, para o formulário apagar o que não for salvo. */
+  onUploaded?: (url: string) => void; hint?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +38,7 @@ export function AssetField({ id, label, raceId, kind, value, onChange, hint }: {
     const problem = imageProblem(file);
     if (problem) { setError(problem); return; }
     setBusy(true);
-    try { onChange(await uploadRaceImage(raceId, kind, file)); }
+    try { const url = await uploadRaceImage(raceId, kind, file); onUploaded?.(url); onChange(url); }
     catch (e) { setError(friendlyError(e, "Não foi possível enviar a imagem.")); }
     finally { setBusy(false); }
   };

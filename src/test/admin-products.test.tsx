@@ -25,8 +25,9 @@ vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
 import { toast } from "sonner";
 import ProductsCenter from "@/features/admin-products/ProductsCenter";
 import {
-  actionEffect, actionLabel, actionPlan, actionSuccess, approvalOf, availableActions, deliveryLabel, parseProductDetail, parseProductsPage, paymentLabel, stateNote, statusInfo,
+  actionEffect, actionLabel, actionPlan, actionSuccess, approvalOf, availableActions, deliveryLabel, offerHiddenReason, parseProductDetail, parseProductsPage, paymentLabel, productApproval, stateNote, statusInfo,
 } from "@/features/admin-products/productsModel";
+import { salesSub } from "@/features/admin-products/ProductsList";
 
 /* ───────── dados ───────── */
 
@@ -235,5 +236,71 @@ describe("ProductsCenter", () => {
     fireEvent.click(within(dlg).getByRole("button", { name: "Aprovar" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Fila em dia: nenhum outro produto esperando análise."));
     expect(calls("get_admin_products_page").filter((a) => a._page_size === 2).every((a) => a._status === "pending_review" && a._search === null)).toBe(true);
+  });
+});
+
+/* ───────── rodada 5: chaves novas da lista e da ficha ───────── */
+
+describe("Produtos, rodada 5", () => {
+  const upsell = { enabled: true, type: "page", name: "Mentoria", price: 497, discount: 20, url: "https://exemplo.com/mentoria", shown: true };
+  const downsell = { enabled: true, name: "ignorado", price: 197, delay: 5, url: "https://exemplo.com/plano-b", shown: false };
+
+  it("aprovação = ever_paid ÷ tentativas; sem ever_paid não inventa número", () => {
+    expect(productApproval({ ever_paid: 90, attempts: 120 })).toBe(75);
+    expect(productApproval({ ever_paid: null, attempts: 120 })).toBeNull();
+    expect(salesSub({ attempts: 120, ever_paid: 90 })).toBe("75,0% de 120 tentativas");
+    expect(salesSub({ attempts: 120, ever_paid: null })).toBe("120 tentativas");
+    expect(salesSub({ attempts: 0, ever_paid: 0 })).toBe("sem tentativas");
+    expect(parseProductsPage(pageOf([product({ ever_paid: 3 })])).items[0].ever_paid).toBe(3);
+  });
+
+  it("ficha lê upsell, downsell (sem nome), métodos da conta e do comprador e afiliados estornados", () => {
+    const d = parseProductDetail(detail({ upsell, downsell, account_methods: { pix: true, card: false, boleto: true }, buyer_methods: { pix: true, card: false, boleto: false } },
+      { stats: { attempts: 10, sales: 6, ever_paid: 8 }, affiliate: { sales: 2, commission: 59.4, refunded_sales: 1, reversed_commission: 29.7 } }));
+    expect(d.product.upsell).toMatchObject({ enabled: true, name: "Mentoria", shown: true, discount: 20 });
+    expect(d.product.downsell).toMatchObject({ enabled: true, name: null, shown: false });
+    expect(d.product.account_methods).toEqual({ pix: true, card: false, boleto: true });
+    expect(d.stats.ever_paid).toBe(8);
+    expect(d.affiliate).toEqual({ sales: 2, commission: 59.4, refunded_sales: 1, reversed_commission: 29.7 });
+    expect(parseProductDetail(detail({ upsell: null })).product.upsell).toBeNull();
+    expect(parseProductDetail(detail()).product.upsell).toBeUndefined();
+  });
+
+  it("diz por que a oferta ligada não aparece para o comprador", () => {
+    const o = (x: Record<string, unknown>) => ({ enabled: true, name: null, price: null, url: "https://a.com", shown: false, type: "page", discount: null, delay: null, ...x });
+    expect(offerHiddenReason("upsell", o({ type: "none" }), null, true)).toBe("o tipo da oferta não é página nem popup");
+    expect(offerHiddenReason("upsell", o({ url: "http://a.com" }), null, true)).toBe("o link não é https");
+    expect(offerHiddenReason("downsell", o({}), o({ shown: false }), true)).toBe("só aparece quando o upsell aparece");
+    expect(offerHiddenReason("upsell", o({}), null, false)).toBe("o produto não está no ar");
+  });
+
+  it("aba Checkout: o que o comprador vê, ofertas e afiliados com estorno; aba Vendas: aprovação", async () => {
+    handlers.get_admin_product_detail = () => ({
+      data: detail({ status: "active", approved_at: ago(100), upsell, downsell, account_methods: { pix: true, card: false, boleto: false }, buyer_methods: { pix: true, card: false, boleto: false } },
+        { stats: { attempts: 10, sales: 6, gross: 1782, net: 1700, fees: 82, pending: 0, failed: 2, refunds: 1, refunded: 297, chargebacks: 1, chargeback_amount: 297, ever_paid: 8 },
+          affiliate: { sales: 2, commission: 59.4, refunded_sales: 1, reversed_commission: 29.7 } }),
+      error: null,
+    });
+    wrap(<ProductsCenter />);
+    const sheet = await openRow(/Abrir Método Lançamento 7D/);
+    fireEvent.click(await within(sheet).findByRole("tab", { name: "Vendas" }));
+    expect(await within(sheet).findByText("80,0%, 8 já pagas")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("tab", { name: "Checkout" }));
+    expect(await within(sheet).findByText("O que o comprador vê: ligado no produto e liberado na conta do seller.")).toBeInTheDocument();
+    expect(within(sheet).getByText("Ligado no produto, bloqueado na conta do seller")).toBeInTheDocument(); // cartão
+    expect(within(sheet).getByText("Desligado no produto e bloqueado na conta")).toBeInTheDocument(); // boleto
+    // estado, termos e link ficam no mesmo valor, separados por quebra de linha
+    expect(within(sheet).getByText(/^Ligado: o comprador vê depois do pagamento aprovado/)).toHaveTextContent("Mentoria, R$ 497,00, 20% de desconto");
+    expect(within(sheet).getByText(/Ligado, mas o comprador não vê/)).toBeInTheDocument();
+    expect(within(sheet).queryByText(/ignorado/)).toBeNull();
+    expect(within(sheet).getByText("2, R$ 59,40 de comissão; 1 estornada, R$ 29,70 de comissão devolvida")).toBeInTheDocument();
+  });
+
+  it("upsell e downsell nulos aparecem como não configurados", async () => {
+    handlers.get_admin_product_detail = () => ({ data: detail({ upsell: null, downsell: null }), error: null });
+    wrap(<ProductsCenter />);
+    const sheet = await openRow(/Abrir Método Lançamento 7D/);
+    fireEvent.click(await within(sheet).findByRole("tab", { name: "Checkout" }));
+    expect(await within(sheet).findAllByText("Não configurado")).toHaveLength(2);
   });
 });

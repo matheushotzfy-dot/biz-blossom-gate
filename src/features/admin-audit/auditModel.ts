@@ -147,24 +147,42 @@ const ENTITY: Record<string, string> = {
   affiliate: "Afiliado", referral: "Indicação", notification: "Notificação", error_logs: "Erros do site", global_blacklist: "Lista negra", velocity_rules: "Regra de velocidade",
   abuse_blocks: "IP em quarentena", login_lockout: "Login travado", retention_settings: "Retenção", auto_withdrawal_settings: "Saque automático", seller_auto_withdraw: "Saque automático",
   staff: "Equipe", manager: "Gerente", manager_assignment: "Gerente do vendedor", export: "Exportação",
+  reserve_settings: "Retenção de saldo", crypto_withdraw_settings: "Saque em cripto", refund_request: "Pedido de reembolso",
 };
 export function entityLabel(type: string): string {
   return ENTITY[type] ?? (type ? type.replace(/[._]+/g, " ").replace(/^./, (c) => c.toUpperCase()) : "Sem tipo");
 }
 
 const ID_WORD: Record<string, Record<string, string>> = {
+  kill_switches: { payments: "Pagamentos", withdrawals: "Saques" },
   export: { transactions: "Transações", withdrawals: "Saques", sellers: "Vendedores", audit: "Auditoria" },
-  platform_settings: { kill_switches: "Pausas de emergência", payments: "Pagamentos", withdrawals: "Saques", max_ticket: "Limite por venda", require_email_verification: "Confirmação de e-mail" },
+  platform_settings: {
+    kill_switches: "Pausas de emergência", payments: "Pagamentos", withdrawals: "Saques", max_ticket: "Limite por venda", require_email_verification: "Confirmação de e-mail",
+    refund_returns_platform_fee: "Taxa no reembolso", dispute_returns_platform_fee: "Taxa na disputa",
+  },
 };
 
-/** Texto do alvo: o nome quando o servidor achou, senão o tipo e o começo do código. */
-export function targetLine(i: { entity_type: string; entity_id: string | null; entity_label: string | null }): { title: string; sub: string | null } {
+/**
+ * Texto do alvo: o nome quando o servidor achou, senão o tipo e o começo do código.
+ * `type` e `code` vêm sempre em campos próprios (a ficha mostra "Alvo", "Tipo" e "Código" sem trocar um pelo outro).
+ */
+export function targetLine(i: { entity_type: string; entity_id: string | null; entity_label: string | null }): { title: string; sub: string | null; type: string; code: string | null } {
   const type = entityLabel(i.entity_type);
-  if (i.entity_label) return { title: i.entity_label, sub: type };
+  const code = i.entity_id ? (i.entity_id.length > 14 ? `#${i.entity_id.replace(/-/g, "").slice(0, 8)}` : i.entity_id) : null;
+  if (i.entity_label) return { title: i.entity_label, sub: type, type, code };
   const word = i.entity_id ? ID_WORD[i.entity_type]?.[i.entity_id] : undefined;
-  if (word) return { title: word, sub: type };
-  const id = i.entity_id ? (i.entity_id.length > 14 ? `#${i.entity_id.replace(/-/g, "").slice(0, 8)}` : i.entity_id) : null;
-  return { title: type, sub: id };
+  if (word) return { title: word, sub: type, type, code };
+  return { title: type, sub: code, type, code };
+}
+
+/** Tela do admin onde o alvo mora, para o atalho da ficha ("Abrir em Sellers"). */
+export function targetTab(entityType: string): { tab: string; label: string } | null {
+  if (["profile", "profiles", "seller"].includes(entityType)) return { tab: "sellers", label: "Abrir em Sellers" };
+  if (["transaction", "transactions"].includes(entityType)) return { tab: "transactions", label: "Abrir em Transações" };
+  if (["withdrawal", "withdrawals"].includes(entityType)) return { tab: "withdrawals", label: "Abrir em Saques" };
+  if (entityType === "product") return { tab: "products", label: "Abrir em Produtos" };
+  if (["dispute", "disputes"].includes(entityType)) return { tab: "disputes", label: "Abrir em Disputas" };
+  return null;
 }
 
 /** Tipos de alvo que a tela mostra com o mesmo nome viram um filtro só (o servidor aceita a lista separada por vírgula). */
@@ -224,6 +242,11 @@ const LABELS: Record<string, string> = {
   auto_withdrawal_created: "Criou um saque automático", auto_withdrawal_skipped: "Pulou um saque automático", auto_withdrawal_disabled: "Desligou o saque automático", auto_withdrawal_paused: "Pausou o saque automático",
   update_profiles: "Mudou o cadastro de um vendedor", update_withdrawals: "Mudou um saque", update_transactions: "Mudou uma venda", update_disputes: "Mudou uma disputa",
   export_sales: "Exportou vendas",
+  crypto_withdraw_enable: "Ligou o saque em cripto", crypto_withdraw_disable: "Desligou o saque em cripto", crypto_terms_set: "Mudou os termos do saque em cripto",
+  refund_fee_policy_set: "Mudou a regra da taxa no reembolso", dispute_fee_policy_set: "Mudou a regra da taxa na disputa", auto_withdraw_disable: "Desligou o saque automático do vendedor",
+  manager_login: "Entrou no painel da equipe", kyc_review_open: "Abriu a análise de documentos", kyc_docs_open: "Abriu os documentos de um vendedor",
+  goal_award_pending: "Marcou um prêmio de meta como pendente", goal_award_paid: "Marcou um prêmio de meta como entregue", goal_award_cancelled: "Cancelou um prêmio de meta",
+  refund_confirmed: "Confirmou um reembolso", refund_reverted: "Desfez um reembolso", refund_payout_queued: "Criou o repasse de um reembolso",
 };
 
 const GENERIC_VERB: Record<string, string> = { insert: "Criou", update: "Mudou", delete: "Apagou" };
@@ -332,12 +355,21 @@ export function detailText(d: AuditDetail | null, max = 1500): string {
 
 /* ───────── resumo do topo ───────── */
 
-export function heroStatus(page: AuditPage | undefined, failed: boolean): { tone: Tone; label: string; pulse?: boolean } {
-  const ov = page?.overview;
-  if (!ov) return failed ? { tone: "destructive", label: "Não foi possível carregar" } : { tone: "neutral", label: "Carregando…" };
-  if (ov.total === 0) return { tone: "neutral", label: "Nenhuma ação registrada" };
-  if (ov.today === 0) return { tone: "neutral", label: "Nenhuma ação hoje" };
-  return { tone: "info", label: `${ov.today.toLocaleString("pt-BR")} ${ov.today === 1 ? "ação hoje" : "ações hoje"}` };
+export function heroStatus(page: AuditPage | undefined, failed: boolean): { tone: "bad"; label: string } | null {
+  if (!page?.overview && failed) return { tone: "bad", label: "Não foi possível carregar" };
+  return null;
+}
+
+/**
+ * Busca: o servidor compara o CÓDIGO da ação, não a frase da tela. Quando o termo em português casa com a frase
+ * de uma ação só ("reembolsou" → `transaction_refund`), manda o código; senão manda o termo como está.
+ */
+export function searchArg(term: string): string {
+  const t = term.trim();
+  if (t.length < 4 || /[@_#\d]/.test(t)) return t;
+  const k = t.toLocaleLowerCase("pt-BR");
+  const codes = Object.entries(LABELS).filter(([, label]) => label.toLocaleLowerCase("pt-BR").includes(k)).map(([code]) => code);
+  return codes.length === 1 ? codes[0] : t;
 }
 
 export const plural = (n: number, one: string, many: string) => `${n.toLocaleString("pt-BR")} ${n === 1 ? one : many}`;

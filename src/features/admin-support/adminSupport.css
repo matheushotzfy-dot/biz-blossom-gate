@@ -1,0 +1,71 @@
+/* Suporte e Premiações do admin (prefixo asp-). Só tokens do kit (--au-*): claro e escuro saem dos mesmos nomes.
+   Nenhuma classe leva a palavra "border" (a regra legada [class*="border"] repinta a borda). */
+
+/* Dentro do painel da equipe (sem a casca do kit): o painel já dá o respiro, aqui só a pilha. */
+.asp-embed { padding-top: 8px; }
+
+/* ───────── Lista de chamados ───────── */
+.asp-subj { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 520px; }
+.asp-subj > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; color: var(--au-ink); }
+.asp-subj > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--au-soft); }
+.asp-subj[data-unread="true"] > b { font-weight: 800; }
+.asp-subj[data-unread="true"] > span { color: var(--au-ink); }
+.asp-state { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 6px; }
+.au-card-meta > .asp-card-subj { flex: 1 1 100%; max-width: none; margin-bottom: 2px; }
+.asp-last { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; font-size: 13px; color: var(--au-soft); }
+.asp-new { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--au-green); color: hsl(var(--primary-foreground)); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) { .asp-subj { max-width: none; } .asp-subj > b, .asp-subj > span { white-space: normal; } }
+
+/* ───────── Ficha do chamado ───────── */
+.asp-sheet-sub { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.asp-gap { margin-top: 20px; }
+.asp-about-toggle { display: flex; justify-content: flex-start; padding-top: 14px; margin-left: -8px; }
+.asp-sub, .au-sheet-sec > p.asp-sub { margin: 16px 0 8px; font-size: 13px; font-weight: 700; color: var(--au-ink); }
+.asp-prev { margin: 0; padding: 0; list-style: none; border: 1px solid var(--au-line); border-radius: var(--au-r-box); overflow: hidden; }
+.asp-prev li + li { border-top: 1px solid var(--au-line); }
+.asp-prev button { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 14px; background: transparent; color: var(--au-ink); font: inherit; text-align: left; cursor: pointer; border-radius: 0 !important; }
+.asp-prev button:hover { background: hsl(var(--au-hover)); }
+.asp-prev button:focus-visible { outline: 2px solid var(--au-green); outline-offset: -2px; }
+.asp-prev-subj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
+.asp-prev-date { font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 639px) { .asp-prev button { grid-template-columns: minmax(0, 1fr) auto; } .asp-prev-date { display: none; } }
+
+/* Conversa: o seller à esquerda, a equipe à direita. Balão claro nos dois lados: verde cheio é só para ação. */
+.asp-log { display: flex; flex-direction: column; gap: 20px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--au-line); }
+.asp-group { display: flex; flex-direction: column; gap: 14px; }
+.asp-day { margin: 0; text-align: center; font-size: 12.5px; font-weight: 600; color: var(--au-soft); }
+.asp-msg { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.asp-msg[data-from="staff"] { align-items: flex-end; }
+.asp-msg-who { max-width: 100%; margin: 0 0 4px; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--au-soft); }
+.asp-msg-who b { font-weight: 600; color: var(--au-ink); }
+.asp-bubble { max-width: min(88%, 560px); padding: 10px 14px; border-radius: 16px; border-top-left-radius: 6px; background: hsl(var(--foreground) / .055); color: var(--au-ink); font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.asp-msg[data-from="staff"] .asp-bubble { border-top-left-radius: 16px; border-top-right-radius: 6px; background: hsl(var(--primary) / .09); }
+html.vp-noir .asp-msg[data-from="staff"] .asp-bubble { background: hsl(var(--primary) / .11); }
+.asp-msg-tags { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--au-soft); white-space: normal; }
+.asp-url { overflow-wrap: anywhere; }
+.asp-files { margin-top: 8px; white-space: normal; }
+.asp-bubble > .asp-files:first-child { margin-top: 0; }
+.asp-typing { margin: 0; padding: 0 4px; font-size: 13px; color: var(--au-soft); }
+
+/* Rodapé: o campo de resposta ocupa a largura toda da ficha. */
+.asp-foot-note { flex: 1 1 260px; min-width: 0; margin: 0; font-size: 13px; line-height: 1.45; color: var(--au-soft); }
+.asp-compose { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+textarea.vp-field.asp-input { min-height: 64px; resize: none; font-size: 14px; line-height: 1.5; }
+@media (max-width: 767px) { textarea.vp-field.asp-input { font-size: 16px; } }
+.asp-compose-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.asp-compose-bar > .au-btn[data-variant="primary"] { margin-left: 8px; }
+.asp-count { margin-left: auto; font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.asp-count[data-over="true"] { color: var(--au-bad); font-weight: 700; }
+.asp-error { margin: 0; font-size: 13px; font-weight: 600; color: var(--au-bad); }
+.asp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.asp-chips li { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; height: 32px; padding: 0 4px 0 10px; border-radius: 999px; background: hsl(var(--foreground) / .06); font-size: 12.5px; color: var(--au-ink); }
+.asp-chips li > svg { width: 14px; height: 14px; flex: none; color: var(--au-soft); }
+.asp-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asp-chip-size { flex: none; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.asp-chips button { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 999px !important; background: transparent; color: var(--au-soft); cursor: pointer; }
+.asp-chips button:hover { background: hsl(var(--foreground) / .08); color: var(--au-ink); }
+.asp-chips button svg { width: 14px; height: 14px; }
+@media (max-width: 639px) {
+  .asp-compose-bar > .au-btn[data-variant="primary"] { flex: 1 1 100%; margin-left: 0; }
+  .asp-bubble { max-width: 94%; }
+}

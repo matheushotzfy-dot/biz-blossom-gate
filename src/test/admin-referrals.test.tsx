@@ -413,9 +413,17 @@ describe("registrar indicação", () => {
     return await lastDialog();
   }
   async function pickSeller(dlg: HTMLElement, name = "Marina Duarte") {
-    fireEvent.change(within(dlg).getByLabelText("Seller"), { target: { value: "mar" } });
+    fireEvent.change(within(dlg).getByLabelText("Quem indicou"), { target: { value: "mar" } });
     fireEvent.click(await within(dlg).findByRole("button", { name: new RegExp(name) }));
   }
+
+  it("a busca de quem indicou tem rótulo próprio e corta em 120 caracteres", async () => {
+    const dlg = await openCreate();
+    const input = within(dlg).getByLabelText("Quem indicou") as HTMLInputElement;
+    expect(input.maxLength).toBe(120);
+    fireEvent.change(input, { target: { value: "a".repeat(200) } });
+    expect(input.value).toHaveLength(120);
+  });
 
   it("sem preencher nada mostra os erros e não chama nada", async () => {
     const dlg = await openCreate();
@@ -430,7 +438,7 @@ describe("registrar indicação", () => {
   it("busca o seller no servidor (mínimo 2 letras) e registra com recompensa, e-mail normalizado e motivo", async () => {
     handlers.admin_search_sellers = () => ({ data: sellers, error: null });
     const dlg = await openCreate();
-    fireEvent.change(within(dlg).getByLabelText("Seller"), { target: { value: "m" } });
+    fireEvent.change(within(dlg).getByLabelText("Quem indicou"), { target: { value: "m" } });
     expect(calls("admin_search_sellers")).toHaveLength(0);
     await pickSeller(dlg);
     expect(calls("admin_search_sellers").at(-1)).toEqual({ _query: "mar" });
@@ -476,10 +484,10 @@ describe("registrar indicação", () => {
   it("seller não encontrado, erro na busca e erro ao registrar aparecem no lugar certo", async () => {
     handlers.admin_search_sellers = () => ({ data: [], error: null });
     const dlg = await openCreate();
-    fireEvent.change(within(dlg).getByLabelText("Seller"), { target: { value: "zzz" } });
+    fireEvent.change(within(dlg).getByLabelText("Quem indicou"), { target: { value: "zzz" } });
     expect(await within(dlg).findByText(/Nenhuma conta encontrada para “zzz”/)).toBeInTheDocument();
     handlers.admin_search_sellers = () => ({ data: null, error: { message: "falha de rede" } });
-    fireEvent.change(within(dlg).getByLabelText("Seller"), { target: { value: "mar" } });
+    fireEvent.change(within(dlg).getByLabelText("Quem indicou"), { target: { value: "mar" } });
     expect(await within(dlg).findByText(/Tentar de novo/)).toBeInTheDocument();
     handlers.admin_search_sellers = () => ({ data: sellers, error: null });
     fireEvent.click(within(dlg).getByRole("button", { name: "Tentar de novo" }));
@@ -497,6 +505,6 @@ describe("registrar indicação", () => {
     const dlg = await openCreate();
     await pickSeller(dlg);
     fireEvent.click(within(dlg).getByRole("button", { name: "Trocar" }));
-    expect((within(dlg).getByLabelText("Seller") as HTMLInputElement).value).toBe("");
+    expect((within(dlg).getByLabelText("Quem indicou") as HTMLInputElement).value).toBe("");
   });
 });

@@ -177,15 +177,37 @@ export function reportText(d: ErrDetail): string {
 /* ───────── limpeza ───────── */
 
 export const DELETE_SCOPES: { value: DeleteScope; label: string; effect: string }[] = [
-  { value: "resolved_old", label: "Resolvidos há mais de 30 dias", effect: "Apaga só os erros já resolvidos e sem ocorrência nova nos últimos 30 dias." },
+  { value: "resolved_old", label: "Resolvidos sem ocorrência há mais de 30 dias", effect: "Apaga os erros resolvidos cujo último registro tem mais de 30 dias. Conta a data do último registro, não a de quando foi resolvido." },
   { value: "resolved", label: "Todos os resolvidos", effect: "Apaga todos os erros resolvidos, inclusive os de ontem. Os abertos não são tocados." },
 ];
 export const DELETE_PRESETS = ["Limpeza de registros antigos", "Registros de teste"] as const;
 
-/** Frase da confirmação de "Resolver todos", com a área quando há filtro. */
-export function resolveAllText(area: AreaFilter, open: number): string {
-  const n = open.toLocaleString("pt-BR");
-  return area === "all"
-    ? `Marcar ${n} ${open === 1 ? "erro aberto" : "erros abertos"} como resolvidos?`
-    : `Marcar os erros abertos de "${areaInfo(area).label}" como resolvidos?`;
+/**
+ * "Sem ocorrência há mais de 30 dias" só pode ter algum erro se o registro mais antigo do site tiver mais de 30 dias.
+ * O servidor não conta essa opção; isto evita pedir motivo e senha para receber "nenhum registro para apagar".
+ */
+export function oldScopePossible(oldest: string | null, now = Date.now()): boolean {
+  if (!oldest) return false;
+  const t = new Date(oldest).getTime();
+  return Number.isFinite(t) && now - t > 30 * 86_400_000;
 }
+
+/** Frase da confirmação de "Resolver abertos": quantos e de onde. `open` nulo = ainda não sabe. */
+export function resolveAllText(area: AreaFilter, open: number | null): string {
+  const where = area === "all" ? "" : ` de "${areaInfo(area).label}"`;
+  if (open === null) return `Marcar os erros abertos${where} como resolvidos?`;
+  const n = open.toLocaleString("pt-BR");
+  return `Marcar ${n} ${open === 1 ? "erro aberto" : "erros abertos"}${where} como resolvidos?`;
+}
+
+/** Há quanto tempo o erro mais antigo está aberto: "há 5 h", "ontem", "12 dias" (sem repetir a data do apoio). */
+export function openAgeLabel(iso: string | null, now = Date.now()): string {
+  if (!iso) return "—";
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return "—";
+  const d = Math.floor((now - t) / 86_400_000);
+  return d >= 2 ? `${d.toLocaleString("pt-BR")} dias` : agoLabel(iso, now);
+}
+
+/** Situação do erro para a etiqueta. */
+export const errorBadge = (resolved: boolean): { tone: "warn" | "good"; label: string } => (resolved ? { tone: "good", label: "Resolvido" } : { tone: "warn", label: "Aberto" });

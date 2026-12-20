@@ -1,30 +1,32 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, ChevronDown, ChevronLeft, Loader2, Lock, RotateCcw } from "lucide-react";
+import { CheckCircle2, Copy, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { AttachmentChips } from "@/components/support/AttachmentChips";
 import { useConfirm } from "@/components/seller-ui/confirm";
+import { copyText } from "@/components/seller-ui/copy";
 import { CATEGORIES, ROLE_LABEL, dayLabel, formatClock, formatFull, linkify, splitTicketBody } from "@/components/support/supportModel";
+import {
+  AdminButton, DetailSheet, ErrorState, InfoList, Notice, RowMenu, SheetSection, SkeletonRows, StatusBadge, count, money, useLastValue, type RowMenuItem,
+} from "@/features/admin-ui";
 import { dateLabel } from "@/features/admin-disputes/disputesModel";
-import { Figure, ToneTag } from "@/features/admin-products/parts";
 import { agoLabel } from "@/features/admin-errors/errorsModel";
 import { friendlyError } from "@/lib/friendlyError";
-import { cn } from "@/lib/utils";
+import { safeNavigationUrl } from "@/lib/safeUrl";
 import { Composer } from "./Composer";
 import { TICKET_KEY, callRpc, useRefreshSupport } from "./supportAdminApi";
 import {
-  PRIORITY_OPTIONS, STAGE_INFO, accountStatusLabel, messageLabel, parseTicketDetail, priorityInfo, salesText, sellerName, ticketRef,
+  PRIORITY_OPTIONS, STAGE_INFO, accountStatusInfo, messageLabel, messageText, parseTicketDetail, priorityInfo, sellerName, ticketRef, typingState,
   type SellerContext, type ThreadMessage, type TicketDetail,
 } from "./supportAdminModel";
 
-const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-
-function Body({ text, mine }: { text: string; mine: boolean }) {
+function Body({ text }: { text: string }) {
   return (
     <>
-      {linkify(text).map((p, i) => p.type === "link"
-        ? <a key={i} href={p.href} target="_blank" rel="noopener noreferrer nofollow" className={cn("break-all underline underline-offset-2", mine ? "text-primary-foreground" : "text-primary")}>{p.text}</a>
-        : <Fragment key={i}>{p.text}</Fragment>)}
+      {linkify(text).map((p, i) => {
+        const safe = p.type === "link" ? safeNavigationUrl(p.href) : null;
+        return safe ? <a key={i} href={safe} target="_blank" rel="noopener noreferrer nofollow" className="au-link asp-url">{p.text}</a> : <Fragment key={i}>{p.text}</Fragment>;
+      })}
     </>
   );
 }
@@ -34,95 +36,108 @@ function Bubble({ m, seller }: { m: ThreadMessage; seller: string }) {
   const label = messageLabel(m, seller, ROLE_LABEL);
   const split = staff ? null : splitTicketBody(m.body);
   const cat = split?.category ? CATEGORIES.find((c) => c.label === split.category) : undefined;
-  const text = split ? split.text : m.body;
+  const text = messageText({ body: split ? split.text : m.body, attachments: m.attachments });
   return (
-    <div className={cn("flex flex-col", staff ? "items-end" : "items-start")}>
-      <p className="mb-1 max-w-full truncate px-1 text-[12.5px] text-muted-foreground" title={formatFull(m.created_at)}>
-        <span className="font-semibold text-foreground">{label.who}</span>
+    <div className="asp-msg" data-from={staff ? "staff" : "customer"}>
+      <p className="asp-msg-who" title={formatFull(m.created_at)}>
+        <b>{label.who}</b>
         {staff && label.role && label.role !== label.who ? <span>, {label.role}</span> : null}
         <span>, {formatClock(m.created_at)}</span>
       </p>
-      <div className={cn("max-w-[min(92%,640px)] whitespace-pre-wrap break-words rounded-[18px] px-4 py-3 text-[14px] leading-relaxed",
-        staff ? "rounded-tr-[6px] bg-primary text-primary-foreground" : "rounded-tl-[6px] bg-muted text-foreground")}>
+      <div className="asp-bubble">
         {(cat || split?.reference) && (
-          <p className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-[12.5px] font-semibold text-muted-foreground">
+          <p className="asp-msg-tags">
             {cat && <span>{cat.label}</span>}
             {split?.reference && <span>Referência: {split.reference}</span>}
           </p>
         )}
-        <Body text={text} mine={staff} />
-        {m.attachments.length > 0 && <div className="mt-2"><AttachmentChips attachments={m.attachments} mine={staff} /></div>}
+        {text && <Body text={text} />}
+        {m.attachments.length > 0 && <div className="asp-files"><AttachmentChips attachments={m.attachments} /></div>}
       </div>
     </div>
   );
 }
 
-function Context({ u, onOpen }: { u: SellerContext; onOpen: (id: string) => void }) {
+function SellerAbout({ d, onOpen }: { d: TicketDetail; onOpen: (id: string) => void }) {
+  const u: SellerContext = d.user;
+  const acct = accountStatusInfo(u.account_status);
   return (
-    <div className="space-y-3 px-4 pb-4 pt-1">
-      <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2.5 md:grid-cols-[repeat(4,minmax(0,1fr))]">
-        <Figure label="Vendas pagas" value={u.sales.toLocaleString("pt-BR")} sub={u.sales === 0 ? "nenhuma ainda" : undefined} />
-        <Figure label="Total vendido" value={brl(u.gross)} />
-        <Figure label="Última venda" value={u.last_sale ? agoLabel(u.last_sale) : "—"} />
-        <Figure label="Na plataforma desde" value={u.joined_at ? dateLabel(u.joined_at) : "—"} />
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-        <ToneTag tone={u.account_status === "approved" ? "success" : u.account_status === "pending" ? "warning" : "neutral"}>{accountStatusLabel(u.account_status)}</ToneTag>
-        <span>{u.tickets_total === 1 ? "Este é o único chamado dele." : `${u.tickets_total.toLocaleString("pt-BR")} chamados no total.`}</span>
-      </div>
+    <SheetSection title="Sobre o seller">
+      <InfoList items={[
+        { label: "E-mail", value: u.email, copy: u.email, hidden: !u.email },
+        { label: "Cadastro", value: <StatusBadge tone={acct.tone}>{acct.label}</StatusBadge> },
+        { label: "Vendas pagas", value: u.sales === 0 ? "Nenhuma ainda" : count(u.sales) },
+        { label: "Total vendido", value: money(u.gross), hidden: u.sales === 0 },
+        { label: "Última venda", value: u.last_sale ? agoLabel(u.last_sale) : "Nenhuma", hidden: u.sales === 0 },
+        { label: "Na plataforma desde", value: u.joined_at ? dateLabel(u.joined_at) : "Não informado" },
+        { label: "Chamados", value: u.tickets_total === 1 ? "Só este" : `${count(u.tickets_total)} no total` },
+        { label: "Código do chamado", value: ticketRef(d.id), copy: ticketRef(d.id) },
+      ]} />
       {u.previous.length > 0 && (
-        <div>
-          <p className="mb-1.5 text-[12.5px] font-medium text-muted-foreground">Outros chamados</p>
-          <ul className="divide-y divide-border/50 rounded-[12px] border border-border/60">
+        <>
+          <p className="asp-sub">Outros chamados</p>
+          <ul className="asp-prev">
             {u.previous.map((p) => (
               <li key={p.id}>
-                <button type="button" onClick={() => onOpen(p.id)} className="vp-r12 flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-muted/40">
-                  <span className="min-w-0 truncate text-[13.5px] font-medium text-foreground">{p.subject}</span>
-                  <span className="flex shrink-0 items-center gap-2">
-                    <ToneTag tone={STAGE_INFO[p.stage].tone}>{STAGE_INFO[p.stage].label}</ToneTag>
-                    <span className="text-[12px] tabular-nums text-muted-foreground">{dateLabel(p.created_at)}</span>
-                  </span>
+                <button type="button" onClick={() => onOpen(p.id)} aria-label={`Abrir o chamado “${p.subject}”`}>
+                  <span className="asp-prev-subj">{p.subject}</span>
+                  <StatusBadge tone={STAGE_INFO[p.stage].tone}>{STAGE_INFO[p.stage].label}</StatusBadge>
+                  <span className="asp-prev-date">{dateLabel(p.created_at)}</span>
                 </button>
               </li>
             ))}
           </ul>
-        </div>
+        </>
       )}
-    </div>
+    </SheetSection>
   );
 }
 
-/** A conversa aberta: cabeçalho com as ações, o seller, as mensagens e a resposta. */
-export function TicketThread({ id, draft, files, onDraft, onFiles, typing, onTyping, onBack, onOpen }: {
-  id: string; draft: string; files: File[]; onDraft: (v: string) => void; onFiles: (f: File[]) => void;
-  typing: boolean; onTyping: () => void; onBack: () => void; onOpen: (id: string) => void;
-}) {
+export interface TicketSheetProps {
+  /** Chamado aberto; `null` fecha a ficha (o último fica na tela enquanto ela desliza para fora). */
+  id: string | null;
+  onClose: () => void;
+  /** Abre outro chamado na mesma ficha (os outros chamados do seller). */
+  onOpen: (id: string) => void;
+  draft: string; files: File[]; onDraft: (v: string) => void; onFiles: (f: File[]) => void;
+  /** Quem mais está digitando neste chamado (presença `ticket_typing_<id>`). */
+  typing: { role: string }[];
+  onTyping: () => void;
+}
+
+/** A conversa aberta numa ficha larga: o seller recolhido no topo, as mensagens e, fixa no pé, a resposta. */
+export function TicketSheet({ id, onClose, onOpen, draft, files, onDraft, onFiles, typing, onTyping }: TicketSheetProps) {
+  const shown = useLastValue(id);
   const refresh = useRefreshSupport();
   const confirm = useConfirm();
   const [about, setAbout] = useState(false);
   const [busy, setBusy] = useState(false);
-  const scroller = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
   const marking = useRef(false);
+
+  useEffect(() => { setAbout(false); }, [shown]);
+
   const q = useQuery({
-    queryKey: [...TICKET_KEY, id],
-    queryFn: async () => parseTicketDetail(await callRpc("get_admin_support_ticket", { _id: id })),
+    queryKey: [...TICKET_KEY, shown],
+    enabled: !!shown,
+    queryFn: async () => parseTicketDetail(await callRpc("get_admin_support_ticket", { _id: shown })),
   });
-  const d = q.data;
+  const d = q.data && q.data.id === shown ? q.data : undefined;
 
-  // abrir a conversa é lê-la: zera o contador de mensagens novas (também as que chegam com ela aberta)
+  // Abrir a conversa é lê-la: zera o contador de mensagens novas (também as que chegam com ela aberta).
+  // Só quem pode responder marca como lido: quem só lê não tira o chamado de "Não lidos" de quem atende.
   const unread = d?.unread_by_staff ?? 0;
+  const canMark = !!id && !!d?.can_reply;
   useEffect(() => {
-    if (unread <= 0 || marking.current) return;
+    if (!canMark || unread <= 0 || marking.current || !shown) return;
     marking.current = true;
-    void callRpc("admin_mark_ticket_read", { _ticket_id: id }).then(refresh, () => undefined).finally(() => { marking.current = false; });
+    void callRpc("admin_mark_ticket_read", { _ticket_id: shown }).then(() => refresh({ queues: true }), () => undefined).finally(() => { marking.current = false; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, unread]);
+  }, [shown, unread, canMark]);
 
-  useEffect(() => { setAbout(false); }, [id]);
-  useEffect(() => {
-    const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [id, d?.messages.length, typing]);
+  // desce até a última mensagem ao abrir e quando chega mensagem nova (não a cada "digitando")
+  const total = d?.messages.length ?? 0;
+  useEffect(() => { if (total > 0) end.current?.scrollIntoView?.({ block: "end" }); }, [shown, total]);
 
   const groups = useMemo(() => {
     const out: { key: string; label: string; items: ThreadMessage[] }[] = [];
@@ -135,12 +150,15 @@ export function TicketThread({ id, draft, files, onDraft, onFiles, typing, onTyp
     return out;
   }, [d?.messages]);
 
+  if (!shown) return null;
+
   const closed = d?.stage === "done";
   const who = d ? sellerName(d.user) : "";
+  const typingNow = typingState(typing);
 
   const run = async (name: string, args: Record<string, unknown>, ok: string, fail: string) => {
     setBusy(true);
-    try { await callRpc(name, args); toast.success(ok); refresh(); }
+    try { await callRpc(name, args); toast.success(ok); refresh({ queues: true }); }
     catch (e) { toast.error(friendlyError(e, fail)); }
     finally { setBusy(false); }
   };
@@ -150,95 +168,64 @@ export function TicketThread({ id, draft, files, onDraft, onFiles, typing, onTyp
       title: "Encerrar este chamado?", tone: "default", icon: <CheckCircle2 className="h-5 w-5" />, confirmLabel: "Encerrar chamado",
       description: "O seller vê o chamado como encerrado. Se ele escrever de novo, o chamado reabre sozinho. As mensagens e os anexos continuam guardados.",
     });
-    if (ok) await run("admin_set_ticket_status", { _ticket_id: id, _status: "closed" }, "Chamado encerrado.", "Não foi possível encerrar o chamado. Nada mudou.");
+    if (ok) await run("admin_set_ticket_status", { _ticket_id: shown, _status: "closed" }, "Chamado encerrado.", "Não foi possível encerrar o chamado. Nada mudou.");
   };
+  const reopen = () => void run("admin_set_ticket_status", { _ticket_id: shown, _status: "open" }, "Chamado reaberto.", "Não foi possível reabrir o chamado. Nada mudou.");
+  const setPriority = (p: string) => void run("admin_set_ticket_priority", { _ticket_id: shown, _priority: p }, `Prioridade ${priorityInfo(p).label.toLowerCase()}.`, "Não foi possível mudar a prioridade. Nada mudou.");
 
-  if (q.isPending) return <p className="flex flex-1 items-center justify-center gap-2 p-10 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Abrindo o chamado…</p>;
-  if (q.isError || !d) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
-        <p role="alert" className="max-w-sm text-[14px] font-medium text-destructive">{friendlyError(q.error, "Não foi possível abrir este chamado.")}</p>
-        <div className="flex gap-2">
-          <button type="button" className="vp-ghost justify-center" onClick={onBack}>Voltar à lista</button>
-          <button type="button" className="vp-cta justify-center" onClick={() => void q.refetch()}>Tentar de novo</button>
-        </div>
-      </div>
-    );
-  }
+  const menu: RowMenuItem[] = d ? [
+    ...(d.can_reply ? PRIORITY_OPTIONS.map((p): RowMenuItem => ({
+      label: p.value === d.priority ? `Prioridade ${p.label.toLowerCase()}, a atual` : `Mudar para prioridade ${p.label.toLowerCase()}`,
+      disabled: busy || closed || p.value === d.priority, onSelect: () => setPriority(p.value),
+    })) : []),
+    ...(d.can_reply && !closed ? [{ label: "Encerrar chamado", icon: CheckCircle2, separatorBefore: true, disabled: busy, onSelect: () => void close() }] : []),
+    { label: "Copiar código do chamado", icon: Copy, separatorBefore: d.can_reply, onSelect: () => { void copyText(ticketRef(d.id), "Código copiado"); } },
+  ] : [];
 
-  return <ThreadBody {...{ d, who, closed, groups, about, setAbout, busy, scroller, typing, draft, files, onDraft, onFiles, onTyping, onBack, onOpen, close, run, id }} dialog={confirm.dialog} />;
-}
+  const prio = d ? priorityInfo(d.priority) : null;
+  const subtitle = d ? (
+    <span className="asp-sheet-sub">
+      <span>{who}{d.user.email && d.user.name ? `, ${d.user.email}` : ""}, aberto {agoLabel(d.created_at)}</span>
+      {d.priority !== "normal" && prio && <StatusBadge tone={prio.tone}>{`Prioridade ${prio.label.toLowerCase()}`}</StatusBadge>}
+    </span>
+  ) : q.isError ? "Não foi possível abrir" : "Carregando";
 
-function ThreadBody({ d, who, closed, groups, about, setAbout, busy, scroller, typing, draft, files, onDraft, onFiles, onTyping, onBack, onOpen, close, run, id, dialog }: {
-  d: TicketDetail; who: string; closed: boolean; groups: { key: string; label: string; items: ThreadMessage[] }[]; about: boolean; setAbout: (v: boolean) => void;
-  busy: boolean; scroller: RefObject<HTMLDivElement>; typing: boolean; draft: string; files: File[]; onDraft: (v: string) => void; onFiles: (f: File[]) => void;
-  onTyping: () => void; onBack: () => void; onOpen: (id: string) => void; close: () => Promise<void>;
-  run: (name: string, args: Record<string, unknown>, ok: string, fail: string) => Promise<void>; id: string; dialog: ReactNode;
-}) {
-  const refresh = useRefreshSupport();
-  const stage = STAGE_INFO[d.stage];
-  const prio = priorityInfo(d.priority);
+  const footer = !d ? undefined
+    : !d.can_reply ? <p className="asp-foot-note">Você pode ler este chamado, mas não responder. Peça ao administrador a permissão “Responder chamados”.</p>
+      : closed ? <><p className="asp-foot-note">Este chamado está encerrado. Reabra para responder ao seller.</p><AdminButton variant="primary" icon={RotateCcw} busy={busy} onClick={reopen}>Reabrir chamado</AdminButton></>
+        : <Composer ticketId={d.id} draft={draft} files={files} onDraft={onDraft} onFiles={onFiles} onTyping={onTyping} onSent={() => { onDraft(""); onFiles([]); refresh({ queues: true }); }} />;
+
   return (
-    <>
-      <header className="shrink-0 border-b border-border/60 px-4 py-3.5">
-        <div className="flex items-start gap-3">
-          <button type="button" onClick={onBack} aria-label="Voltar à lista" className="vp-r12 -ml-1 mt-0.5 grid h-9 w-9 shrink-0 place-items-center text-muted-foreground hover:bg-muted/50 hover:text-foreground lg:hidden">
-            <ChevronLeft className="h-5 w-5" />
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <ToneTag tone={stage.tone}>{stage.label}</ToneTag>
-              {d.priority !== "normal" && <ToneTag tone={prio.tone}>{`Prioridade ${prio.label.toLowerCase()}`}</ToneTag>}
-              <span className="font-mono text-[12px] text-muted-foreground">{ticketRef(d.id)}</span>
-            </div>
-            <h2 className="mt-1.5 break-words text-[16px] font-bold leading-snug text-foreground">{d.subject}</h2>
-            <p className="mt-0.5 truncate text-[13px] text-muted-foreground">{who}{d.user.email && d.user.name ? `, ${d.user.email}` : ""}, aberto {agoLabel(d.created_at)}</p>
-          </div>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" aria-expanded={about} onClick={() => setAbout(!about)} className="vp-ghost !h-9 justify-center gap-1.5 !px-3 text-[13px]">
-            Sobre o seller <ChevronDown className={cn("h-4 w-4 transition-transform motion-reduce:transition-none", about && "rotate-180")} />
-          </button>
-          {d.can_reply && (
-            <>
-              <label className="flex items-center gap-2 text-[13px] text-muted-foreground sm:ml-auto">
-                <span className="hidden sm:inline">Prioridade</span>
-                <select aria-label="Prioridade do chamado" value={d.priority} disabled={busy || closed} className="vp-r10 h-9 rounded-[10px] bg-muted/40 px-2.5 text-[13px] font-medium text-foreground disabled:opacity-60"
-                  onChange={(e) => void run("admin_set_ticket_priority", { _ticket_id: id, _priority: e.target.value }, `Prioridade: ${priorityInfo(e.target.value).label.toLowerCase()}.`, "Não foi possível mudar a prioridade. Nada mudou.")}>
-                  {PRIORITY_OPTIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
-                </select>
-              </label>
-              {closed
-                ? <button type="button" className="vp-ghost !h-9 justify-center gap-1.5 !px-3 text-[13px]" disabled={busy} onClick={() => void run("admin_set_ticket_status", { _ticket_id: id, _status: "open" }, "Chamado reaberto.", "Não foi possível reabrir o chamado. Nada mudou.")}><RotateCcw className="h-4 w-4" /> Reabrir</button>
-                : <button type="button" className="vp-ghost !h-9 justify-center gap-1.5 !px-3 text-[13px]" disabled={busy} onClick={() => void close()}><CheckCircle2 className="h-4 w-4" /> Encerrar</button>}
-            </>
-          )}
-        </div>
-      </header>
-
-      {about && <div className="shrink-0 overflow-y-auto border-b border-border/60 bg-muted/20 lg:max-h-[300px]"><Context u={d.user} onOpen={onOpen} /></div>}
-
-      <div ref={scroller} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-5" role="log" aria-label="Mensagens do chamado">
-        {d.messages_total > d.messages.length && <p className="text-center text-[12.5px] text-muted-foreground">Mostrando as últimas {d.messages.length.toLocaleString("pt-BR")} de {d.messages_total.toLocaleString("pt-BR")} mensagens.</p>}
-        {groups.map((g) => (
-          <section key={g.key} className="space-y-3.5" aria-label={g.label}>
-            <p className="text-center text-[12.5px] font-medium text-muted-foreground">{g.label}</p>
-            {g.items.map((m) => <Bubble key={m.id} m={m} seller={who} />)}
-          </section>
-        ))}
-        {typing && <p className="px-1 text-[13px] text-muted-foreground" role="status">{who} está digitando…</p>}
-      </div>
-
-      {!d.can_reply ? (
-        <p className="flex shrink-0 items-start gap-2 border-t border-border/60 bg-muted/20 px-4 py-3.5 text-[13px] text-muted-foreground">
-          <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> Você pode ler este chamado, mas não responder. Peça ao administrador a permissão “Responder chamados”.
-        </p>
-      ) : closed ? (
-        <p className="shrink-0 border-t border-border/60 bg-muted/20 px-4 py-3.5 text-[13px] text-muted-foreground">Este chamado está encerrado. Reabra para responder ao seller.</p>
+    <DetailSheet open={!!id} onClose={onClose} wide title={d?.subject ?? "Chamado"} subtitle={subtitle} badge={d ? STAGE_INFO[d.stage] : null}
+      menu={menu.length > 0 ? <RowMenu items={menu} label="Mais ações do chamado" /> : undefined} footer={footer}>
+      {!d && q.isError ? (
+        <div className="asp-gap"><ErrorState title="Não foi possível abrir este chamado." text={friendlyError(q.error, "Tente de novo em instantes.")} onRetry={() => void q.refetch()} retrying={q.isFetching} /></div>
+      ) : !d ? (
+        <div className="asp-gap"><SkeletonRows rows={4} label="Abrindo o chamado" /></div>
       ) : (
-        <Composer ticketId={id} draft={draft} files={files} onDraft={onDraft} onFiles={onFiles} onTyping={onTyping} onSent={() => { onDraft(""); onFiles([]); refresh(); }} />
+        <>
+          {q.isError && (
+            <div className="asp-gap"><Notice tone="warn" action={{ label: "Tentar de novo", onClick: () => void q.refetch(), busy: q.isFetching }}>Não foi possível atualizar a conversa. Ela é da última leitura.</Notice></div>
+          )}
+          <div className="asp-about-toggle">
+            <AdminButton variant="quiet" size="sm" aria-expanded={about} onClick={() => setAbout(!about)}>{about ? "Esconder dados do seller" : "Ver dados do seller"}</AdminButton>
+          </div>
+          {about && <SellerAbout d={d} onOpen={onOpen} />}
+          <section className="asp-log" role="log" aria-label="Mensagens do chamado">
+            {d.messages_total > d.messages.length && <p className="asp-day">Mostrando as últimas {count(d.messages.length)} de {count(d.messages_total)} mensagens.</p>}
+            {groups.map((g) => (
+              <section key={g.key} className="asp-group" aria-label={g.label}>
+                <p className="asp-day">{g.label}</p>
+                {g.items.map((m) => <Bubble key={m.id} m={m} seller={who} />)}
+              </section>
+            ))}
+            {typingNow.seller && <p className="asp-typing" role="status">{who} está digitando…</p>}
+            {typingNow.staff && <p className="asp-typing" role="status">Outro atendente está escrevendo neste chamado.</p>}
+            <div ref={end} />
+          </section>
+        </>
       )}
-      {dialog}
-    </>
+      {confirm.dialog}
+    </DetailSheet>
   );
 }

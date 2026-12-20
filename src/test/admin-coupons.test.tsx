@@ -21,7 +21,7 @@ vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
 import { toast } from "sonner";
 import CouponsCenter from "@/features/admin-coupons/CouponsCenter";
 import {
-  checkReason, discountLabel, expiryLabel, historyLabel, isFullDiscount, parseCouponDetail, parseCouponsPage, stateInfo, usesLabel, zeroesPrice,
+  checkReason, discountLabel, expiryLabel, historyLabel, isFullDiscount, parseCouponDetail, parseCouponsPage, stateInfo, usesLabel, zeroPriceCount, zeroesPrice,
 } from "@/features/admin-coupons/couponsModel";
 
 /* ───────── dados ───────── */
@@ -93,6 +93,14 @@ describe("couponsModel", () => {
     expect(zeroesPrice({ discount_type: "fixed", discount_value: 50 }, 197)).toBe(false);
     expect(zeroesPrice({ discount_type: "fixed", discount_value: 500 }, null)).toBe(false);
     expect(zeroesPrice({ discount_type: "percentage", discount_value: 20 }, 10)).toBe(false);
+    // rodada 5: valor fixo que deixa só o centavo também zera; a chave do servidor vence a conta local
+    expect(zeroesPrice({ discount_type: "fixed", discount_value: 196.99 }, 197)).toBe(true);
+    expect(zeroesPrice({ discount_type: "fixed", discount_value: 500, zeroes_price: true }, null)).toBe(true);
+    expect(zeroesPrice({ discount_type: "percentage", discount_value: 100, zeroes_price: false })).toBe(false);
+    expect(zeroPriceCount({ full_discount: 1, zero_price: 4 })).toBe(4);
+    expect(zeroPriceCount({ full_discount: 1 })).toBe(1);
+    expect(parseCouponsPage(pageOf([coupon({ zeroes_price: true })], { summary: summary({ zero_price: 5 }) }))).toMatchObject({ summary: { zero_price: 5 }, items: [{ zeroes_price: true }] });
+    expect("zeroes_price" in parseCouponsPage(pageOf([coupon()])).items[0]).toBe(false);
   });
 
   it("textos", () => {
@@ -110,14 +118,14 @@ describe("couponsModel", () => {
 describe("CouponsCenter", () => {
   it("números e selo da leitura global; a busca muda só a lista", async () => {
     wrap(<CouponsCenter isAdmin />);
-    expect(await screen.findByText("2 cupons de 100% no ar")).toBeInTheDocument();
+    expect(await screen.findByText("2 cupons no ar zeram o preço")).toBeInTheDocument();
     expect(screen.getByText("de 12 cupons")).toBeInTheDocument();
     expect(tableRows()).toHaveLength(3);
-    expect(within(tableRows()[1]).getAllByText("100%: o preço cai para R$ 0,01").length).toBeGreaterThan(0);
+    expect(within(tableRows()[1]).getAllByText("A venda sai por R$ 0,01").length).toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText("Buscar cupom"), { target: { value: "black" } });
     await waitFor(() => expect(calls("get_admin_coupons_page").at(-1)).toMatchObject({ _search: "black", _page: 1, _page_size: 25 }));
     expect(calls("get_admin_coupons_page").filter((a) => a._page_size === 1).every((a) => a._search === null)).toBe(true);
-    expect(screen.getByText("2 cupons de 100% no ar")).toBeInTheDocument();
+    expect(screen.getByText("2 cupons no ar zeram o preço")).toBeInTheDocument();
     expect(from).not.toHaveBeenCalled();
   });
 
@@ -143,7 +151,20 @@ describe("CouponsCenter", () => {
     handlers.get_admin_coupon_detail = () => ({ data: detail({ coupon: { ...detail().coupon, discount_type: "fixed", discount_value: 250 } }), error: null });
     wrap(<CouponsCenter isAdmin />);
     const sheet = await openRow("BLACK20");
-    expect(await within(sheet).findByText(/derruba o preço para R\$ 0,01/)).toBeInTheDocument();
+    expect(await within(sheet).findByText(/a venda de Método Lançamento 7D sai por R\$ 0,01/)).toBeInTheDocument();
+  });
+
+  it("rodada 5: o servidor decide se zera o preço e quantos produtos no ar ficam por R$ 0,01", async () => {
+    handlers.get_admin_coupons_page = (a) => (a._page_size === 1
+      ? { data: pageOf([], { total: 12, summary: summary({ full_discount: 1, zero_price: 3 }) }), error: null }
+      : { data: pageOf([coupon({ code: "MENOS200", discount_type: "fixed", discount_value: 200, product_id: null, product_name: null, zeroes_price: true }), coupon({ id: "k9", code: "CEM", discount_value: 100, zeroes_price: false })]), error: null });
+    handlers.get_admin_coupon_detail = () => ({ data: detail({ product: null, coupon: { ...detail().coupon, discount_type: "fixed", discount_value: 200, zeroes_price: true, zeroed_products: 2 } }), error: null });
+    wrap(<CouponsCenter isAdmin />);
+    expect(await screen.findByText("3 cupons no ar zeram o preço")).toBeInTheDocument();
+    expect(within(tableRows()[0]).getAllByText("A venda sai por R$ 0,01").length).toBeGreaterThan(0);
+    expect(within(tableRows()[1]).queryByText(/sai por/)).toBeNull();
+    const sheet = await openRow("MENOS200");
+    expect(await within(sheet).findByText(/a venda sai por R\$ 0,01 em 2 produtos no ar do seller/)).toBeInTheDocument();
   });
 
   it("pausar: exige motivo, pede senha, chama a RPC e avisa", async () => {

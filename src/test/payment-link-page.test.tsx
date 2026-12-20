@@ -17,6 +17,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 import { PaymentLinkPage, spotsText } from "@/features/public-checkout/PaymentLinkPage";
 import { classifyPaymentLink, normalizePaymentLink } from "@/features/public-checkout/loadPaymentLink";
+import { isStaffPreview, withStaffPreview } from "@/features/public-checkout/staffPreview";
 
 const ROW = {
   id: "l1", slug: "consultoria-premium", title: "Consultoria premium", description: "Sessão de 90 minutos.", cover_url: null, amount: 450,
@@ -34,7 +35,7 @@ beforeEach(() => {
   rpc.handlers = { get_public_payment_link: () => ({ data: [ROW] }), increment_payment_link_clicks: () => ({ data: null }) };
   window.sessionStorage.clear();
 });
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); window.history.replaceState(null, "", "/"); });
 
 describe("link de pagamento: modelo", () => {
   it("normaliza o que vem do servidor", () => {
@@ -74,6 +75,27 @@ describe("link de pagamento: página", () => {
     renderLink();
     await screen.findByRole("heading", { level: 1 });
     expect(rpc.calls.filter(([name]) => name === "increment_payment_link_clicks")).toHaveLength(1);
+  });
+
+  it("visita da equipe (?equipe=1) não conta clique e a marca sai do endereço", async () => {
+    window.history.replaceState(null, "", "/pl/consultoria-premium?utm_source=x&equipe=1#topo");
+    renderLink();
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(window.location.search).toBe("?utm_source=x"));
+    expect(window.location.hash).toBe("#topo");
+    expect(rpc.calls.some(([name]) => name === "increment_payment_link_clicks")).toBe(false);
+    // recarregar a mesma aba, já sem a marca, continua sem contar
+    cleanup();
+    renderLink();
+    await screen.findByRole("heading", { level: 1 });
+    expect(rpc.calls.some(([name]) => name === "increment_payment_link_clicks")).toBe(false);
+  });
+
+  it("monta o endereço da equipe sem perder busca nem âncora", () => {
+    expect(withStaffPreview("/pl/abc")).toBe("/pl/abc?equipe=1");
+    expect(withStaffPreview("https://site.com/pl/abc?x=1#y")).toBe("https://site.com/pl/abc?x=1&equipe=1#y");
+    expect(isStaffPreview("?equipe=1")).toBe(true);
+    expect(isStaffPreview("?equipes=1")).toBe(false);
   });
 
   it("link inexistente ou desativado não conta clique", async () => {

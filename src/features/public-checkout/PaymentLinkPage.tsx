@@ -8,15 +8,24 @@ import { LoadErrorScreen } from "./components/Screens";
 import { loadPaymentLink, type PublicPaymentLink } from "./loadPaymentLink";
 import { formatBRL } from "./pricing";
 import { safeCheckoutSlug } from "./slug";
+import { dropStaffPreviewFlag, isStaffPreview } from "./staffPreview";
 import { readJson, writeJson } from "./storage";
 
 const PAYMENT_LINK_QUERY_KEY = "public-payment-link";
 
-/** O contador de cliques do vendedor soma uma vez por visita, não a cada recarga da página. */
+/**
+ * O contador de cliques do vendedor soma uma vez por visita, não a cada recarga da página. Visita da equipe
+ * (`?equipe=1`, aberta pelo admin) não soma: a aba fica marcada como já contada e a marca sai do endereço.
+ */
 function useCountClickOnce(slug: string | null, enabled: boolean) {
   useEffect(() => {
     if (!slug || !enabled) return;
     const key = `vp-pl-click:${slug}`;
+    if (isStaffPreview()) {
+      writeJson("session", key, 1);
+      dropStaffPreviewFlag();
+      return;
+    }
     if (readJson("session", key)) return;
     writeJson("session", key, 1);
     void supabase.rpc("increment_payment_link_clicks", { _slug: slug }).then(() => null, () => null);

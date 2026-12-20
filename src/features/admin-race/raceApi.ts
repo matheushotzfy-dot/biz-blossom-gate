@@ -1,3 +1,4 @@
+import { useCallback, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { safeNavigationUrl } from "@/lib/safeUrl";
@@ -62,4 +63,31 @@ export async function removeRaceFiles(raceId: string): Promise<void> {
     const files = (data ?? []).map((f) => `${raceId}/${f.name}`);
     if (files.length > 0) await supabase.storage.from(BUCKET).remove(files);
   } catch { /* arquivo solto não faz mal */ }
+}
+
+/** Apaga do bucket as imagens de corrida que deixaram de ser usadas. Link de fora do bucket é ignorado; falha não trava a tela. */
+export async function removeRaceAssets(urls: Array<string | null | undefined>): Promise<void> {
+  const paths = [...new Set(urls.map(assetPath).filter((p): p is string => !!p))];
+  if (paths.length === 0) return;
+  try { await supabase.storage.from(BUCKET).remove(paths); } catch { /* arquivo solto não faz mal */ }
+}
+
+/**
+ * Imagens enviadas num formulário aberto. O envio acontece ao escolher o arquivo, antes de salvar; sem isto
+ * a imagem trocada, a removida e a de um formulário cancelado ficavam no bucket para sempre (bug B14).
+ * `saved(finais, antes)`: depois que o banco confirmou, apaga as antigas trocadas e as enviadas que não ficaram.
+ * `cancelled()`: o formulário fechou sem salvar, apaga tudo que foi enviado nele.
+ */
+export function useAssetUploads() {
+  const sent = useRef<string[]>([]);
+  const track = useCallback((url: string) => { if (url) sent.current.push(url); }, []);
+  const saved = useCallback((final: Array<string | null | undefined>, before: Array<string | null | undefined>) => {
+    const keep = new Set(final.filter(Boolean) as string[]);
+    const drop = [...before.filter((u) => !!u && !keep.has(u as string)), ...sent.current.filter((u) => !keep.has(u))];
+    sent.current = [];
+    void removeRaceAssets(drop);
+  }, []);
+  const cancelled = useCallback(() => { const drop = sent.current; sent.current = []; void removeRaceAssets(drop); }, []);
+  const reset = useCallback(() => { sent.current = []; }, []);
+  return { track, saved, cancelled, reset };
 }

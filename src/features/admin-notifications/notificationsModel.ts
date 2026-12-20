@@ -83,14 +83,14 @@ export function typeInfo(type: string): { label: string; tone: Tone } {
 }
 
 export const AUDIENCES: { value: AudienceKey; label: string; hint: string }[] = [
-  { value: "all", label: "Todos os sellers", hint: "Todas as contas de seller, aprovadas ou ainda em análise." },
+  { value: "all", label: "Todos os sellers", hint: "Todas as contas de seller, em qualquer situação: aprovadas, pendentes, em análise, reprovadas ou bloqueadas." },
   { value: "approved", label: "Cadastro aprovado", hint: "Só quem já tem o cadastro aprovado." },
-  { value: "pending", label: "Aguardando aprovação", hint: "Só quem ainda não teve o cadastro aprovado." },
+  { value: "pending", label: "Cadastro pendente", hint: "Só quem ainda não mandou os documentos. Contas em análise, reprovadas ou bloqueadas ficam de fora: para elas, use Todos os sellers ou Um seller." },
   { value: "one", label: "Um seller", hint: "Uma conta só. Não pede a senha de novo." },
 ];
 
 export const CLEAN_SCOPES: { value: CleanScope; label: string; effect: string }[] = [
-  { value: "read_old", label: "Lidas há mais de 30 dias", effect: "Apaga só as notificações que o seller já abriu e que têm mais de 30 dias." },
+  { value: "read_old", label: "Lidas, criadas há mais de 30 dias", effect: "Apaga as notificações que o seller já abriu e que foram criadas há mais de 30 dias. Conta a data de criação, não a de leitura." },
   { value: "read_all", label: "Todas as lidas", effect: "Apaga todas as notificações que o seller já abriu, de qualquer data." },
 ];
 export const CLEAN_PRESETS = ["Limpeza de notificações antigas", "Registros de teste"] as const;
@@ -235,8 +235,9 @@ export function sentText(delivered: number, name: string | null): string {
 }
 
 /** Frase da confirmação de senha, antes de um aviso para vários sellers. */
-export function sendConfirmText(title: string, audience: AudienceKey, count: number): string {
-  const who = audience === "all" ? sellersText(count) : `${sellersText(count)} (${audience === "approved" ? "cadastro aprovado" : "aguardando aprovação"})`;
+export function sendConfirmText(title: string, audience: AudienceKey, count: number | null): string {
+  const group = audience === "all" ? "todos os sellers" : audience === "approved" ? "os sellers com cadastro aprovado" : "os sellers com cadastro pendente";
+  const who = count === null ? group : audience === "all" ? sellersText(count) : `${sellersText(count)} (${audience === "approved" ? "cadastro aprovado" : "cadastro pendente"})`;
   return `Enviar o aviso “${cleanText(title).slice(0, 60)}” para ${who}. Se mudar de ideia, dá para recolher depois.`;
 }
 
@@ -246,3 +247,6 @@ export function cleanedText(n: number): string {
 export function retractedText(n: number): string {
   return `Aviso recolhido da caixa de ${sellersText(n)}.`;
 }
+
+/** O que o aviso faz com o "Apagar lidas": as cópias lidas dos avisos da equipe também saem (o banco ainda não as poupa). */
+export const CLEAN_AVISO_WARNING = "As cópias lidas dos avisos da equipe também são apagadas: o aviso perde a contagem de quem leu e, se todos tinham lido, some de Avisos enviados.";

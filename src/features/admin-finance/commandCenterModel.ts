@@ -8,6 +8,8 @@ const deliveries = z.object({ delivered: count, failed: count, pending: count })
 export const commandCenterSchema = z.object({
   withdrawals: z.object({ count, amount: count, oldest: z.string().nullable() }),
   kyc: count, med: count, chargebacks: count, refunds: count, support: count, error_count: count,
+  /** Rodada 5: chamados no estágio "esperando a equipe" (o mesmo número do filtro Aguardando do Suporte). */
+  support_waiting: count.optional(),
   errors: z.array(z.object({ id: z.string(), error_type: z.string(), message: z.string(), created_at: z.string() })),
   fraud: z.array(z.object({ id: z.string(), block_type: z.string(), block_reason: z.string(), matched_value: z.string().nullable(), created_at: z.string() })),
   webhooks: deliveries, apps: deliveries,
@@ -24,9 +26,6 @@ export function validateCommandSearch(raw: string): string {
   if (query.length < 3 || query.length > 120) throw new Error("Digite entre 3 e 120 caracteres");
   return query;
 }
-
-/** Os 8 primeiros caracteres do código, como as listas mostram: a busca do servidor só aceita o código inteiro. */
-export const isShortCode = (raw: string): boolean => /^[0-9a-f]{8}$/i.test(raw.trim());
 
 /**
  * Limites do período em dias de Brasília (o Brasil não tem horário de verão desde 2019: −03:00 fixo).

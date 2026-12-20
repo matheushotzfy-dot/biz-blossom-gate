@@ -4,9 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 type Res = { data?: unknown; error?: unknown };
 const rpc = vi.fn();
+const listeners: { table: string; fn: (p: unknown) => void }[] = [];
 vi.mock("@/integrations/supabase/client", () => {
   const ch: Record<string, unknown> = {};
-  ch.on = () => ch; ch.subscribe = () => ch;
+  ch.on = (_e: string, f: { table: string }, fn: (p: unknown) => void) => { listeners.push({ table: f.table, fn }); return ch; }; ch.subscribe = () => ch;
   return { supabase: { rpc: (...a: unknown[]) => rpc(...a), from: () => ({}), channel: () => ch, removeChannel: vi.fn(), functions: { invoke: vi.fn() } } };
 });
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
@@ -27,6 +28,7 @@ import RewardsCenter from "@/features/admin-rewards/RewardsCenter";
 import {
   accountStatusLabel, daysLabel, emptyCopy, fullAddress, historyEntry, labelText, mapsUrl, noteProblem, parseClaimDetail, parseClaimsPage, parseTiers,
   reasonProblem, rewardsFromText, rewardsToText, statusOf, stepsFor, tierErrors, tierImpact, tierNeedsPassword, trackingErrors, waitLabel, claimRef, type TierItem,
+  claimSearchTerm, hasDefaultText, revenueVsGoal, statusLine, tierOrderProblem,
 } from "@/features/admin-rewards/rewardsModel";
 
 /* ───────── dados ───────── */
@@ -76,7 +78,7 @@ function wrap(ui: React.ReactElement) {
 }
 
 beforeEach(() => {
-  rpc.mockReset(); askReason.mockReset(); askConfirm.mockReset(); confirmSpy.mockReset();
+  rpc.mockReset(); listeners.length = 0; askReason.mockReset(); askConfirm.mockReset(); confirmSpy.mockReset();
   for (const k of Object.keys(handlers)) delete handlers[k];
   vi.mocked(toast.error).mockClear(); vi.mocked(toast.success).mockClear();
   handlers.get_admin_reward_claims_page = () => ({ data: page(), error: null });
@@ -87,7 +89,13 @@ beforeEach(() => {
 
 const openClaim = async (name: RegExp) => {
   fireEvent.click(await screen.findByRole("button", { name }));
-  return screen.findByRole("dialog");
+  const dlg = await screen.findByRole("dialog");
+  await within(dlg).findByRole("button", { name: "Mais ações do pedido" });
+  return dlg;
+};
+const claimMenu = async (dlg: HTMLElement, item: string) => {
+  fireEvent.keyDown(within(dlg).getByRole("button", { name: "Mais ações do pedido" }), { key: "Enter" });
+  return screen.findByRole("menuitem", { name: item });
 };
 
 /* ───────── modelo ───────── */
@@ -118,8 +126,8 @@ describe("modelo das premiações do admin", () => {
   });
 
   it("só oferece o que o servidor aceita em cada etapa", () => {
-    expect(stepsFor("pending")).toEqual(["prepare", "cancel"]);
-    expect(stepsFor("preparing")).toEqual(["ship", "cancel"]);
+    expect(stepsFor("pending")).toEqual(["prepare", "handover", "cancel"]);
+    expect(stepsFor("preparing")).toEqual(["ship", "handover", "cancel"]);
     expect(stepsFor("shipped")).toEqual(["deliver", "cancel"]);
     expect(stepsFor("cancelled")).toEqual(["reopen"]);
     expect(stepsFor("delivered")).toEqual([]);
@@ -176,50 +184,91 @@ describe("modelo das premiações do admin", () => {
     expect(daysLabel(0.4)).toBe("menos de 1 dia");
     expect(daysLabel(8.5)).toBe("8,5 dias");
     expect(accountStatusLabel("approved")).toBe("Cadastro aprovado");
+    expect(accountStatusLabel("pending_review")).toBe("Documentos em análise");
     expect(emptyCopy("open", true, true).title).toBe("Nada por aqui");
     expect(emptyCopy("open", false, false).title).toBe("Nenhum pedido ainda");
     expect(emptyCopy("cancelled", false, true).title).toBe("Nenhum pedido cancelado");
+  });
+
+  it("'em preparo' conta desde o pedido, não desde a última correção", () => {
+    const now = Date.now();
+    const c = { status: "preparing" as const, created_at: new Date(now - 5 * 86_400_000).toISOString(), updated_at: new Date(now - 60_000).toISOString(), delivered_at: null, tracking_code: null, tracking_carrier: null, has_message: false };
+    expect(statusLine(c, now)).toBe("Pedido há 5 dias");
+  });
+
+  it("faturamento quase na meta mostra os centavos, para não parecer igual", () => {
+    expect(revenueVsGoal(99999.6, 100000)).toEqual({ text: expect.stringMatching(/R\$\s99\.999,60 de R\$\s100\.000,00/), below: true });
+    expect(revenueVsGoal(184200.5, 100000).text).toMatch(/R\$\s184\.201 de R\$\s100\.000$/);
+    expect(revenueVsGoal(50000, 100000).text).toMatch(/R\$\s50\.000 de/);
+  });
+
+  it("código colado sem '#' vira busca por código; o resto vai como veio", () => {
+    expect(claimSearchTerm(" A1B2C3D4 ")).toBe("#A1B2C3D4");
+    expect(claimSearchTerm("#a1b2")).toBe("#a1b2");
+    expect(claimSearchTerm("cafebabe")).toBe("cafebabe");
+    expect(claimSearchTerm("marina")).toBe("marina");
+  });
+
+  it("acha a peça fora da ordem de meta e sabe quais têm texto padrão", () => {
+    const t = (title: string, value: number, is_active = true) => ({ title, value, is_active });
+    expect(tierOrderProblem([t("A", 10), t("B", 100), t("C", 50)])).toEqual({ piece: "C", after: "B" });
+    expect(tierOrderProblem([t("A", 10), t("X", 1, false), t("B", 100)])).toBeNull();
+    expect(hasDefaultText("100k")).toBe(true);
+    expect(hasDefaultText("m1a2b3c4")).toBe(false);
+    expect(hasDefaultText(null)).toBe(false);
   });
 });
 
 /* ───────── pedidos ───────── */
 
+const table = (name: string) => screen.findByRole("table", { name });
+
 describe("lista de pedidos", () => {
   it("mostra o resumo, a fila e o que importa de cada etapa", async () => {
     wrap(<RewardsCenter />);
-    expect(await screen.findByText("1 pedido aguarda análise")).toBeInTheDocument();
+    const list = await table("Pedidos de premiação");
     expect(screen.getByText("8,5 dias")).toBeInTheDocument();
-    const list = await screen.findByRole("list", { name: "Pedidos de premiação" });
     expect(within(list).getByText("Placa 100 MIL")).toBeInTheDocument();
-    expect(within(list).getByText(/Espera há 3 dias/)).toBeInTheDocument();
-    expect(within(list).getByText("Correios BR123456789BR")).toBeInTheDocument();
+    expect(within(list).getAllByText(/Espera há 3 dias/).length).toBeGreaterThan(0);
+    expect(within(list).getAllByText("Correios BR123456789BR").length).toBeGreaterThan(0);
     expect(within(list).getByText("Para Caio Souza, Campinas/SP")).toBeInTheDocument();
     expect(calls("get_admin_reward_claims_page")[0]).toMatchObject({ _status: "open", _search: null, _page: 1 });
   });
 
-  it("troca o filtro e busca no servidor", async () => {
+  it("troca o filtro e busca no servidor; código sem '#' vira busca por código", async () => {
     wrap(<RewardsCenter />);
-    await screen.findByRole("list", { name: "Pedidos de premiação" });
+    await table("Pedidos de premiação");
     fireEvent.click(screen.getByRole("button", { name: /Cancelados/ }));
     await waitFor(() => expect(calls("get_admin_reward_claims_page").some((c) => c._status === "cancelled")).toBe(true));
-    fireEvent.change(screen.getByRole("textbox", { name: "Buscar pedidos" }), { target: { value: "  caio " } });
+    fireEvent.change(screen.getByLabelText("Buscar pedidos"), { target: { value: "  caio " } });
     await waitFor(() => expect(calls("get_admin_reward_claims_page").some((c) => c._search === "caio")).toBe(true));
+    fireEvent.change(screen.getByLabelText("Buscar pedidos"), { target: { value: "1111AAAA" } });
+    await waitFor(() => expect(calls("get_admin_reward_claims_page").some((c) => c._search === "#1111AAAA")).toBe(true));
+  });
+
+  it("buscando, a situação não mostra contagem (o servidor conta a base inteira)", async () => {
+    wrap(<RewardsCenter />);
+    await table("Pedidos de premiação");
+    expect(screen.getByRole("button", { name: "Cancelados 1" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Buscar pedidos"), { target: { value: "caio" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancelados" })).toBeInTheDocument());
   });
 
   it("explica a lista vazia e oferece limpar o filtro", async () => {
-    handlers.get_admin_reward_claims_page = (a) => ({ data: a._status === "open" ? page([]) : page([]), error: null });
+    handlers.get_admin_reward_claims_page = () => ({ data: page([]), error: null });
     wrap(<RewardsCenter />);
     expect(await screen.findByText("Nenhum pedido em andamento")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Entregues/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Entregues 3" }));
     expect(await screen.findByText("Nenhum pedido entregue")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Limpar filtros" }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Em andamento 2" })).toHaveAttribute("aria-pressed", "true"));
   });
 
   it("sem nenhum pedido no programa, convida a esperar o primeiro", async () => {
     handlers.get_admin_reward_claims_page = () => ({ data: page([], { program: { pending: 0, pending_since: null, in_progress: 0, delivered_30d: 0, median_days_to_deliver: null, delivered_sample: 0, total: 0 } }), error: null });
     wrap(<RewardsCenter />);
     expect((await screen.findAllByText("Nenhum pedido ainda")).length).toBeGreaterThan(0);
-    expect(screen.getByText("sem entregas em 90 dias")).toBeInTheDocument();
+    expect(screen.getByText("Sem entregas em 90 dias")).toBeInTheDocument();
   });
 
   it("mostra erro de carregamento com nova tentativa, sem inventar lista vazia", async () => {
@@ -227,10 +276,10 @@ describe("lista de pedidos", () => {
     handlers.get_admin_reward_claims_page = () => (fail ? { data: null, error: { message: "relation \"x\" does not exist" } } : { data: page(), error: null });
     wrap(<RewardsCenter />);
     expect(await screen.findByText("Não foi possível carregar os pedidos.")).toBeInTheDocument();
-    expect(screen.getByText("Não foi possível carregar")).toBeInTheDocument();
+    expect(screen.queryByText(/Nenhum pedido/)).not.toBeInTheDocument();
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
-    expect(await screen.findByRole("list", { name: "Pedidos de premiação" })).toBeInTheDocument();
+    expect(await table("Pedidos de premiação")).toBeInTheDocument();
   });
 
   it("quem não é administrador vê o aviso e nada é consultado", () => {
@@ -241,45 +290,65 @@ describe("lista de pedidos", () => {
 });
 
 describe("ficha do pedido", () => {
-  it("mostra o seller, o faturamento contra a meta, o endereço, o histórico e quem lê cada coisa", async () => {
+  it("mostra o seller, o faturamento contra a meta, o endereço e o histórico", async () => {
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Placa 100 MIL, de Marina Duarte/);
-    expect(await within(dlg).findByText("Rua das Palmeiras, 120, Apto 32, Zona 7, Maringá/PR, CEP 87020-100")).toBeInTheDocument();
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte/);
+    expect(within(dlg).getByRole("heading", { name: "Placa 100 MIL" })).toBeInTheDocument();
+    expect(within(dlg).getByText("Rua das Palmeiras, 120, Apto 32, Zona 7, Maringá/PR, CEP 87020-100")).toBeInTheDocument();
     expect(within(dlg).getByText(/R\$\s184\.201 de R\$\s100\.000/)).toBeInTheDocument();
-    expect(within(dlg).getByText(/Meta batida/)).toBeInTheDocument();
-    expect(within(dlg).getByText("Kit Pulseiras VENXPAY: entregue")).toBeInTheDocument();
+    expect(within(dlg).getByText("Meta batida")).toBeInTheDocument();
+    expect(within(dlg).getByText("Vendas concluídas")).toBeInTheDocument();
     expect(within(dlg).getByText("só a equipe vê")).toBeInTheDocument();
     expect(within(dlg).getByText("Ligar antes de postar")).toBeInTheDocument();
-    expect(within(dlg).getByRole("button", { name: "Corrigir endereço" })).toBeInTheDocument();
+    expect(await claimMenu(dlg, "Corrigir endereço")).toBeInTheDocument();
     expect(calls("get_admin_reward_claim_detail")[0]).toEqual({ _id: ID1 });
   });
 
-  it("avisa quando o faturamento caiu abaixo da meta depois do pedido", async () => {
-    handlers.get_admin_reward_claim_detail = () => ({ data: detail({ seller: { user_id: "u1", name: "Marina Duarte", email: "marina@exemplo.com", account_status: "approved", joined_at: ago(100), revenue: 96400, sales: 10 } }), error: null });
+  it("outro pedido do seller abre na mesma ficha", async () => {
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Placa 100 MIL, de Marina Duarte/);
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte/);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Abrir o pedido Kit Pulseiras VENXPAY" }));
+    await waitFor(() => expect(calls("get_admin_reward_claim_detail").some((c) => c._id === "x1")).toBe(true));
+  });
+
+  it("avisa quando o faturamento caiu abaixo da meta depois do pedido", async () => {
+    handlers.get_admin_reward_claim_detail = () => ({ data: detail({ seller: { user_id: "u1", name: "Marina Duarte", email: "marina@exemplo.com", account_status: "pending_review", joined_at: ago(100), revenue: 96400, sales: 10 } }), error: null });
+    wrap(<RewardsCenter />);
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte/);
     expect(await within(dlg).findByText(/Abaixo da meta agora/)).toBeInTheDocument();
+    expect(within(dlg).getByText("Documentos em análise")).toBeInTheDocument();
   });
 
   it("aceita o pedido com um clique e avisa que o seller foi notificado", async () => {
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Placa 100 MIL, de Marina Duarte/);
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Aceitar e preparar" }));
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte/);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Aceitar e preparar" }));
     await waitFor(() => expect(calls("admin_set_reward_claim")).toEqual([{ _id: ID1, _status: "preparing", _carrier: null, _code: null, _url: null, _message: null }]));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Pedido em preparo. O seller foi avisado."));
+  });
+
+  it("entregue sem postagem não pede rastreio e passa direto para entregue, com confirmação", async () => {
+    askConfirm.mockResolvedValueOnce(true);
+    wrap(<RewardsCenter />);
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte/);
+    fireEvent.click(await claimMenu(dlg, "Entregue sem postagem"));
+    await waitFor(() => expect(askConfirm).toHaveBeenCalledTimes(1));
+    expect(String(askConfirm.mock.calls[0][0].description)).toContain("Nenhum código de rastreio");
+    await waitFor(() => expect(calls("admin_set_reward_claim")).toEqual([{ _id: ID1, _status: "delivered", _carrier: null, _code: null, _url: null, _message: null }]));
+    expect(screen.queryByRole("dialog", { name: "Marcar como postado" })).toBeNull();
   });
 
   it("cancelar pede o motivo e o envia; sem motivo, nada é chamado", async () => {
     askReason.mockResolvedValueOnce(null);
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Placa 100 MIL, de Marina Duarte/);
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Cancelar pedido" }));
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte/);
+    fireEvent.click(await claimMenu(dlg, "Cancelar pedido"));
     await waitFor(() => expect(askReason).toHaveBeenCalledTimes(1));
     expect(askReason.mock.calls[0][0]).toMatchObject({ minLength: 5, label: "Motivo do cancelamento" });
     expect(calls("admin_set_reward_claim")).toHaveLength(0);
 
     askReason.mockResolvedValueOnce("Endereço não confere com o cadastro");
-    fireEvent.click(within(dlg).getByRole("button", { name: "Cancelar pedido" }));
+    fireEvent.click(await claimMenu(dlg, "Cancelar pedido"));
     await waitFor(() => expect(calls("admin_set_reward_claim")).toEqual([{ _id: ID1, _status: "cancelled", _carrier: null, _code: null, _url: null, _message: "Endereço não confere com o cadastro" }]));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Pedido cancelado. O seller foi avisado do motivo."));
   });
@@ -287,8 +356,8 @@ describe("ficha do pedido", () => {
   it("cancelar um pedido já postado avisa que a entrega não para", async () => {
     askReason.mockResolvedValueOnce(null);
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Kit Pulseiras VENXPAY, de Loja do Caio/);
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Cancelar pedido" }));
+    const dlg = await openClaim(/Kit Pulseiras VENXPAY de Loja do Caio/);
+    fireEvent.click(await claimMenu(dlg, "Cancelar pedido"));
     await waitFor(() => expect(askReason).toHaveBeenCalled());
     expect(String(askReason.mock.calls[0][0].description)).toContain("não interrompe a entrega");
   });
@@ -296,8 +365,8 @@ describe("ficha do pedido", () => {
   it("mostra o erro do servidor dentro da ficha e não diz que deu certo", async () => {
     handlers.admin_set_reward_claim = () => ({ data: null, error: { message: "não dá para mudar um pedido entregue para aguardando" } });
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Placa 100 MIL, de Marina Duarte/);
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Aceitar e preparar" }));
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte/);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Aceitar e preparar" }));
     expect(await within(dlg).findByRole("alert")).toHaveTextContent("não dá para mudar um pedido entregue para aguardando");
     expect(toast.success).not.toHaveBeenCalled();
   });
@@ -305,8 +374,8 @@ describe("ficha do pedido", () => {
   it("marcar como postado exige o código e manda os dados do rastreio", async () => {
     handlers.get_admin_reward_claim_detail = () => ({ data: detail({ status: "preparing" }), error: null });
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Placa 100 MIL, de Marina Duarte/);
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Marcar como postado" }));
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte/);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Marcar como postado" }));
     const trk = await screen.findByRole("dialog", { name: "Marcar como postado" });
     fireEvent.click(within(trk).getByRole("button", { name: "Marcar como postado" }));
     expect(await within(trk).findByText("Informe o código de rastreio.")).toBeInTheDocument();
@@ -319,12 +388,12 @@ describe("ficha do pedido", () => {
     await waitFor(() => expect(calls("admin_set_reward_claim")).toEqual([{ _id: ID1, _status: "shipped", _carrier: "Correios", _code: " BR999 ", _url: "https://rastreio.exemplo.com/BR999", _message: "Chega em 5 dias" }]));
   });
 
-  it("rastreio de pedido postado abre preenchido e só corrige o que mudou de lugar", async () => {
+  it("rastreio de pedido postado abre preenchido pelo menu", async () => {
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Kit Pulseiras VENXPAY, de Loja do Caio/);
-    expect(await within(dlg).findByText("Correios BR123456789BR")).toBeInTheDocument();
-    expect(within(dlg).getByRole("link", { name: /Rastrear/ })).toHaveAttribute("href", "https://rastreio.exemplo.com/BR1");
-    fireEvent.click(within(dlg).getByRole("button", { name: "Corrigir rastreio" }));
+    const dlg = await openClaim(/Kit Pulseiras VENXPAY de Loja do Caio/);
+    expect(within(dlg).getByText("BR123456789BR")).toBeInTheDocument();
+    expect(within(dlg).getByRole("link", { name: "Rastrear a entrega" })).toHaveAttribute("href", "https://rastreio.exemplo.com/BR1");
+    fireEvent.click(await claimMenu(dlg, "Corrigir rastreio"));
     const trk = await screen.findByRole("dialog", { name: "Corrigir rastreio" });
     expect(within(trk).getByLabelText("Código de rastreio")).toHaveValue("BR123456789BR");
     fireEvent.change(within(trk).getByLabelText("Código de rastreio"), { target: { value: "BR000" } });
@@ -335,8 +404,8 @@ describe("ficha do pedido", () => {
   it("marcar como entregue pede confirmação; recusar não chama nada", async () => {
     askConfirm.mockResolvedValueOnce(false);
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Kit Pulseiras VENXPAY, de Loja do Caio/);
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Marcar como entregue" }));
+    const dlg = await openClaim(/Kit Pulseiras VENXPAY de Loja do Caio/);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Marcar como entregue" }));
     await waitFor(() => expect(askConfirm).toHaveBeenCalledTimes(1));
     expect(calls("admin_set_reward_claim")).toHaveLength(0);
     askConfirm.mockResolvedValueOnce(true);
@@ -348,18 +417,21 @@ describe("ficha do pedido", () => {
     handlers.get_admin_reward_claims_page = () => ({ data: page([claim({ id: ID3, status: "cancelled", has_message: true })]), error: null });
     askConfirm.mockResolvedValueOnce(true);
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Placa 100 MIL, de Marina Duarte, cancelado/);
-    expect(await within(dlg).findByText("Motivo do cancelamento")).toBeInTheDocument();
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte, cancelado/);
+    expect(within(dlg).getByText("Motivo do cancelamento")).toBeInTheDocument();
     expect(within(dlg).getByText("Endereço não confere")).toBeInTheDocument();
-    expect(within(dlg).queryByRole("button", { name: "Corrigir endereço" })).toBeNull();
+    fireEvent.keyDown(within(dlg).getByRole("button", { name: "Mais ações do pedido" }), { key: "Enter" });
+    await screen.findByRole("menuitem", { name: "Copiar código do pedido" });
+    expect(screen.queryByRole("menuitem", { name: "Corrigir endereço" })).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     fireEvent.click(within(dlg).getByRole("button", { name: "Reabrir pedido" }));
     await waitFor(() => expect(calls("admin_set_reward_claim")[0]).toMatchObject({ _id: ID3, _status: "pending", _message: null }));
   });
 
   it("salva a anotação interna e recusa anotação vazia", async () => {
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Placa 100 MIL, de Marina Duarte/);
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Salvar anotação" }));
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte/);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Salvar anotação" }));
     expect(await within(dlg).findByText("Escreva a anotação.")).toBeInTheDocument();
     expect(calls("admin_add_reward_claim_note")).toHaveLength(0);
     fireEvent.change(within(dlg).getByRole("textbox", { name: /Anotação interna/ }), { target: { value: "  Ela pediu para ligar  " } });
@@ -369,11 +441,15 @@ describe("ficha do pedido", () => {
 });
 
 describe("correção de endereço", () => {
-  it("pede o motivo, valida e envia os campos normalizados", async () => {
+  const openAddress = async () => {
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Placa 100 MIL, de Marina Duarte/);
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Corrigir endereço" }));
-    const adr = await screen.findByRole("dialog", { name: "Corrigir endereço de envio" });
+    const dlg = await openClaim(/Placa 100 MIL de Marina Duarte/);
+    fireEvent.click(await claimMenu(dlg, "Corrigir endereço"));
+    return screen.findByRole("dialog", { name: "Corrigir endereço de envio" });
+  };
+
+  it("pede o motivo, valida e envia os campos normalizados", async () => {
+    const adr = await openAddress();
     expect(within(adr).getByLabelText("CEP")).toHaveValue("87020-100");
     fireEvent.change(within(adr).getByLabelText("Número"), { target: { value: "130" } });
     fireEvent.click(within(adr).getByRole("button", { name: "Salvar endereço" }));
@@ -387,12 +463,20 @@ describe("correção de endereço", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Endereço corrigido. O seller foi avisado."));
   });
 
+  it("uma recarga da ficha pelo tempo real não apaga o que já foi digitado", async () => {
+    let revenue = 184200.5;
+    handlers.get_admin_reward_claim_detail = () => ({ data: detail({ seller: { ...detail().seller, revenue } }), error: null });
+    const adr = await openAddress();
+    fireEvent.change(within(adr).getByLabelText("Número"), { target: { value: "130" } });
+    revenue = 190000;
+    listeners.filter((l) => l.table === "reward_claims").forEach((l) => l.fn({ eventType: "UPDATE" }));
+    await waitFor(() => expect(calls("get_admin_reward_claim_detail").length).toBeGreaterThan(1), { timeout: 3000 });
+    expect(within(adr).getByLabelText("Número")).toHaveValue("130");
+  });
+
   it("CEP incompleto bloqueia o envio e a mensagem do servidor aparece dentro do diálogo", async () => {
     handlers.admin_update_reward_claim_shipping = () => ({ data: null, error: { message: "nada mudou no endereço" } });
-    wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Placa 100 MIL, de Marina Duarte/);
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Corrigir endereço" }));
-    const adr = await screen.findByRole("dialog", { name: "Corrigir endereço de envio" });
+    const adr = await openAddress();
     fireEvent.change(within(adr).getByLabelText("CEP"), { target: { value: "8702" } });
     fireEvent.change(within(adr).getByLabelText("Motivo da correção"), { target: { value: "conferindo o endereço" } });
     fireEvent.click(within(adr).getByRole("button", { name: "Salvar endereço" }));
@@ -405,9 +489,10 @@ describe("correção de endereço", () => {
 
   it("pedido já postado não oferece correção de endereço", async () => {
     wrap(<RewardsCenter />);
-    const dlg = await openClaim(/Kit Pulseiras VENXPAY, de Loja do Caio/);
-    await within(dlg).findByText("Correios BR123456789BR");
-    expect(within(dlg).queryByRole("button", { name: "Corrigir endereço" })).toBeNull();
+    const dlg = await openClaim(/Kit Pulseiras VENXPAY de Loja do Caio/);
+    fireEvent.keyDown(within(dlg).getByRole("button", { name: "Mais ações do pedido" }), { key: "Enter" });
+    await screen.findByRole("menuitem", { name: "Corrigir rastreio" });
+    expect(screen.queryByRole("menuitem", { name: "Corrigir endereço" })).toBeNull();
   });
 });
 
@@ -415,48 +500,73 @@ describe("correção de endereço", () => {
 
 const openTiers = async () => {
   wrap(<RewardsCenter />);
-  fireEvent.click(await screen.findByRole("button", { name: "Peças" }));
-  return screen.findByRole("list", { name: "Peças de premiação" });
+  fireEvent.click(await screen.findByRole("tab", { name: /Peças/ }));
+  return table("Peças de premiação");
+};
+const tierMenu = async (title: string, item: string) => {
+  fireEvent.keyDown(screen.getByRole("button", { name: `Mais ações de ${title}` }), { key: "Enter" });
+  return screen.findByRole("menuitem", { name: item });
 };
 
 describe("peças de premiação", () => {
   it("lista as peças com quem bateu a meta, quem ainda não pediu e os pedidos", async () => {
     const list = await openTiers();
-    expect(within(list).getByText(/41 sellers bateram/)).toBeInTheDocument();
-    expect(within(list).getByText(/6 ainda não pediram/)).toBeInTheDocument();
-    expect(within(list).getByText(/3 pedidos, 1 em andamento/)).toBeInTheDocument();
-    expect(within(list).getByText("Oculta")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Subir Kit Pulseiras VENXPAY" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Descer Placa 250 MIL" })).toBeDisabled();
+    expect(within(list).getByText("41")).toBeInTheDocument();
+    expect(within(list).getByText("6")).toHaveAttribute("data-tone", "warn");
+    expect(within(list).getByText("3, 1 em andamento")).toBeInTheDocument();
+    expect(within(list).getAllByText("Oculta").length).toBeGreaterThan(0);
+    expect(await tierMenu("Kit Pulseiras VENXPAY", "Subir na ordem")).toHaveAttribute("aria-disabled", "true");
   });
 
   it("muda a ordem pelo servidor", async () => {
     await openTiers();
-    fireEvent.click(screen.getByRole("button", { name: "Subir Placa 100 MIL" }));
+    fireEvent.click(await tierMenu("Placa 100 MIL", "Subir na ordem"));
     await waitFor(() => expect(calls("admin_move_award_tier")).toEqual([{ _id: "100k", _dir: "up" }]));
+  });
+
+  it("avisa quando uma peça no ar tem meta menor que a anterior", async () => {
+    handlers.get_admin_award_tiers = () => ({ data: { items: [tier({ id: "100k", title: "Placa 100 MIL", value: 100000 }), tier()] }, error: null });
+    await openTiers();
+    expect(screen.getByText(/“Kit Pulseiras VENXPAY” tem meta menor que “Placa 100 MIL”/)).toBeInTheDocument();
   });
 
   it("ocultar pede confirmação e manda a peça inteira com is_active falso", async () => {
     askConfirm.mockResolvedValueOnce(true);
     await openTiers();
-    fireEvent.click(screen.getByRole("button", { name: "Ocultar Kit Pulseiras VENXPAY" }));
+    fireEvent.click(await tierMenu("Kit Pulseiras VENXPAY", "Ocultar peça"));
     await waitFor(() => expect(calls("admin_save_award_tier")).toHaveLength(1));
     expect(calls("admin_save_award_tier")[0]).toMatchObject({ _id: "10k", _create: false, _title: "Kit Pulseiras VENXPAY", _value: 10000, _rewards: ["Pulseira preta"], _is_active: false });
     expect(String(askConfirm.mock.calls[0][0].description)).toContain("1 pedido em andamento segue");
   });
 
-  it("mostrar uma peça oculta pede a senha antes", async () => {
+  it("ocultar a última peça no ar avisa o que o seller passa a ver", async () => {
+    askConfirm.mockResolvedValueOnce(false);
+    handlers.get_admin_award_tiers = () => ({ data: { items: [tier(), tier({ id: "100k", title: "Placa 100 MIL", value: 100000, is_active: false })] }, error: null });
     await openTiers();
-    fireEvent.click(screen.getByRole("button", { name: "Mostrar Placa 250 MIL" }));
+    fireEvent.click(await tierMenu("Kit Pulseiras VENXPAY", "Ocultar peça"));
+    await waitFor(() => expect(askConfirm).toHaveBeenCalled());
+    expect(String(askConfirm.mock.calls[0][0].description)).toContain("sete peças padrão");
+  });
+
+  it("com todas ocultas, diz a verdade: o seller vê as peças padrão", async () => {
+    handlers.get_admin_award_tiers = () => ({ data: { items: [tier({ is_active: false })] }, error: null });
+    await openTiers();
+    expect(screen.getByText(/Nenhuma peça está no ar: os sellers veem as sete peças padrão do app/)).toBeInTheDocument();
+  });
+
+  it("mostrar uma peça oculta pede a senha antes, com a frase certa", async () => {
+    await openTiers();
+    fireEvent.click(await tierMenu("Placa 250 MIL", "Mostrar peça"));
     expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(confirmSpy.mock.calls[0][0]).toContain("Placa 250 MIL");
+    expect(confirmSpy.mock.calls[0][0]).toContain("Nenhum seller bateu esta meta ainda.");
     await waitFor(() => expect(calls("admin_save_award_tier")[0]).toMatchObject({ _id: "250k", _is_active: true }));
   });
 
   it("peça com pedidos não pode ser apagada; sem pedidos, apagar pede a senha", async () => {
     await openTiers();
-    expect(screen.getByRole("button", { name: "Apagar Kit Pulseiras VENXPAY" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Apagar Placa 100 MIL" }));
+    expect(await tierMenu("Kit Pulseiras VENXPAY", "Apagar peça: tem pedidos, só dá para ocultar")).toHaveAttribute("aria-disabled", "true");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(await tierMenu("Placa 100 MIL", "Apagar peça"));
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(calls("admin_delete_award_tier")).toEqual([{ _id: "100k" }]));
   });
@@ -464,15 +574,16 @@ describe("peças de premiação", () => {
   it("mostra o erro do servidor ao mudar a ordem, sem fingir que deu certo", async () => {
     handlers.admin_move_award_tier = () => ({ data: null, error: { message: "peça não encontrada" } });
     await openTiers();
-    fireEvent.click(screen.getByRole("button", { name: "Descer Kit Pulseiras VENXPAY" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("peça não encontrada");
+    fireEvent.click(await tierMenu("Kit Pulseiras VENXPAY", "Descer na ordem"));
+    expect(await screen.findByText("peça não encontrada")).toBeInTheDocument();
   });
 
   it("editar só o texto não pede senha; mudar a meta pede", async () => {
     await openTiers();
-    fireEvent.click(screen.getByRole("button", { name: "Editar Kit Pulseiras VENXPAY" }));
+    fireEvent.click(screen.getByRole("button", { name: "Editar a peça Kit Pulseiras VENXPAY" }));
     const dlg = await screen.findByRole("dialog", { name: "Editar peça" });
     expect(within(dlg).getByLabelText("Meta de faturamento")).toHaveValue("10.000,00");
+    expect(within(dlg).getByText("Em branco, o seller vê o texto padrão da peça.")).toBeInTheDocument();
     fireEvent.change(within(dlg).getByLabelText("Descrição"), { target: { value: "Duas pulseiras de brinde" } });
     fireEvent.change(within(dlg).getByLabelText("O que o seller recebe"), { target: { value: "Pulseira preta\n\n Pulseira esmeralda " } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Salvar peça" }));
@@ -483,7 +594,7 @@ describe("peças de premiação", () => {
 
   it("mudar a meta confirma com a senha e explica o efeito", async () => {
     await openTiers();
-    fireEvent.click(screen.getByRole("button", { name: "Editar Placa 100 MIL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Editar a peça Placa 100 MIL" }));
     const dlg = await screen.findByRole("dialog", { name: "Editar peça" });
     fireEvent.change(within(dlg).getByLabelText("Meta de faturamento"), { target: { value: "9000000" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Salvar peça" }));
@@ -492,11 +603,13 @@ describe("peças de premiação", () => {
     await waitFor(() => expect(calls("admin_save_award_tier")[0]).toMatchObject({ _id: "100k", _value: 90000 }));
   });
 
-  it("peça nova nasce oculta, valida o nome e a meta antes de enviar", async () => {
+  it("peça nova nasce oculta, não promete texto padrão e valida o nome e a meta antes de enviar", async () => {
     await openTiers();
     fireEvent.click(screen.getByRole("button", { name: "Nova peça" }));
     const dlg = await screen.findByRole("dialog", { name: "Nova peça" });
     expect(within(dlg).queryByLabelText("Mostrar a peça para os sellers")).toBeNull();
+    expect(within(dlg).getByText("Opcional. Em branco, a peça aparece sem descrição.")).toBeInTheDocument();
+    expect(within(dlg).queryByText(/texto padrão/)).toBeNull();
     fireEvent.click(within(dlg).getByRole("button", { name: "Criar peça" }));
     expect(await within(dlg).findByText(/Dê um nome à peça/)).toBeInTheDocument();
     expect(within(dlg).getByText("Informe a meta de faturamento.")).toBeInTheDocument();
@@ -511,7 +624,7 @@ describe("peças de premiação", () => {
   it("erro do servidor ao salvar aparece no diálogo e ele continua aberto", async () => {
     handlers.admin_save_award_tier = () => ({ data: null, error: { message: "reautenticação necessária: confirme sua senha" } });
     await openTiers();
-    fireEvent.click(screen.getByRole("button", { name: "Editar Placa 100 MIL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Editar a peça Placa 100 MIL" }));
     const dlg = await screen.findByRole("dialog", { name: "Editar peça" });
     fireEvent.change(within(dlg).getByLabelText("Frase da peça"), { target: { value: "O primeiro marco" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Salvar peça" }));
@@ -522,8 +635,8 @@ describe("peças de premiação", () => {
   it("sem peças cadastradas explica que o seller vê as padrão", async () => {
     handlers.get_admin_award_tiers = () => ({ data: { items: [] }, error: null });
     wrap(<RewardsCenter />);
-    fireEvent.click(await screen.findByRole("button", { name: "Peças" }));
-    expect(await screen.findByText(/os sellers veem as sete peças padrão/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("tab", { name: /Peças/ }));
+    expect(await screen.findByText(/sellers veem as sete peças padrão/)).toBeInTheDocument();
     expect(screen.getByText("Nenhuma peça cadastrada")).toBeInTheDocument();
   });
 });

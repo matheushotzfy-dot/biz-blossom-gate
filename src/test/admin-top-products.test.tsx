@@ -13,7 +13,7 @@ vi.mock("@/components/transactions/TransactionTimeline", () => ({ default: () =>
 vi.mock("@/features/admin-finance/SellerSheet", () => ({ SellerSheet: () => null }));
 
 import TopProductsCenter from "@/features/admin-top-products/TopProductsCenter";
-import { parseTopProducts, pct, productStateLabel, share, ticket, topProductsCSV, approval, type TopProduct } from "@/features/admin-top-products/topProductsModel";
+import { issueParts, parseTopProducts, pct, productStateLabel, share, ticket, topProductsCSV, approval, type TopProduct } from "@/features/admin-top-products/topProductsModel";
 
 /* ───────── dados ───────── */
 
@@ -63,11 +63,16 @@ describe("topProductsModel", () => {
     expect(() => parseTopProducts({ items: [] })).toThrow();
   });
 
-  it("aprovação conta como paga a venda que depois foi reembolsada ou contestada", () => {
-    // 10 tentativas, 8 pagas, 2 reembolsadas depois: 80%, não 60%
-    expect(approval({ sales: 6, refunds: 2, chargebacks: 0, attempts: 10 })).toBe(80);
-    expect(approval({ sales: 1, refunds: 0, chargebacks: 1, attempts: 4 })).toBe(50);
-    expect(approval({ sales: 0, refunds: 0, chargebacks: 0, attempts: 0 })).toBeNull();
+  it("aprovação = ever_paid do servidor ÷ tentativas; sem ever_paid, a soma antiga", () => {
+    // rodada 5: reembolso parcial de venda ainda paga entra em `refunds` e em `sales`; somar contaria duas vezes
+    expect(approval({ sales: 8, refunds: 2, chargebacks: 0, attempts: 10, ever_paid: 8 })).toBe(80);
+    expect(approval({ sales: 1, refunds: 0, chargebacks: 1, attempts: 4, ever_paid: 2 })).toBe(50);
+    expect(approval({ sales: 6, refunds: 2, chargebacks: 0, attempts: 10, ever_paid: null })).toBe(80);
+    expect(approval({ sales: 0, refunds: 0, chargebacks: 0, attempts: 0, ever_paid: 0 })).toBeNull();
+    expect(parseTopProducts(pageOf([item({ ever_paid: 90, disputed: 2, disputed_amount: 194 })])).items[0]).toMatchObject({ ever_paid: 90, disputed: 2, disputed_amount: 194 });
+    expect(parseTopProducts(pageOf([item()])).items[0].ever_paid).toBeNull();
+    expect(issueParts({ chargebacks: 1, disputed: 2, refunds: 3 })).toEqual(["1 chargeback", "2 em disputa", "3 reembolsos"]);
+    expect(issueParts({ chargebacks: 0, disputed: 0, refunds: 0 })).toEqual([]);
     expect(ticket({ gross: 100, sales: 4 })).toBe(25);
     expect(share(250, 1000)).toBe(25);
     expect(share(1, 0)).toBe(0);
@@ -79,14 +84,13 @@ describe("topProductsModel", () => {
     expect(productStateLabel({ deleted: true, product_status: "inactive" })).toBe("Apagado");
   });
 
-  it("CSV protege fórmula, usa ponto e vírgula e sai sem posição quando há busca", () => {
+  it("CSV protege fórmula, usa ponto e vírgula e grava a posição do ranking inteiro (também com busca)", () => {
     const rows = parseTopProducts(pageOf([item({ name: "=SOMA(A1)", rank: 7 })])).items as TopProduct[];
     const [header, line] = topProductsCSV(rows, "2026-11-25", "2026-11-25", 10000).replace("\ufeff", "").split("\r\n");
     expect(header.startsWith('"Posição";"Início"')).toBe(true);
     expect(line.startsWith('"7";')).toBe(true);
     expect(line).toContain("\"'=SOMA(A1)\"");
-    const searched = topProductsCSV(rows, "2026-11-25", "2026-11-25", 10000, { rank: false }).replace("\ufeff", "").split("\r\n")[1];
-    expect(searched.startsWith('"";')).toBe(true);
+    expect(header.endsWith('"Em disputa";"Valor em disputa"')).toBe(true);
   });
 });
 
@@ -99,7 +103,7 @@ describe("TopProductsCenter", () => {
     expect(last()).toMatchObject({ _from: "2026-11-19", _to: "2026-11-25", _search: null, _sort: "gross", _page: 1, _page_size: 25 });
     expect(screen.getByText(/de 19\/11\/2026 a 25\/11\/2026/)).toBeInTheDocument();
     expect(screen.getByText("R$ 10.000,00")).toBeInTheDocument();
-    expect(screen.getByText(/2 produtos tiveram tentativas e nenhuma venda paga/)).toBeInTheDocument();
+    expect(screen.getByText(/2 produtos tiveram tentativas e nenhuma paga no período/)).toBeInTheDocument();
     const rows = tableRows();
     expect(rows).toHaveLength(3);
     expect(within(rows[0]).getByText("1º")).toBeInTheDocument();
@@ -117,15 +121,23 @@ describe("TopProductsCenter", () => {
     await waitFor(() => expect(last()).toMatchObject({ _sort: "sales", _page: 1 }));
   });
 
-  it("com busca a posição some (seria a posição dentro da busca)", async () => {
+  it("com busca a posição continua a do ranking inteiro (rodada 5)", async () => {
     wrap(screenUi());
     await screen.findByRole("table");
     expect(screen.getByRole("columnheader", { name: "Posição e produto" })).toBeInTheDocument();
-    expect(within(tableRows()[0]).getByText("1º")).toBeInTheDocument();
+    handlers.get_admin_top_products = () => ({ data: pageOf([item({ product_id: "p37", name: "Planilha 37", rank: 37 })]), error: null });
     fireEvent.change(screen.getByLabelText("Buscar no ranking"), { target: { value: " planilha " } });
     await waitFor(() => expect(last()._search).toBe("planilha"));
-    await waitFor(() => expect(screen.queryByRole("columnheader", { name: "Posição e produto" })).not.toBeInTheDocument());
-    expect(screen.queryByText("1º")).not.toBeInTheDocument();
+    expect(await screen.findByText("37º")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Posição e produto" })).toBeInTheDocument();
+  });
+
+  it("venda em disputa aparece nas contestações e o texto não diz mais que ela fica fora", async () => {
+    handlers.get_admin_top_products = () => ({ data: pageOf([item({ disputed: 2, disputed_amount: 194, ever_paid: 84 })], { summary: summary({ disputed: 2, disputed_amount: 194 }) }), error: null });
+    wrap(screenUi());
+    await screen.findByRole("table");
+    expect(within(tableRows()[0]).getByText("2 em disputa")).toBeInTheDocument();
+    expect(screen.queryByText(/disputa fica fora/)).toBeNull();
   });
 
   it("trocar o período mantém busca e ordenação e volta para a página 1", async () => {

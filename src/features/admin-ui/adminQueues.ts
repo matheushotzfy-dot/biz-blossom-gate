@@ -31,8 +31,11 @@ export function queueRows(cc: CommandCenter, staff: number | null): QueueRow[] {
     { tabId: "medpix", label: "MED Pix abertos", count: cc.med },
     { tabId: "chargeback", label: "Chargebacks abertos", count: cc.chargebacks },
     { tabId: "refund-approvals", label: "Reembolsos a confirmar", count: cc.refunds },
-    // O servidor conta todo chamado que não está "closed" (inclui respondido e resolvido): o nome diz exatamente isso.
-    { tabId: "support", label: "Chamados não encerrados", count: cc.support },
+    // Rodada 5: `support_waiting` = estágio "esperando a equipe" (o filtro Aguardando do Suporte). Sem ele (servidor
+    // antigo), `support` conta os chamados não encerrados, e o nome diz exatamente isso.
+    typeof cc.support_waiting === "number"
+      ? { tabId: "support", label: "Chamados esperando a equipe", count: cc.support_waiting }
+      : { tabId: "support", label: "Chamados não encerrados", count: cc.support },
   ];
   if (staff !== null) rows.push({ tabId: "staff-requests", label: "Pedidos da equipe", count: staff });
   return rows;

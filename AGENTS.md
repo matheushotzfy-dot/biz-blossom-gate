@@ -1067,3 +1067,345 @@ Plano: `/home/claude/revisao/admin-produtos-plano.md`. Contrato e bugs: `/home/c
 
 ## Como testar
 `/home/claude/bin/testes src/test/admin-products.test.tsx src/test/admin-top-products.test.tsx src/test/admin-courses.test.tsx src/test/admin-coupons.test.tsx` (48 testes). Preview: `?tab=products|top-products|courses|coupons`; o mock ganhou `approved_at`, um produto inativo nunca aprovado (`pr8`) e `drip_days` nas aulas.
+
+
+## Admin: telas usando as funções da rodada 3 (2026-12-20)
+
+Migrations usadas (já aplicadas em produção): `20261222010000`, `020000`, `030000`, `050000`, `060000`, `070000`.
+Depois desta entrega a `20261222900000` (tira `admin_set_platform_fee` de 2 parâmetros) pode ir: Configurações já
+chama a de 3. Todas as chamadas novas são `supabase.rpc("nome" as never, {...} as never)` (types.ts congelado).
+
+## Verificações (`admin-kyc/`, `kyc/`)
+- Reprovar: `admin_reject_kyc(_user_id, _reason, _expected_status)` com a situação que a ficha mostrou. Saiu a releitura
+  de `profiles` antes de reprovar (quem confere é o servidor). Recusa "não está mais esperando análise" (hint
+  `not pending`, `isStaleDecision`) nos dois popups: a mensagem fica no popup ("A fila foi atualizada.") e
+  `onStale` relê `["admin-kyc"]` e `["admin-queues"]`. A ficha NÃO é relida (reler grava auditoria).
+- `summary.blocked`/`summary.all` em `QueueSummary` (`null` se o servidor não mandar); aba "Todas" = `summary.all`.
+- `documents_uploaded` agora só conta obrigatórios: texto da coluna virou "N de M documentos".
+- Busca: placeholder "Nome, e-mail, CPF ou CNPJ"; `searchHelp` diz "Nenhuma conta com esse CPF/CNPJ" para número
+  inteiro e, para parte do número, que só acha os dígitos à mostra.
+- `SellerKycDocs` usa `useSellerKycDocs` (`get_seller_kyc_documents`, chave `["kyc-seller-docs", id]`), mostra
+  `CPF 321.***.***-09` no título. `useKycReview.ts` ganhou `useSignedDocs` (mesmo cache curto, links renovados);
+  `useKycReview` continua igual para quem decide (Verificações e painel da equipe).
+- Fora: `admin-finance/useKycDecision.ts` (Sellers, outra fatia) ainda chama `admin_reject_kyc` de 2 parâmetros.
+
+## Disputas (`admin-disputes/`)
+- `StatusFilter` ganhou `ready`; aba "Prontas para decidir" (`summary.ready`) logo depois de "Em aberto".
+- `parseDisputesPage` lê `program` (`null` sem o bloco). Em aberto, prontas, prazo vencido e congelado vêm de
+  `q.data.program` (lista), com o resumo sem busca como reserva. "Vence em 48 h", contestado e perdido continuam no
+  `useDisputesOverview` (o `program` não tem esses). Etiqueta do cabeçalho: vencidas, depois prontas, depois abertas.
+  O número "Em aberto" leva às prontas quando há alguma.
+- Item: `ready`, `tx_fee_amount`, `tx_net_amount`, `tx_refunded_amount`, `tx_fee_refunded_amount` (`null` se não
+  vierem). Popup de decisão mostra "Valor da venda / Taxa da venda / Já reembolsado / Líquido do seller na venda"
+  (`.dsp-nums`); `keptFee` sai de `saleNumbersOf(item)` e só cai para a venda de `transactions` sem esses campos.
+- Seletor de venda: `admin_search_sales_page(_query, _limit: 15)` → `parseSalesPage` (`{items, hasMore}`); aviso
+  "Há mais vendas com essa busca" quando `has_more`. A confirmação de abrir diz quanto congela quando vem `net_amount`.
+- Abrir disputa: campo opcional "Referência do banco" (`_external_ref`, 3 a 120, `refProblem`); vazio vai `null`.
+  Venda com `pending_refund` já fica travada na busca; o erro do servidor ("decida antes o reembolso pendente…")
+  vira texto com o nome atual da tela e botão "Abrir Reembolsos a confirmar" (`onNavigate("refund-approvals")`).
+- Histórico: evento `refund_pending_at_open` = "Havia um reembolso aguardando confirmação".
+
+## Configurações (`admin-settings/`, `admin-reserve/`)
+- Taxas: "Salvar taxas" abre `ReasonDialog` (lista do que muda + UM motivo) e chama
+  `admin_set_platform_fee(_id, _value, _reason)` por taxa. Nada salvo: o popup fica aberto com a mensagem do servidor.
+  Parte salva: popup fecha e o pé do grupo diz o que ficou salvo. Lista guardada ao abrir (`pending`/`lastPending`).
+- Histórico: `HistoryItem` ganhou `entity_id`/`seller_name`; prazo por seller sai com o nome; `crypto_terms_set` diz o
+  que mudou (`before`/`after`). Filtro: Taxas inclui reembolso/MED; novo "Cripto". Aviso do fim: 20 mais recentes.
+- Limite: `ticketSavedText(scope, resposta)` usa `sellers_got_old_limit` e `sellers_had_own_limit` (e
+  `overrides_cleared` em "para todos"); sem os campos, o texto antigo sem número.
+- Retenção: `global.updated_by`/`updated_by_name` (só quando o campo vem; `null` = "Ainda não alterada");
+  `sellersTotal` conta "Retenção própria" e a aba Exceções; rodapé "Mostrando 100 de N" só quando corta.
+
+## Métricas financeiras (`admin-finance/FinancialMetricsPanel.tsx`, `FinancialCharts.tsx`, `financialMetricsModel.ts`)
+- `Metrics.scope`: com adquirente e `profit_includes_withdrawal_fees = false`, o terceiro número volta a ser
+  "Lucro da plataforma" do servidor ("Taxas − custo e disputas, sem taxa de saque"). Aviso: "Com adquirente
+  escolhida, os saques são de todas as adquirentes e o lucro não soma a taxa de saque." Saques marcados "(todas as
+  adquirentes)" por `withdrawalsAllAcquirers`; taxa de disputa só marcada no servidor antigo. Texto do extrato diz
+  que percentual e fixa já descontam a devolução (item 16). Servidor sem `scope`: comportamento antigo.
+- Gráfico: medida "Saídas" só quando `withdrawals_included` vem; a descrição diz se os saques entraram.
+
+## Preview
+`mockClient.ts`: KYC (`summary.blocked/all`, `admin_reject_kyc` com situação, `?kstale=1`, `get_seller_kyc_documents`);
+disputas (fim do bloco "Disputas do admin": `ready`, `tx_*`, `program`, `admin_search_sales_page`, `?dref=dup`,
+`?drefund=1`); bloco "rodada 3" no fim do arquivo (configurações, retenção `?rnever=1`, métricas).
+
+## Testes
+`kyc-review.test.tsx` (35), `admin-disputes.test.tsx` (33), `admin-settings.test.tsx` + `reserve.test.tsx` (63), `financial-metrics-panel.test.tsx` (17),
+mais `staff-panel`, `seller-disputes`, `refund-fee-policy`, `admin-crypto`, `admin-critical-actions`,
+`admin-acquirers`: 219 de 219. Capturas `/home/claude/capturas/r3-*.png`.
+
+
+## Admin, fase 2: fim da escrita direta e antifraude da rodada 4 (2026-12-20)
+
+## Parte A: o admin não grava mais direto nas tabelas de dinheiro
+
+Com estas telas no ar, a migration `20261220120000_fase2_sem_escrita_direta_admin.sql` pode ser aplicada.
+Nenhum arquivo de `src/` fora de `features/staff-panel` faz `.from(<tabela>).update/insert/upsert/delete` em
+`withdrawals`, `custom_user_fees`, `financial_role_permissions`, `staff_commission_config`,
+`staff_commission_overrides`, `staff_commission_payouts` (teste "fase 2 do admin" no fim de
+`src/test/security-contracts.test.ts`, com um detector que segue a cadeia mesmo quebrando linha).
+
+| Tela | Antes | Agora |
+|---|---|---|
+| Visão geral, recusar saque (`AdminDashboard.tsx`, só `handleWithdrawalAction`) | update direto + `logAdminAction` | `admin_reject_withdrawal(_id, _reason)`; "já foi decidido" relê a casca |
+| Saques, recusar (um ou lote) e comprovante (`AdminWithdrawalsTab.tsx`) | update direto + log | `admin_reject_withdrawal` por saque; `admin_set_withdrawal_proof(_id, _path)` depois do upload |
+| Ficha do seller, recusar saque (`SellerDetailSections.tsx`) | update direto | `admin_reject_withdrawal` (motivo + senha, como já era) |
+| Ficha do seller, "Salvar taxas" (`SellerSheetPanels.tsx`) | upsert da linha inteira | `admin_set_custom_fees(_user_id, _fees, _reason)` só com os campos que mudaram (`feeChanges`; vazio = `null` = volta a seguir a plataforma); nada mudou = aviso, sem chamar; o teto que o servidor recusa aparece embaixo do botão (`.ss-error`) e no aviso |
+| Permissões financeiras (`FinancialPermissionsCard.tsx`) | upsert; senha só para liberar | `admin_set_financial_permission(_role, _permission, _allowed, _reason)`; liberar E retirar pedem motivo e senha |
+| Comissões (`staff/CommissionSheet.tsx`) | update/insert/delete diretos + logs | marcar pago `admin_decide_commission_payout(_id,'paid',null)`; recusar (motivo + senha) `...('rejected', motivo)`; registrar pagamento `admin_create_commission_payout` + decidir `paid` (uma senha); exceção `admin_set_commission_override` / `admin_remove_commission_override` (motivo + senha) |
+
+- Ajudantes em `src/features/admin-finance/adminWrites.ts`: `needsPassword`, `missingFunction`, `alreadyDecided`,
+  `adminWriteError` (frase do servidor com maiúscula e ponto; SQL vira o texto padrão; função ausente = "Esta ação
+  ainda não está disponível no servidor. Nada mudou.") e `feeChanges`.
+- Os `logAdminAction` dessas ações saíram: as funções do servidor já auditam (`withdrawal_reject`, `withdrawal_proof`,
+  `custom_fees_set`, `financial_permission_set`, `commission_payout_*`, `commission_override_*`).
+- Senha: `admin_reject_withdrawal` e `admin_set_withdrawal_proof` NÃO chamam `assert_recent_auth` no servidor. A aba
+  Saques não pede senha antes (como antes); se o servidor um dia pedir, a tela abre `useSensitiveConfirm` e repete
+  (no lote, o resto da lista espera a senha com o mesmo motivo). A ficha do seller continua pedindo senha antes.
+  As outras funções exigem senha recente e a tela pede antes.
+- `admin_set_commission_pct` não foi ligado: a % base é gravada pela ficha do gerente via `admin_configure_staff`
+  (RPC), não por escrita direta; `staff_commission_config` só é lido no navegador.
+- `staffModel.SERVER_ERRORS` ganhou "já foi decidido", "não está na carteira deste gerente", "só gerente tem
+  comissão" e "explique o motivo".
+
+## Parte B: antifraude com a rodada 4 (`20261223*.sql`)
+
+- Radar (`RadarPanel.tsx`, `antifraudModel.ts`): `open_disputes`, `open_dispute_amount`, `risk_rate` chegam como
+  número ou `null` (`numOrNull`). `radarHasDisputes(page)` decide o desenho: com os campos, coluna "Em disputa"
+  (contagem e valor), coluna "Taxa de risco" (`riskRateOf`, com "chargeback X%" embaixo), linha `RATE_HELP` acima da
+  tabela, rodapé com "N em disputa (R$)", e a ficha com "Taxa de risco em N dias", "Em disputa agora" e "Taxa de
+  chargeback". Sem os campos (banco antigo), tudo como antes com o rótulo "Taxa de chargeback". `levelReason` conta
+  as vendas em disputa quando há `risk_rate`.
+- Blacklist: "Bloqueado em" já usava `updated_at || created_at` (`blacklistWhen`); a ficha ganhou "Primeiro bloqueio em"
+  quando `created_at` e `updated_at` diferem mais de 1 minuto (`blacklistFirstBlock`).
+- Achados (`SecurityFindingsPanel.tsx`): achado resolvido tem "Reabrir achado" no rodapé da ficha: motivo (≥ 5),
+  senha e `admin_reopen_security_finding(_id, _reason)`. O servidor diz "Sem senha" no cabeçalho da migration; a senha
+  é da tela, por pedido. "Marcar como resolvido" continua desligado durante a análise (vale para o banco sem a 4).
+- Mock do preview: radar com os campos novos (`?r4=0` tira os campos para ver o desenho antigo) e as RPCs desta fase.
+
+## Como testar
+
+`/home/claude/bin/testes src/test/admin-withdrawals-tab.test.tsx src/test/admin-staff-commissions-actions.test.tsx
+src/test/admin-seller-sheet.test.tsx src/test/admin-financial-audit.test.tsx src/test/admin-antifraud.test.tsx
+src/test/security-contracts.test.ts src/test/rpc-contract.test.ts`
+
+Capturas: `/home/claude/capturas/admin-fase2-*.png` (`?tab=risk-compliance&visao=radar|achados`).
+
+
+## Links de pagamento, Entregas e Auditoria financeira (admin): notas
+
+Plano: `/home/claude/revisao/admin-links-plano.md`. Contrato e bugs: `/home/claude/revisao/admin-06-transacoes.md` (1.3, 1.4, 1.5).
+CSS comum das três: `src/features/admin-payment-links/adminLinks.css` (prefixo `al-`, só tokens `--au-*`).
+
+## Links de pagamento (`payment-links`, `AdminPaymentLinksTab.tsx` + `src/features/admin-payment-links/`)
+- Leitura igual: `get_admin_payment_links_page` (50 por página, sempre `_billing_type: "all"`) e `payment_link_events` (100). A ficha lê também `payment_link_options` (o admin tem SELECT).
+- Lista sem botão por linha: clique abre `LinkSheet`; `RowMenu` com Abrir a página, Copiar endereço, Abrir ficha do seller e a moderação (`linkMenuItems`).
+- Moderação: bloquear = `ReasonDialog` (motivo >= 5, cortado em 500, senha); desbloquear = `ReasonDialog` sem motivo (senha); revisão e liberar = `useConfirm`, sem senha. É o que o banco pede desde `20261220030000_admin_acoes_senha_auditoria.sql` (bloquear ou sair de `blocked` chama `assert_recent_auth`). **A tela não grava mais `logAdminAction`**: o servidor faz `admin_audit`.
+- A RPC devolve a linha de `payment_links` atualizada; a tela junta com os números da linha antiga e a ficha mostra a mais nova pelo `updated_at` (`held` x lista).
+- Arquivado não recebe revisão nem bloqueio novo (`moderationActions`). Bloqueio que veio do bloqueio da conta (motivo exato `ACCOUNT_BLOCK_REASON`) ganha aviso na ficha e no desbloqueio.
+- "Abertos" = grupo `active` do servidor, que ainda conta vencidos e esgotados: o número diz isso.
+- Abrir a página do link: `openLinkWithoutCounting` grava `vp-pl-click:<slug>` no `sessionStorage` e abre sem `noopener` (cortando o `opener` logo depois) para a aba nova herdar a marca e não somar visita. Não conferido em navegador real; o certo é a página pública aceitar um parâmetro (pedido ao coordenador).
+
+## Entregas (`checkout-deliveries`, `AdminCheckoutDeliveriesTab.tsx` + `src/features/admin-deliveries/`)
+- Título "Entregas" (nome do menu). Leitura `get_admin_checkout_deliveries_page`; reprocessar `admin_retry_checkout_delivery` com `useSensitiveConfirm` (igual a antes).
+- `deliveryState` junta a situação da entrega com a da venda: Entregue, Venda desfeita (entregue + venda `refunded`/chargeback: o banco não marca a entrega como revogada), Revogada, Sem pagamento (aberta com venda não paga), Sem curso (só o seller resolve; o gatilho em `courses` refaz), Falhou, Aguardando o comprador (sai sozinho quando ele confirma o e-mail), Aguardando. `why` vai na ficha, `short` na linha.
+- "Reprocessar" escrito só onde `rowRetry` (Falhou e Aguardando sem motivo conhecido); nos outros casos abertos e pagos fica no pé da ficha como botão claro.
+- Os números são os do servidor: "Falhas" ainda inclui "sem curso" (a frase diz). A etiqueta do cabeçalho não pulsa nem fica vermelha.
+- Erros em inglês da função de entrega viram português em `retryError`.
+- `SaleSheet.tsx`: abre a ficha de Transações pelo código da venda (`useSaleRecord` do Centro de comando + `TransactionSheet`). Também usado pela Auditoria.
+- A ficha lê `courses` por `product_id` (só para mostrar os cursos ligados; falha vira aviso).
+
+## Auditoria financeira (`financial-audit`, `src/features/admin-finance/{FinancialAuditTab,FinancialHistoryPanel,SellerRiskAnalysis,auditModel,auditPeriod}`)
+- Três abas sublinhadas: Histórico (padrão), Análise de risco por IA, Permissões por cargo. "Exportar CSV" no cabeçalho só no Histórico (`useFinancialHistory` mora na aba por isso). Saiu o selo "Só o dono vê esta área".
+- Período próprio (`useAuditPeriod`, guarda o atalho; 30 dias no histórico, 90 na IA) com `PeriodControl`; vira ISO por `rangeToIso` de Métricas financeiras (dias de Brasília, fim exclusivo, máximo 400).
+- Seller: `SellerFilter` no histórico e `SellerPicker` na IA (busca no servidor). `SellerSelect` não é mais usado aqui (o arquivo continua, outros usam).
+- Tabela: Ação e data, Seller, Responsável, Efeito no saldo (`balanceEffect` = depois menos antes, com sinal e cor; 0 = "Sem efeito"), Saldo depois. A ficha mostra a justificativa inteira e leva à venda (`SaleSheet`), à aba Disputas (copia o código, a busca de lá aceita o id da disputa) ou à ficha do seller.
+- CSV: mesmas colunas; números por `csvNumber` (negativo sai como número).
+- IA: o aviso diz o que vai para o modelo (até 2.000 vendas somadas, disputas e movimentos com o motivo escrito, até 200 letras). Sem seller, o erro sai no campo.
+- `FinancialPermissionsCard` é de outro agente (permissões financeiras): só é montado na terceira aba, sem mudança.
+
+## Testes
+`src/test/admin-payment-links.test.tsx` (24), `admin-deliveries.test.tsx` (15), `admin-financial-audit.test.tsx` (22, os 4 de permissões são do outro agente e só trocaram a navegação para `tab`). Mocks de `SellerSheet` e `SaleSheet`; `useSensitiveConfirm` mockado; `ReasonDialog` real.
+
+## Preview
+`/admin-matheus/dashboard?tab=payment-links | checkout-deliveries | financial-audit`. `mockClient.ts`: links ganharam formas de pagamento, descrição, redirecionamento, `updated_at` e `last_payment_at`; entregas ganharam uma falha genérica (`d7`) e uma venda desfeita (`d8`); o histórico financeiro ganhou `entity_type`/`entity_id` coerentes. Não há mock de `admin_set_payment_link_status`.
+
+## Armadilhas
+- `InfoList` usa o rótulo como chave: lista com rótulos repetidos (histórico) usa `ol.al-log`.
+- `Segmented` com `name` usa só o nome como nome acessível (sem a contagem).
+- A coluna "O que aconteceu" quebra em várias linhas se receber o texto longo: use `short`.
+
+
+## Afiliados, Assinaturas e Indicações no kit novo (admin-crescimento, 2026-12-20)
+
+Abas `affiliates`, `subscriptions`, `referrals`. Contrato e bugs: `/home/claude/revisao/admin-11-crescimento.md`; plano: `/home/claude/revisao/admin-crescimento-plano.md`.
+
+## Arquivos
+- `src/features/admin-crescimento/` (novo, só estas três telas usam): `shared.ts` (`kitTone`, `SEARCH_MAX`/`clampSearch`, `LIST_REFRESH_MS`, `fixPage`/`useClampPage`, `niceError`, `dayOf`, `isBefore`, `plural`), `parts.tsx` (`StateCell`, `NumCell`, `SheetList`/`SheetRow`, `HistoryLog`), `crescimento.css` (prefixo `cr-`).
+- Afiliados: `AffiliatesCenter.tsx`, `affiliatesColumns.tsx` (novo), `AffiliateSheet.tsx` (ficha lateral + `ReasonDialog`), `affiliatesModel.ts` (+ `holdCopy`, `linkIneffective`). Apagados `AffiliatesList.tsx`, `HoldDialog.tsx`.
+- Assinaturas: `SubscriptionsCenter.tsx`, `subscriptionsColumns.tsx` (novo), `SubscriptionSheet.tsx` (`SubscriptionSheet`, `PlanSheet`, `SubActionDialog`), `subscriptionsModel.ts` (+ `subActionCopy`). Apagados `SubscriptionsList.tsx`, `ActionDialog.tsx`.
+- Indicações: `ReferralsCenter.tsx`, `referralsColumns.tsx` (novo), `ReferralSheet.tsx` (`ReferralSheet` + `ReferralActionDialog`), `CreateDialog.tsx` (agora `ReasonDialog` + `SellerPicker`), `referralsModel.ts` (CTA "Recusar indicação"/"Cancelar indicação"). Apagados `ReferralsList.tsx`, `ActionDialog.tsx`.
+- `referralsModel.ts` continua exportando `SellerHit`, `parseSellers`, `SELLER_SEARCH_MIN`, `accountLabel`: o kit (`SellerFilter`), o `SellerPicker` e várias telas importam daqui. Não mude a forma.
+
+## Decisões
+- Uma ação principal no rodapé da ficha: Pausar/Liberar afiliado, Pausar/Liberar plano, Qualificar/Registrar pagamento. O definitivo vai no menu: "Cancelar assinatura", "Recusar indicação", "Cancelar indicação", pausar/liberar um link (menu de cada link).
+- Indicações: as abas são a situação (com contagem). A linha qualificada tem "Registrar pagamento" escrito; abre o mesmo diálogo da ficha sem abrir a ficha.
+- Os números clicáveis filtram: Links pausados pela equipe, Atrasadas, Planos no ar (vai para Planos), Pendentes, A pagar.
+- Saiu a etiqueta pulsando do cabeçalho (pausa da equipe não é pendência; atrasadas e a pagar estão no número). Só aparece etiqueta quando a leitura falha.
+- Indicações faz UMA chamada (a página já traz `program`); Assinaturas mantém a consulta de números `["admin-subscriptions","overview"]` porque a página de planos não traz `program`.
+- Busca, filtro e página separados por visão (Afiliados/Por produto, Assinaturas/Planos). "Limpar filtros" só limpa a visão aberta.
+- "Por produto" abre a `ProductSheet` de Produtos (seed montado do item; `deleted_at` é marcador quando o produto está apagado).
+- Ligações: ficha do seller (`SellerSheet` de admin-finance) pelo menu do link, da assinatura, do plano e da indicação (quem indicou e indicado); assinatura abre o plano e o plano abre cada assinatura (o centro guarda `{kind, id, seed}` e troca de ficha).
+- Toda ação usa `ReasonDialog` comum (trava o fechamento durante o envio, mostra o erro do servidor dentro, `useSensitiveConfirm` sempre). O texto de efeito vai como filho do diálogo.
+- As fichas só mostram dados quando o id da resposta bate com o aberto (`q.data.x.id === id`); nos testes, a resposta falsa precisa ter o id certo.
+
+## Armadilhas
+- `cardMeta` desenha a etiqueta de situação também na tabela (só aparece no celular): nos testes use `getAllByText` para a situação dentro da linha.
+- `SearchInput` do kit não aceita `maxLength`: a tela corta em 120 no `onChange` (`clampSearch`).
+- Em tabela com 5 ou mais colunas de texto, envolva `IdentityCell` em `<span className="cr-narrow">` (210px) para não rolar de lado em 1440.
+- `MIGRATED_TABS` (casca) ainda não tem as três abas: enquanto não tiver, elas ficam embrulhadas em `admin-shell au-page` (correções de legado). Visualmente conferido assim; ao entrar na lista, refaça as capturas.
+
+## Como testar
+`/home/claude/bin/testes src/test/admin-affiliates.test.tsx src/test/admin-subscriptions.test.tsx src/test/admin-referrals.test.tsx src/test/admin-crescimento-shared.test.tsx src/test/affiliates.test.ts src/test/seller-plan-hold.test.tsx` (96 testes). Os testes trocam `SellerSheet` e `ProductSheet` por marcadores simples.
+Preview: `/admin-matheus/dashboard?tab=affiliates|subscriptions|referrals`; Caio Teixeira (f3) é o afiliado pausado, Plano Bronze (pl3) o plano pausado, r2 a indicação com conta anterior, r3 sem conta.
+
+
+## Admin ligado à rodada 5 do banco (2026-12-20)
+
+Contrato: tabela "O que muda para a tela" em `notas/banco.md` (seção "Rodada 5"). Migrations `supabase/migrations/20261224*.sql`, já aplicadas. Nenhum desenho de tela mudou: só dados, textos e contas.
+
+## Análises e Ranking de sellers
+- `useAnalytics` (`src/features/admin-finance/useAnalytics.ts`) devolve `{ summary, sellers, overview }`:
+  - `useAnalyticsSummary(from, to)` → `get_admin_analytics_summary`, chave `["admin-analytics-summary", uid, from, to]` (só o período).
+  - `useAnalyticsSellersPage(from, to, filters)` → `get_admin_analytics_sellers_page`, chave `["admin-analytics-sellers", uid, from, to, filters]`, `keepPreviousData`.
+- Buscar, paginar, ordenar e "Só quem vendeu" refazem só a página. Se a página falha, os números continuam (e vice-versa).
+- O Ranking de sellers (`AdminTopSellersTab.tsx`) também chamava `get_admin_analytics_detail` e agora usa os dois hooks (mesmas chaves das Análises, cache dividido). Nenhuma tela chama mais `get_admin_analytics_detail` (a função continua no banco).
+- `analyticsModel.ts`: `analyticsSummarySchema`, `analyticsSellersPageSchema`; `analyticsSchema` = os dois juntos (formato da antiga, mantido só para os testes do modelo).
+
+## Centro de comando e filas
+- `commandCenterSchema.support_waiting` (opcional). `queueRows` (`admin-ui/adminQueues.ts`): com ele a fila vira "Chamados esperando a equipe" (o mesmo número do filtro Aguardando do Suporte); sem ele (servidor antigo) continua "Chamados não encerrados" com `support`. Vale para o menu, o sino e "Esperando você".
+- Busca de venda: saiu o aviso "A busca por código pede o código inteiro" e `isShortCode`. Placeholder "Código, e-mail, nome ou CPF/CNPJ"; o vazio explica 6+ caracteres do código, CPF/CNPJ com ou sem pontuação e código externo inteiro. O texto digitado vai como está (o servidor aceita `#` e maiúsculas).
+
+## Produtos (lista e ficha)
+- `ever_paid` na lista e em `stats`: aprovação = `ever_paid ÷ attempts` (`productApproval`). Lista: sub da coluna Vendas "75,0% de 120 tentativas" (`salesSub`); sem `ever_paid` mostra só as tentativas. Ficha, aba Vendas: linha "Aprovação" ("80,0%, 8 já pagas").
+- Formas de pagamento: `account_methods`/`buyer_methods` → "Ligado", "Desligado no produto", "Ligado no produto, bloqueado na conta do seller", "Desligado no produto e bloqueado na conta". Sem as chaves volta ao texto antigo.
+- Upsell/downsell (`PostOffer` com `enabled`, `type`, `name`, `price`, `discount`, `delay`, `url`, `shown`): nulo = "Não configurado"; `shown` = "Ligado: o comprador vê depois do pagamento aprovado"; ligado sem `shown` diz o motivo (`offerHiddenReason`, mesma ordem do servidor). `downsell.name` é sempre ignorado. `delay` não aparece: nenhuma tela grava nem usa e a unidade não está definida.
+- Afiliados: só `approved`; estornadas à parte ("2, R$ 59,40 de comissão; 1 estornada, R$ 29,70 de comissão devolvida").
+
+## Ranking de produtos
+- `rank` é global: a posição aparece também com busca, e o CSV grava sempre a posição (o parâmetro `{ rank }` de `topProductsCSV` saiu). CSV ganhou "Em disputa" e "Valor em disputa".
+- `approval` usa `ever_paid` (fallback: vendas + reembolsos + chargebacks só se a chave faltar; com a rodada 5 isso contaria duas vezes o reembolso parcial).
+- Contestações: `issueParts` (chargebacks, "N em disputa", reembolsos). Ficha com "Em disputa". Textos do aviso e de "Contestações" atualizados (disputa conta como venda; ranking = quem já foi paga).
+
+## Cursos
+- `dripLabel`: 0 → "Na hora", N → "Libera no dia N" (mesmo texto do construtor do seller), chave ausente → nada.
+
+## Cupons
+- `zeroes_price` (lista e ficha), `summary.zero_price`, `coupon.zeroed_products`. `zeroesPrice` usa a chave do servidor quando vem; sem ela, 100% ou fixo ≥ preço − 0,01. `zeroPriceCount` = `zero_price ?? full_discount`.
+- Textos: selo "N cupons no ar zeram o preço", linha "A venda sai por R$ 0,01", aviso da ficha `zeroText` ("Com este cupom a venda de X sai por R$ 0,01" / "... em N produtos no ar do seller"). "Aguardando Pix" virou "Aguardando pagamento" (a reserva agora inclui cartão autorizado). Motivo pronto "Cupom que zera o preço sem justificativa".
+
+## KYC pela ficha do seller
+- `useKycDecision.reject(userId, motivo, situaçãoEsperada)` chama `admin_reject_kyc` de 3 parâmetros. "Já decidido" (`isStaleDecision`) → toast `STALE_REJECT_MESSAGE`, `onStale` relê a ficha, nada muda. `SellerSheet` passa `p.account_status`.
+
+## Mock do preview
+- `get_admin_analytics_summary` e `get_admin_analytics_sellers_page` (derivados da antiga, com busca e "só quem vendeu"), `support_waiting`, `ever_paid`/`disputed` no ranking (posição global), `ever_paid`/métodos/upsell/downsell na ficha de produto, `zeroes_price`/`zero_price`/`zeroed_products` nos cupons.
+
+## Testes
+`admin-analytics-tab`, `admin-ranking-inactive`, `admin-critical-actions`, `analytics-model`, `admin-overview-tab`, `admin-command-center`, `command-center`, `admin-top-products`, `admin-products`, `admin-courses`, `admin-coupons`, `kyc-review`, `admin-nav`, `admin-seller-sheet`, `admin-affiliates`: 212 passaram.
+
+## Não feito / não fotografado
+- Captura das abas Checkout da ficha de produto e Conteúdo da ficha de curso: o `foto --clicar` só acha botão ou texto e acerta o menu lateral atrás da ficha (as abas têm `role="tab"`). Cobertas por teste.
+
+
+## Suporte e Premiações do admin no kit novo (área admin-suporte, 2026-12-20)
+
+Arquivos: `src/features/admin-support/{SupportCenter,TicketThread,Composer,AdminFrame}.tsx`, `supportAdminModel.ts`, `supportAdminApi.ts`, `adminSupport.css` (prefixo `asp-`); `src/features/admin-rewards/{RewardsCenter,ClaimList,ClaimSheet,TiersPanel,TierDialog,TrackingDialog,AddressDialog}.tsx`, `rewardsModel.ts`, `rewardsApi.ts`, `adminRewards.css` (prefixo `apr-`). Apagado: `admin-support/TicketList.tsx`. Testes: `src/test/admin-support.test.tsx`, `src/test/admin-rewards.test.tsx`.
+
+## Decisões
+- **`AdminFrame`**: usa `AdminPage` quando há casca do kit (`useAdminShell().crumb/refresh`); no painel da equipe (`StaffPanel`, que tem topo e "Atualizar" próprios) usa `PageHeader` sem refresh + `au-page-body`, sem dobrar o respiro. Rewards também usa.
+- **Suporte**: a conversa saiu da grade lista+conversa e virou `DetailSheet` larga (720px). O rodapé fixo da ficha é o campo de resposta (`asp-compose`, `flex: 1 1 100%`); encerrado mostra "Reabrir chamado"; quem só lê vê o aviso. Prioridade, Encerrar e Copiar código vão no menu da ficha (prioridade em itens nomeados, a atual desligada: o `<select>` que gravava no toque saiu). "Textos prontos" virou o botão "Texto pronto" (menu). "Sobre o seller" fica recolhido no topo da ficha ("Ver dados do seller").
+- Filtros do Suporte: as seis situações são `ViewTabs`; os três primeiros números filtram. Não há mais "Limpar filtros" (o X da busca limpa).
+- "Aguardando a equipe" é `program.waiting` (estágio `waiting` de `app_private.ticket_stage`), o mesmo número de `support_waiting` do centro de comando. Ações da própria tela (responder, encerrar, reabrir, prioridade, marcar lido) relêem `admin-queues` (`useRefreshSupport()({ queues: true })`); o tempo real não.
+- **Premiações**: `ViewTabs` Pedidos/Peças; números da visão aberta; "Nova peça" é a ação principal do cabeçalho na visão Peças (o `TierDialog` mora no `RewardsCenter`). Situação dos pedidos em `Segmented` (sem contagem durante a busca: o servidor conta a base inteira). Ficha do pedido é `DetailSheet`; rodapé "Copiar para a etiqueta" + a ação da etapa; o resto no menu (Entregue sem postagem, Corrigir endereço/rastreio, Ver no mapa, Abrir o rastreio, Copiar código, Cancelar).
+- Peças em `DataTable`; clicar na linha edita; Ocultar/Mostrar, Subir/Descer e Apagar no menu. Subir/Descer ficaram (até o servidor ordenar pela meta) e um `Notice` aponta a peça fora da ordem (`tierOrderProblem`).
+- `accountStatusInfo` (em `supportAdminModel.ts`, reexportado em `rewardsModel.ts`) segue `components/account/accountMeta.ts`: `pending` = documentos não enviados, `pending_review` = em análise.
+
+## Bugs do relatório 14 tratados na tela (com teste)
+3 (bip só em INSERT, `isIncomingCustomerMessage`), 4 (`typingState`: seller x outro atendente), 5, 8 (só quem pode responder marca como lido), 10 (`handover`), 11 (recarga que falha mantém a tela + `Notice`, lista, ficha, peças), 13 (linha "Em preparo" conta desde o pedido), 14 (8 caracteres hex com dígito ganham `#`, `claimSearchTerm`), 15 (`bucketImageProblem`), 16 (erro de upload com texto próprio), 17 (só na exibição: "(anexo)" não aparece), 18 (textos da tela), 19 (`hasDefaultText`), 20 (rótulo "Vendas concluídas"), 21, 22 (`revenueVsGoal`), 23 (`AddressDialog` reinicia só ao abrir/trocar de pedido), 1 e 2 (avisos verdadeiros; a correção é do banco/seller).
+
+## Armadilhas
+- `DataTable` com `cardMeta`: o texto aparece duas vezes no jsdom (célula + ficha do celular); use `getAllBy…` nos testes.
+- Ficha aberta = Radix modal: a lista atrás fica `aria-hidden`. Nos testes feche ("Fechar") antes de clicar outra linha.
+- Menus (`RowMenu`, "Texto pronto") abrem no teste com `keyDown Enter` no gatilho.
+- Até `support`/`rewards` entrarem em `MIGRATED_TABS`, a casca embrulha a aba em `au-page` e o respiro lateral sai dobrado (as capturas mostram isso).
+
+## Como testar
+`/home/claude/bin/testes src/test/admin-support.test.tsx src/test/admin-rewards.test.tsx src/test/staff-panel.test.tsx` (103 passam). Capturas: `/home/claude/capturas/admin-suporte-*.png`.
+
+
+## Corridas e Metas do admin no kit novo (área admin-corridas, 2026-12-20)
+
+Abas `corridas` (`src/features/admin-race/RaceCenter.tsx`) e `goals` (`src/features/admin-goals/GoalsCenter.tsx`). Peças comuns das duas em `src/features/admin-corridas/` (`shared.ts`, `parts.tsx`, `corridas.css` com prefixo `co-`). Testes: `src/test/admin-race.test.tsx` (45) e `src/test/admin-goals.test.tsx` (39).
+
+## Desenho
+
+- `AdminPage` com título igual ao menu ("Corridas", "Metas"), etiqueta de situação, uma linha e a ação principal no cabeçalho ("Nova corrida", "Nova meta"). `StatRow` de 4, `ViewTabs` por fase, `Toolbar` com busca por nome, `DataTable` com linha clicável, ficha `DetailSheet` larga (720px).
+- A lista inteira vem do servidor de uma vez (até 100, com os números calculados lá); aba e busca filtram na tela. As abas são mutuamente exclusivas (a soma bate com "Todas"). Corridas: por fase (Em andamento, Agendadas, Encerradas); a visibilidade fica na etiqueta (Oculta, No ar, Agendada, "Encerrada, visível"). Metas: Em andamento, Agendada, Encerrada, Inativa.
+- **Metas não falam mais em "no ar"/"oculta"**: os sellers não têm tela de metas. `is_active` virou Ativar meta / Desativar meta, etiqueta "Inativa". A RPC (`admin_set_goal_active`) e a regra são as mesmas.
+- Ficha da corrida: valor grande (faturamento real do período) com o logo, avisos em `Notice`, abas Ranking, Valores fixos, Prêmios, Quem leva, Histórico. Rodapé: Editar corrida + Colocar no ar/Tirar do ar. Menu: Apagar corrida (bloqueado: explica o motivo num aviso na ficha).
+- Ranking: menu da linha com "Fixar valor" (abre o diálogo com o seller já escolhido) ou "Editar valor fixo"/"Remover". Prêmios: "Editar" escrito + menu com Mover para cima/baixo e Apagar (saíram os botões só com seta).
+- Ficha da meta: "Quem bateu" abre só com quem bateu; `Segmented` "Todos com venda" mostra o resto com "57% da meta" em texto (saiu a barra). Linha: "Marcar como entregue" escrito, menu com "Não vai receber"; cancelado mostra "Reabrir". Rodapé: Ativar/Desativar + Editar meta. Menu: Apagar meta.
+- `callRpc` continua em `admin-race/raceApi.ts` (Ferramentas importa de lá).
+
+## Decisões e armadilhas
+
+- `RaceDialog`: o banner saiu (o seller não vê; o valor gravado é mantido e reenviado). As datas que a pessoa não mexeu voltam com o instante exato (`raceDates`), porque o servidor compara com segundos.
+- Diálogos (corrida, meta, prêmio, valor fixo) preenchem o formulário só quando abrem (`useEffect` em `[open]`).
+- Imagens: `useAssetUploads` (`raceApi.ts`) apaga a enviada e não salva ao cancelar e a antiga trocada depois que o banco confirma.
+- Depois de apagar, `forgetItem` (`shared.ts`) tira o item do cache da lista e a ficha desliga a consulta (`gone`) para não reler o que sumiu.
+- `useClock` (30 s) faz etiqueta e fase virarem sozinhas.
+- Metas não assinam realtime: as tabelas não estão na publicação (a assinatura antiga nunca recebia nada). Corridas mantém o realtime e ganhou o intervalo de 60 s na lista.
+- Motivos limitados a 300 (`maxLength` do `useReason`), igual ao servidor.
+- Ficha com diálogo por cima: o conteúdo dos diálogos usa `useLastValue` para não trocar durante a animação de fechar.
+- Mock do preview: o título da corrida de exemplo virou "Temporada Premium" (tinha " · ").
+
+## Como testar
+
+`/home/claude/bin/testes src/test/admin-race.test.tsx src/test/admin-goals.test.tsx`. Capturas em `/home/claude/capturas/admin-corridas-*.png`.
+
+
+## Admin, grupo Sistema: Erros do site, Avisos aos sellers, Ferramentas, Auditoria (kit novo)
+
+Abas `error-logs`, `notifications`, `tools`, `audit`. Montadas só com `AdminPage` e as peças de `@/features/admin-ui`. Precisam entrar em `MIGRATED_TABS` (`AdminDashboard.tsx`, congelado: coordenador).
+
+## Arquivos
+
+- `src/features/admin-sistema/` (novo): `sistema.css` (prefixo `sis-`, só tokens `--au-*`, nenhuma classe com "border") e `parts.tsx` (`kitTone` tom antigo → kit, `Clamp`, `TitledText`, `ReadBar`, `SheetLoading`, `SheetFailed`, `plural`).
+- Erros: `ErrorsCenter.tsx`, `ErrorsList.tsx` (agora só colunas: `errorColumns`, `errorCardMeta`, `errorRowLabel`, `errorRowTone`), `ErrorSheet.tsx` (DetailSheet), `DeleteDialog.tsx` (ReasonDialog + ChoiceGrid), `errorsModel.ts` (+ `oldScopePossible`, `openAgeLabel`, `errorBadge`; `resolveAllText(area, open|null)`).
+- Avisos: `NotificationsCenter.tsx`, `NotificationsList.tsx` (colunas), `AvisoSheet.tsx` (DetailSheet; "Enviar de novo" + "Recolher aviso" no menu), `NotifSheet.tsx` (novo: ficha de uma notificação da visão Todas), `ComposeDialog.tsx` (aceita `initial`), `CleanDialog.tsx`, `notificationsModel.ts` (+ `CLEAN_AVISO_WARNING`).
+- Ferramentas: `ToolsCenter.tsx` (pausas no topo + abas Exportar/Notas/Histórico), `PausePanel.tsx` (SettingGroup), `ExportPanel.tsx` (DataTable), `NotesPanel.tsx` (lista + `SellerFilter` + fichas), `ToolsHistory.tsx` (DataTable + "Ver tudo na Auditoria"), `SellerNotesSection.tsx` (mesma API `{userId}`, usado no Sellers 360), `toolsModel.ts`.
+- Auditoria: `AuditCenter.tsx` (+ `exportScope`), `AuditList.tsx` (colunas), `AuditSheet.tsx` (DetailSheet com Voltar e atalho para a tela do alvo), `auditApi.ts` (busca passa por `searchArg`), `auditModel.ts` (+ `targetTab`, `searchArg`; `targetLine` devolve `type` e `code`).
+- Testes: `admin-errors`, `admin-notifications`, `admin-tools`, `admin-audit` (reescritos na parte de tela), `seller-notes-section` e `admin-seller-sheet` (sem mudança, passam).
+
+## Decisões
+
+- Atualização (bug 1): `refetchInterval` de 30 s em Erros, Avisos e Auditoria (60 s em Ferramentas, como já era). Realtime continua ligado; o "Atualizar" da casca relê as consultas. Nenhum botão de atualizar próprio.
+- "Resolver abertos" é a ação principal de Erros. Com uma parte do site escolhida, o número vem de uma consulta própria (`get_admin_error_logs_page` com `_status open`, a parte, sem busca, página de 1) e vai no botão ("Resolver 2 abertos") e na confirmação; parte sem aberto desliga o botão em qualquer aba (bug 10). A busca não entra na RPC de resolver e a confirmação diz isso.
+- "Apagar resolvidos" e "Apagar lidas" saíram do painel "Limpeza" e foram para o menu "Mais ações" do cabeçalho. Tamanho e registro mais antigo dos erros ficam no "Entenda".
+- Apagar resolvidos: a opção "sem ocorrência há mais de 30 dias" fica travada quando o registro mais antigo do site tem menos de 30 dias (`oldScopePossible`); é a única proteção possível sem o servidor contar essa opção (bug 7 parcial).
+- Apagar lidas: aviso âmbar fixo dizendo que as cópias lidas dos avisos da equipe também saem e o aviso perde a contagem (bug 2 é de banco).
+- Novo aviso: para um seller só agora pede confirmação na tela (o servidor não pede senha); fechar com texto escrito pergunta "Descartar o aviso?". Público em `ChoiceGrid` com a contagem embaixo; tipo e botão em `ChoiceChip`. Sem contagem, a senha diz "para todos os sellers", nunca "0 sellers" (bug 20). "Aguardando aprovação" virou "Cadastro pendente" e as dicas dizem quem entra de verdade (bug 3, texto).
+- Ferramentas: os números "Pagamentos"/"Saques" saíram (repetiam as pausas); "Notas" virou contagem da aba e "Exportações em 30 dias" está no aviso do Exportar. Com leitura falhando e dado antigo, a etiqueta diz "Não foi possível atualizar" e um aviso mostra a hora do dado (bug 14); os botões de pausa continuam ligados (quem decide é o servidor). Motivo da pausa com `maxLength: 300` (bug 11). O período da exportação continua o do cabeçalho (`tools` está em `PERIOD_TABS`).
+- Notas: 30 por vez com "Carregar mais" até 100 (limite do servidor, que não pagina), na lista e no `SellerNotesSection` (bug 12 parcial); a frase com seta "Ferramentas → Notas" saiu. Trocar de seller esmaece a lista em vez de mostrar notas de outros (bug 15).
+- Auditoria: barra única (busca, Período, Responsável, Tipo de alvo com TODOS os tipos que o servidor manda, Sensíveis). Os seletores usam o valor `__all` para "todos" (o Select do Radix não aceita valor vazio). Números clicáveis filtram. Ficha tem "Voltar" ao pular para outra ação do mesmo alvo e "Abrir em Sellers/Transações/Saques/Produtos/Disputas" (copia o nome do seller ou o código e navega). A confirmação da exportação lista todos os filtros (`exportScope`).
+- Busca da auditoria (bug 16 parcial): termo em português que casa a frase de UMA ação só é trocado pelo código (`searchArg("reembolsou")` → `transaction_refund`); com várias ações casando, vai o termo como está.
+
+## Armadilhas
+
+- `.au-sheet-sec > p` tem especificidade maior que uma classe: texto da ficha usa `p.sis-text.sis-text` / `p.sis-note.sis-note`.
+- Nos testes, `FilterSelect` é trocado por `<select>` nativo (mesmo mock de `admin-withdrawals-tab.test.tsx`); `RowMenu` abre com `keyDown Enter` no gatilho.
+- `ToolsCenter` ainda recebe `dateRange` da casca; `isAdmin` continua aceito nas quatro telas, mas não é usado (a casca só monta para admin).
+
+## Como testar
+
+`/home/claude/bin/testes src/test/admin-errors.test.tsx src/test/admin-notifications.test.tsx src/test/admin-tools.test.tsx src/test/admin-audit.test.tsx src/test/seller-notes-section.test.tsx src/test/admin-seller-sheet.test.tsx`. Capturas: `/home/claude/capturas/admin-sistema-*.png`.

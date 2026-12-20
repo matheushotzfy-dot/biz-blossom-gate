@@ -27,7 +27,9 @@ export function AddressDialog({ claim, open, onClose, onDone }: { claim: ClaimDe
   useEffect(() => {
     if (!open) return;
     setF(fromClaim(claim)); setReason(""); setTouched(false); setServerError(null); setCepState("idle");
-  }, [open, claim]);
+    // só ao abrir: um evento de tempo real recarrega a ficha (objeto novo) e não pode apagar o que foi digitado
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, claim.id]);
 
   const errors = validateClaim(f);
   const reasonError = reasonProblem(reason);
@@ -84,7 +86,7 @@ export function AddressDialog({ claim, open, onClose, onDone }: { claim: ClaimDe
                 <div className="flex items-center gap-2">
                   <input id="adr-zip" className="vp-field tabular-nums" inputMode="numeric" autoComplete="off" value={f.shipping_zip} onChange={(e) => set("shipping_zip", maskCep(e.target.value))} aria-invalid={err("shipping_zip") ? true : undefined} />
                   <button type="button" className="vp-ghost !h-12 shrink-0" disabled={zipDigits !== 8 || cepState === "busy"} onClick={() => void findCep()}>
-                    {cepState === "busy" ? <Loader2 className="h-4 w-4 animate-spin" /> : "Buscar"}
+                    {cepState === "busy" ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Buscando</> : "Buscar CEP"}
                   </button>
                 </div>
                 {cepState === "none" && <p role="status" className="mt-1.5 text-[12.5px] text-muted-foreground">Esse CEP não existe. Confira os números.</p>}

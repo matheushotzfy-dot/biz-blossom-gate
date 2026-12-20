@@ -1,0 +1,81 @@
+/* Corridas e Metas do admin (prefixo co-). Só tokens do kit (--au-*): claro e escuro saem dos mesmos nomes. */
+
+/* Cabeçalho de uma aba da ficha: frase de apoio à esquerda, ação à direita. */
+.co-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding-top: 18px; }
+.co-lede { margin: 0; max-width: 60ch; font-size: 13px; line-height: 1.5; color: var(--au-soft); }
+.co-none { margin: 16px 0 0; font-size: 13.5px; color: var(--au-soft); }
+.co-stack { display: grid; gap: 10px; padding-top: 18px; }
+.co-gap { margin-top: 18px; }
+.co-desc { margin: 12px 0 0; font-size: 14px; line-height: 1.55; color: var(--au-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Listas da ficha. */
+.co-list { margin: 10px 0 0; padding: 0; list-style: none; }
+.co-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 0; }
+.co-row + .co-row { box-shadow: inset 0 1px 0 var(--au-line); }
+.co-lead { flex: none; width: 34px; font-size: 14px; font-weight: 700; color: var(--au-ink); font-variant-numeric: tabular-nums; }
+.co-main { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.co-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.co-title b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--au-ink); }
+.co-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--au-soft); }
+.co-main em { font-style: normal; font-size: 12.5px; line-height: 1.45; color: var(--au-soft); overflow-wrap: anywhere; }
+.co-main em[data-tone="warn"] { color: var(--au-warn); font-weight: 600; }
+.co-side { flex: none; text-align: right; }
+.co-tools { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+.co-value { display: inline-flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.co-value b { font-size: 14px; font-weight: 600; color: var(--au-ink); }
+.co-value small { font-size: 12.5px; color: var(--au-soft); }
+
+/* Miniatura (prêmio, logo da corrida). */
+.co-thumb { display: inline-flex; flex: none; align-items: center; justify-content: center; overflow: hidden; width: 44px; height: 44px; border-radius: 10px; background: hsl(var(--muted) / .6); color: var(--au-soft); }
+.co-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.co-thumb svg { width: 18px; height: 18px; }
+.co-thumb[data-size="lg"] { width: 64px; height: 64px; border-radius: 14px; }
+
+/* Topo da ficha: logo ao lado do valor grande. */
+.co-hero { display: flex; align-items: flex-end; gap: 16px; }
+.co-hero .au-sheet-hero { flex: 1; }
+
+/* Quem leva: um bloco por prêmio. */
+.co-prize { padding: 14px 0; }
+.co-prize + .co-prize { border-top: 1px solid var(--au-line); }
+.co-prize-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.co-prize-head b { font-size: 14px; font-weight: 700; color: var(--au-ink); }
+.co-prize .co-list { margin-top: 4px; }
+.co-prize .co-row { min-height: 44px; padding: 6px 0; }
+.co-more { margin: 6px 0 0; font-size: 12.5px; color: var(--au-soft); }
+
+/* Histórico: fio vertical com um ponto por registro. */
+.co-log { margin: 18px 0 0; padding: 0 0 0 18px; list-style: none; position: relative; }
+.co-log::before { content: ""; position: absolute; left: 4px; top: 6px; bottom: 6px; width: 1px; background: var(--au-line); }
+.co-log li { position: relative; padding-bottom: 14px; }
+.co-log li:last-child { padding-bottom: 0; }
+.co-log li::before { content: ""; position: absolute; left: -17px; top: 6px; width: 7px; height: 7px; border-radius: 999px; background: var(--au-ink); }
+.co-log b { display: block; font-size: 13.5px; font-weight: 600; color: var(--au-ink); }
+.co-log span { display: block; font-size: 12.5px; color: var(--au-soft); font-variant-numeric: tabular-nums; }
+.co-log p { margin: 2px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--au-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Coluna de texto da tabela com apoio embaixo (sem esticar demais). */
+.co-cell { display: inline-flex; flex-direction: column; min-width: 0; max-width: 260px; }
+.co-cell b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--au-ink); }
+.co-cell small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--au-soft); }
+.co-cell small[data-tone="warn"] { color: var(--au-warn); font-weight: 600; }
+.co-num { display: inline-flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.co-num b { font-weight: 600; color: var(--au-ink); }
+.co-num small { font-size: 12.5px; color: var(--au-soft); }
+.co-num small[data-tone="warn"] { color: var(--au-warn); font-weight: 600; }
+@media (max-width: 767px) { .co-cell { max-width: none; } .co-cell b, .co-cell small { white-space: normal; } }
+
+/* Campo em reais com o "R$" por dentro. */
+.co-money { position: relative; }
+.co-money > span { pointer-events: none; position: absolute; left: 16px; top: 50%; transform: translateY(-50%); font-size: 15px; font-weight: 600; color: var(--au-soft); }
+
+@media (max-width: 639px) {
+  .co-row { flex-wrap: wrap; row-gap: 6px; }
+  .co-lead { align-self: flex-start; padding-top: 1px; }
+  .co-main { flex-basis: calc(100% - 46px); }
+  .co-title b, .co-sub { white-space: normal; overflow-wrap: anywhere; }
+  .co-side { margin-left: 46px; text-align: left; }
+  .co-side .co-value { align-items: flex-start; }
+  .co-tools { margin-left: auto; }
+  .co-hero { align-items: center; }
+}
