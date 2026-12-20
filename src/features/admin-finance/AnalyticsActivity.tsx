@@ -1,25 +1,46 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Button } from "@/components/ui/button";
-import { PremiumPanel } from "@/pages/admin/tabs/AdminPremium";
+import { Section, Segmented, count, money } from "@/features/admin-ui";
 import type { AnalyticsData } from "./analyticsModel";
 
-const labels = { sellers: "Sellers vendendo", clients: "Clientes", registrations: "Novos cadastros", sales: "Vendas" };
-type ActivityMetric = keyof typeof labels;
+const LABELS = { sales: "Vendas pagas", sellers: "Sellers vendendo", clients: "Clientes", registrations: "Novos cadastros" } as const;
+type ActivityMetric = keyof typeof LABELS;
+const OPTIONS: { value: ActivityMetric; label: string }[] = [
+  { value: "sales", label: "Vendas" }, { value: "sellers", label: "Sellers" }, { value: "clients", label: "Clientes" }, { value: "registrations", label: "Cadastros" },
+];
+const INK = "hsl(var(--foreground))";
+const AXIS = { fontSize: 12, stroke: "hsl(var(--muted-foreground))", tickLine: false, axisLine: false } as const;
+type Row = AnalyticsData["daily"][number] & { label: string; full: string };
+
+/** Atividade por dia (vendas pagas, horário de Brasília): uma série em tinta, troca de medida, balão com os quatro números e o volume. */
 export function AnalyticsActivity({ daily }: { daily: AnalyticsData["daily"] }) {
-  const [metric, setMetric] = useState<ActivityMetric>("sellers");
-  const data = daily.map(row => ({ ...row, label: row.day.split("-").reverse().slice(0, 2).join("/") }));
-  return <PremiumPanel title="Atividade por dia" eyebrow="Vendas pagas · horário de Brasília" action={<div className="flex flex-wrap gap-1">{(Object.keys(labels) as ActivityMetric[]).map(key => <Button key={key} size="sm" variant={key === metric ? "secondary" : "ghost"} onClick={() => setMetric(key)}>{labels[key]}</Button>)}</div>}>
-    <div className="h-[250px] min-w-0"><ResponsiveContainer width="100%" height="100%"><BarChart data={data}>
-      <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-      <XAxis dataKey="label" minTickGap={35} fontSize={12} stroke="hsl(var(--muted-foreground))" />
-      <YAxis allowDecimals={false} width={45} fontSize={12} stroke="hsl(var(--muted-foreground))" />
-      <Tooltip content={({ active, payload }) => {
-        const row = payload?.[0]?.payload as AnalyticsData["daily"][number] | undefined;
-        if (!active || !row) return null;
-        return <div className="rounded-lg border border-border bg-popover p-3 text-xs text-popover-foreground"><strong>{row.day.split("-").reverse().join("/")}</strong>{(Object.keys(labels) as ActivityMetric[]).map(key => <p key={key} className="flex justify-between gap-6 pt-2"><span>{labels[key]}</span><b>{row[key].toLocaleString("pt-BR")}</b></p>)}<p className="pt-2">Volume: {row.volume.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</p></div>;
-      }} cursor={false} />
-      <Bar dataKey={metric} fill="hsl(var(--primary))" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-    </BarChart></ResponsiveContainer></div>
-  </PremiumPanel>;
+  const [metric, setMetric] = useState<ActivityMetric>("sales");
+  const data: Row[] = daily.map((r) => ({ ...r, label: `${r.day.slice(8, 10)}/${r.day.slice(5, 7)}`, full: r.day.split("-").reverse().join("/") }));
+  const empty = data.every((r) => Number(r[metric]) === 0);
+  return (
+    <Section boxed title="Atividade por dia" description="Pelas vendas pagas, no horário de Brasília."
+      action={<Segmented<ActivityMetric> label="Medida da atividade" value={metric} onChange={setMetric} options={OPTIONS} />}>
+      <div className="au-chart" role="img" aria-label={`${LABELS[metric]} por dia${empty ? ", sem movimento" : ""}`}>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ left: 0, right: 4, top: 8, bottom: 0 }}>
+            <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
+            <XAxis dataKey="label" minTickGap={28} {...AXIS} />
+            <YAxis allowDecimals={false} width={40} {...AXIS} />
+            <Tooltip cursor={{ fill: "hsl(var(--foreground) / .05)" }} content={({ active, payload }) => {
+              const row = payload?.[0]?.payload as Row | undefined;
+              if (!active || !row) return null;
+              return (
+                <div className="au-tip">
+                  <p>{row.full}</p>
+                  {(Object.keys(LABELS) as ActivityMetric[]).map((k) => <p key={k}><span>{LABELS[k]}</span><b>{count(row[k])}</b></p>)}
+                  <p><span>Volume pago</span><b>{money(row.volume)}</b></p>
+                </div>
+              );
+            }} />
+            <Bar dataKey={metric} fill={INK} fillOpacity={0.85} radius={[4, 4, 0, 0]} maxBarSize={22} isAnimationActive={false} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </Section>
+  );
 }

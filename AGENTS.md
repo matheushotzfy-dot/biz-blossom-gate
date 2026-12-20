@@ -1002,3 +1002,36 @@ nativo (a lista do Radix não abre no jsdom).
 ## Pendente
 - Recusa e comprovante de saque pelas RPCs da rodada 1.
 - `admin-saques.md` está desatualizado nos itens "Leitura própria", "Informar envio" e "Chave Pix" (esta nota vale).
+
+
+## Centro de comando e Análises (admin): notas
+
+Plano: `/home/claude/revisao/admin-comando-plano.md`. Contrato e bugs: `/home/claude/revisao/admin-02-visao-geral.md` (1.2, 1.3, 7.2, 7.3).
+
+## Centro de comando (`command-center`, `AdminCommandCenterTab.tsx`)
+
+- Papel: saúde da operação agora. As filas que esperam decisão saíram daqui (ficam na Visão geral com o mesmo número do servidor, `useAdminQueues`); TPV, aprovação e ticket também (Visão geral).
+- Consultas: `useCommandCenter` só chama `get_admin_command_center`, com o período em dias de Brasília (`saoPauloBounds`, −03:00 fixo). Os números do período vêm de `useOverviewMetrics` (mesma chave da Visão geral). Se o período falhar, as filas continuam e a aba Alertas avisa que conversão e chargeback não foram conferidos.
+- Alertas: regras puras em `commandCenterModel.ts` (`buildAlerts`), limites nas constantes `APPROVAL_*`, `CHARGEBACK_MAX_PCT`, `WITHDRAWAL_MAX_HOURS`. **Chargeback agora é sobre vendas pagas** (antes sobre tentativas). Cada alerta tem `rule` (aparece na ficha) e `target` (outra tela ou aba desta).
+- Entregas: `useFailedDeliveries` lê direto `webhook_deliveries` e `app_deliveries` (status `exhausted|failed`, 24 h, até 50 de cada; o admin tem SELECT), mais `profiles` e `webhook_configs` para nome e endereço (se falharem, a lista segue sem eles). Só lê com a aba aberta. Não há reenvio pelo admin.
+- Bloqueios: "Abrir Antifraude" chama `onNavigate("risk-compliance", { visao: "trilha" })`. A casca hoje ignora o segundo argumento (`go` só aceita o id), então abre na visão padrão até o coordenador ligar o parâmetro.
+- Busca de venda: a mesma RPC `admin_search_transactions`; a linha abre `TransactionSheet` depois de ler a venda inteira (`useSaleRecord`: `transactions`, `profiles`, `products`). Código de 8 caracteres mostra aviso (o servidor só aceita o código inteiro).
+- Sellers em risco: a linha abre `SellerSheet`. A taxa é a do servidor (ruins ÷ aprovadas + ruins), dita no rodapé.
+- Sem botão de atualizar próprio: o do cabeçalho relê tudo. O período fica no cabeçalho porque conversão, chargeback e sellers em risco dependem dele.
+
+## Análises (`analytics`, `AdminAnalyticsTab.tsx`)
+
+- Título "Análises" (nome do menu). Quatro números (cinco quando o período não é só hoje: "Vendendo hoje"). Abas: Sellers, Por dia, Formas de pagamento, Ocorrências.
+- `useAnalytics`: `get_admin_analytics_detail` com `keepPreviousData` (paginar/buscar não apaga a tela; chave igual à do Ranking de sellers) e `useOverviewMetrics`. Cada bloco desenha com a consulta de que depende.
+- `AnalyticsSellerTable`: kit (`Toolbar`, `DataTable`, `Pager`), busca com espera de 300 ms, `SellerSheet` na linha. Situação por `sellerSituation` (aprovada com `active` falso = "Saldo congelado"). Recebe `onFilters` com função de atualização (passe o `setState`).
+- `AnalyticsActivity` refeito no desenho dos gráficos do kit (tinta, `Segmented`, `au-tip`). `OverviewCharts.tsx` não foi tocado. `AnalyticsMetric.tsx` foi apagado.
+- Saíram desta tela: "Pendências atuais" (saques, MED e KYC estão na fila da Visão geral; o KYC daqui contava `pending` junto). Ficaram na aba Ocorrências, à parte: contas com saldo congelado e reembolsos a aprovar (valor já descontado).
+- CSS: `src/features/admin-finance/commandCenter.css` (prefixo `cc-`). `.cc-panel` alarga `au-ident` para 620px (a linha de apoio é o conteúdo) e quebra linha no celular. O painel de abas precisa de `grid-template-columns: minmax(0, 1fr)`: sem isso a barra de filtros alargava a ficha do celular.
+
+## Testes
+
+`src/test/admin-command-center.test.tsx` (10), `admin-analytics-tab.test.tsx` (7), `command-center.test.ts`, `analytics-model.test.ts`. Mocks de `SellerSheet` e `TransactionSheet` para não puxar a árvore toda.
+
+## Preview
+
+`/admin-matheus/dashboard?tab=command-center` e `?tab=analytics`. `mockClient.ts`: `app_deliveries` ganhou `app_name`. O mock de `get_admin_command_center` conta 6 webhooks com falha e a tabela tem 3: é só o mock.

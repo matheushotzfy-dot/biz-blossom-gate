@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accountStatus } from "./sellersModel";
 
 const count = z.coerce.number().int().nonnegative();
 const money = z.coerce.number().finite();
@@ -20,3 +21,18 @@ export type AnalyticsSort = "volume" | "sales" | "newest" | "risk";
 export interface AnalyticsFilters { page: number; search: string; sellingOnly: boolean; sort: AnalyticsSort }
 export const initialAnalyticsFilters: AnalyticsFilters = { page: 0, search: "", sellingOnly: false, sort: "volume" };
 export function sellerPageCount(count: number, size = 25): number { return Math.max(1, Math.ceil(count / size)); }
+/**
+ * Situação real da conta na lista de sellers. O servidor manda `account_status` e `active` (aprovada e não
+ * congelada): aprovada com `active` falso é saldo congelado.
+ */
+export function sellerSituation(s: Pick<AnalyticsSeller, "account_status" | "active">): { label: string; tone: "good" | "warn" | "bad" | "neutral" | "info" } {
+  const st = s.account_status ?? "";
+  if (st === "frozen" || ((st === "approved" || st === "active") && !s.active)) return { label: "Saldo congelado", tone: "info" };
+  if (st === "active") return { label: "Aprovada", tone: "good" };
+  return accountStatus(st);
+}
+
+/** Soma das ocorrências do período (reembolsos efetivados, chargebacks e MED/pré-MED) e o valor. */
+export function occurrences(s: AnalyticsData["summary"]): { count: number; amount: number } {
+  return { count: s.refunds + s.chargebacks + s.med, amount: s.refund_amount + s.chargeback_amount + s.med_amount };
+}

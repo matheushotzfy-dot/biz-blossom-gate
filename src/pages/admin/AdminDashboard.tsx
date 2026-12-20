@@ -25,7 +25,7 @@ import { typeForTab } from "@/features/admin-disputes/disputesModel";
  * Telas já refeitas no kit novo (`src/features/admin-ui`). As outras são embrulhadas em `.admin-shell`, que aproxima
  * do desenho novo o que elas escreveram à mão. Ao migrar uma aba, ponha o id aqui.
  */
-export const MIGRATED_TABS: ReadonlySet<string> = new Set(["god-mode", "transactions", "withdrawals", "refund-approvals", "sellers", "top-sellers", "inactive-sellers", "employees", "managers", "staff-commissions", "staff-requests", "kyc", "risk-compliance", "abuse-metrics", "settings", "acquirers-panel", "fin-metrics", "disputes", "medpix", "chargeback", "refunds", "premed"]);
+export const MIGRATED_TABS: ReadonlySet<string> = new Set(["god-mode", "transactions", "withdrawals", "refund-approvals", "sellers", "top-sellers", "inactive-sellers", "employees", "managers", "staff-commissions", "staff-requests", "command-center", "analytics", "kyc", "risk-compliance", "abuse-metrics", "settings", "acquirers-panel", "fin-metrics", "disputes", "medpix", "chargeback", "refunds", "premed"]);
 
 const AdminOverviewTab = lazy(() => import("./tabs/AdminOverviewTab"));
 const AdminSellersTab = lazy(() => import("./tabs/AdminSellersTab"));
@@ -272,13 +272,14 @@ export default function AdminDashboard() {
   const fmtCurrency = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const pendingWd = withdrawals.filter((w) => w.status === "pending");
 
-  const go = useCallback((tabId: TabId) => {
+  const go = useCallback((tabId: TabId, params?: Record<string, string>) => {
     if (!canOpenTab(tabId, access)) {
       toast.error("Sem permissão para acessar esta área");
       return;
     }
     // Clicar na aba que já está aberta não empilha outra entrada no histórico do navegador.
-    if (tabId !== activeTab) setSearchParams({ tab: tabId });
+    // `params` abre a tela já numa visão (ex.: Antifraude com `visao=trilha`).
+    if (tabId !== activeTab || params) setSearchParams({ ...(params ?? {}), tab: tabId });
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [access, activeTab, setSearchParams]);
 
@@ -364,7 +365,7 @@ export default function AdminDashboard() {
                 <AdminCommandCenterTab
                   dateRange={dateRange}
                   fmtCurrency={fmtCurrency}
-                  onNavigate={(id) => go(id)}
+                  onNavigate={(id, params) => go(id, params)}
                 />
               )}
               {activeTab === "analytics" && isAdmin && (

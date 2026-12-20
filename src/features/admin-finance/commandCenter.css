@@ -1,0 +1,8 @@
+/* Centro de comando e Análises: só o que o kit não tem. Prefixo cc-, tokens --au-*. */
+.cc-text, .au-sheet-sec .cc-text { margin: 0; font-size: 14px; line-height: 1.55; color: var(--au-ink); }
+.cc-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--au-soft); }
+.cc-clip { display: block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 767px) { .cc-clip { max-width: 100%; } }
+/* No Centro de comando a linha de apoio é o próprio conteúdo (o número que disparou, a mensagem do erro). */
+.cc-panel .au-ident { max-width: 620px; }
+@media (max-width: 767px) { html.vp-admin .cc-panel table[data-cards] .au-ident-sub { white-space: normal; } }

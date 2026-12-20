@@ -1,414 +1,395 @@
 import { useMemo, useRef, useState } from "react";
-import {
-  Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bug, CheckCircle2,
-  Clock, CreditCard, Gauge, LifeBuoy, RefreshCw, Search, ShieldAlert, ShieldCheck,
-  UserCheck, Webhook, type LucideIcon,
-} from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { CheckCircle2, Inbox, Search, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useCommandCenter } from "@/features/admin-finance/useCommandCenter";
-import { validateCommandSearch } from "@/features/admin-finance/commandCenterModel";
-import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  AdminButton, AdminPage, DataTable, DetailSheet, EmptyState, ErrorState, IdentityCell, InfoList, MoneyCell, Notice, ResultCount, SearchInput, Segmented,
+  SheetSection, SkeletonRows, Stat, StatRow, StatusBadge, Toolbar, ViewTabs, count, money, percent, useLastValue, type Column, type ErrorStateProps,
+} from "@/features/admin-ui";
+import { useCommandCenter, useFailedDeliveries, useSaleRecord, FAILED_LIMIT } from "@/features/admin-finance/useCommandCenter";
+import { useOverviewMetrics } from "@/features/admin-finance/AdminOverviewMetrics";
+import {
+  appName, buildAlerts, deliveryAnswer, deliveryStatus, isShortCode, validateCommandSearch,
+  type CcAlert, type CcError, type CcFraud, type CcRisky, type DeliveryKind, type FailedDelivery,
+} from "@/features/admin-finance/commandCenterModel";
+import { fmtDateTime, waitingLabel } from "@/features/admin-finance/format";
+import { SellerSheet } from "@/features/admin-finance/SellerSheet";
+import { TransactionSheet } from "@/features/admin-transactions/TransactionSheet";
+import { txSituation } from "@/features/admin-transactions/transactionsModel";
+import { trailTypeLabel } from "@/features/admin-antifraud/antifraudModel";
+import { kindLabel } from "@/features/admin-errors/errorsModel";
+import { friendlyError } from "@/lib/friendlyError";
+import "@/features/admin-finance/commandCenter.css";
 
 interface Props {
   dateRange: { from: Date; to: Date };
-  fmtCurrency: (v: number) => string;
-  onNavigate: (tabId: string) => void;
+  /** Mantido pela casca; a tela usa o formatador único do kit. */
+  fmtCurrency?: (v: number) => string;
+  /**
+   * Abre outra tela. `params` vai junto na URL (`?tab=risk-compliance&visao=trilha`) quando a casca aceitar;
+   * hoje a casca só usa o id e a tela abre na visão padrão.
+   */
+  onNavigate: (tabId: string, params?: Record<string, string>) => void;
 }
 
-type QueueKey =
-  | "withdrawals" | "disputes" | "support" | "kyc" | "errors" | "webhooks" | "refunds" | "chargebacks";
+type View = "alerts" | "deliveries" | "errors" | "fraud" | "risky" | "search";
 
-interface QueueItem {
-  key: QueueKey;
-  label: string;
-  hint: string;
-  icon: LucideIcon;
-  count: number;
-  tab: string;
-  tone: "neutral" | "warning" | "danger";
-}
+interface SearchHit { id: string; amount: number; status: string; customer_email: string | null; customer_name: string | null; created_at: string }
 
-interface SearchHit {
-  id: string;
-  amount: number;
-  status: string;
-  customer_email: string | null;
-  customer_name: string | null;
-  created_at: string;
-}
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
+const ago = (iso: string) => { const t = waitingLabel(iso); return t.charAt(0).toUpperCase() + t.slice(1); };
 
-/* ── Primitivos visuais (planos, sem sombra/gradiente) ── */
-function Panel({ title, icon: Icon, action, children }: {
-  title: string;
-  icon?: LucideIcon;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
+/**
+ * Centro de comando: o que está fora do normal agora. Alertas, entregas com falha, erros, bloqueios, sellers em
+ * risco e a busca de venda de qualquer data. As filas que esperam decisão ficam na Visão geral (mesmo número do
+ * servidor); aqui nada escreve no banco.
+ */
+export default function AdminCommandCenterTab({ dateRange, onNavigate }: Props) {
+  const ops = useCommandCenter(dateRange);
+  const metrics = useOverviewMetrics(dateRange);
+  const [view, setView] = useState<View>("alerts");
+  const [kind, setKind] = useState<DeliveryKind>("webhook");
+  const [alert, setAlert] = useState<CcAlert | null>(null);
+  const [delivery, setDelivery] = useState<FailedDelivery | null>(null);
+  const [error, setError] = useState<CcError | null>(null);
+  const [fraud, setFraud] = useState<CcFraud | null>(null);
+  const [seller, setSeller] = useState<string | null>(null);
+  const [sale, setSale] = useState<string | null>(null);
+
+  const o = ops.data;
+  const m = metrics.data;
+  const alerts = useMemo(() => (o ? buildAlerts(o, m ? { sales: m.summary.sales, attempts: m.summary.attempts, chargebacks: m.risk.chargebacks } : null) : []), [o, m]);
+  const failedTotal = o ? o.webhooks.failed + o.apps.failed : 0;
+  const wait = ops.isError ? "Não carregou" : "Carregando";
+
+  const go = (target: CcAlert["target"]) => {
+    setAlert(null);
+    if (target.kind === "tab") onNavigate(target.tab);
+    else { if (target.deliveries) setKind(target.deliveries); setView(target.view); }
+  };
+
+  const badge = !o ? null : alerts.length
+    ? { tone: "warn" as const, label: plural(alerts.length, "alerta", "alertas") }
+    : { tone: "good" as const, label: "Sem alertas nos dados consultados" };
+
+  const opsError = ops.isError && !o
+    ? { title: "Não foi possível conferir a operação.", text: friendlyError(ops.error, "Nada nesta lista foi confirmado. Tente de novo."), onRetry: () => void ops.refetch(), retrying: ops.isFetching }
+    : null;
+
   return (
-    <section className="min-w-0 rounded-[14px] border border-border bg-card">
-      <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <div className="flex items-center gap-2 min-w-0">
-          {Icon && <Icon className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={2} />}
-          <h3 className="truncate text-[13px] font-semibold tracking-tight text-foreground">{title}</h3>
+    <AdminPage title="Centro de comando" description="Saúde da operação agora. Conversão, chargeback e sellers em risco seguem o período." badge={badge}>
+      <StatRow cols={4} label="Saúde da operação">
+        <Stat label="Alertas ativos" value={o ? count(alerts.length) : "—"} tone={alerts.length ? "warn" : "neutral"}
+          hint={o ? (metrics.isError ? "Conversão e chargeback não conferidos" : alerts.length ? "Abra para ver o que disparou" : "Nenhuma regra disparou") : wait}
+          onClick={() => setView("alerts")} actionLabel="Ver alertas" />
+        <Stat label="Saque mais antigo" value={o ? (o.withdrawals.oldest && o.withdrawals.count ? waitingLabel(o.withdrawals.oldest).replace(/^há /, "") : "Fila vazia") : "—"}
+          tone={alerts.some((a) => a.id === "withdrawal") ? "warn" : "neutral"}
+          hint={o ? (o.withdrawals.count ? `${plural(o.withdrawals.count, "pedido", "pedidos")}, ${money(o.withdrawals.amount)}` : "Nenhum pedido esperando") : wait}
+          onClick={() => onNavigate("withdrawals")} actionLabel="Abrir Saques" />
+        <Stat label="Entregas com falha" value={o ? count(failedTotal) : "—"} tone={failedTotal ? "bad" : "neutral"}
+          hint={o ? `Últimas 24 h: ${count(o.webhooks.failed)} de webhook, ${count(o.apps.failed)} de integração` : wait}
+          onClick={() => setView("deliveries")} actionLabel="Ver entregas" />
+        <Stat label="Erros sem resolver" value={o ? count(o.error_count) : "—"} tone={o?.error_count ? "warn" : "neutral"}
+          hint={o ? (o.error_count ? "No log de erros do site" : "Nenhum erro aberto") : wait}
+          onClick={() => setView("errors")} actionLabel="Ver erros" />
+      </StatRow>
+
+      {ops.isError && (o
+        ? <Notice tone="warn" action={{ label: "Tentar de novo", onClick: () => void ops.refetch(), busy: ops.isFetching }}>Não foi possível atualizar. Os dados são de {hhmm(o.checked_at)} e podem estar velhos.</Notice>
+        : <Notice tone="bad" action={{ label: "Tentar de novo", onClick: () => void ops.refetch(), busy: ops.isFetching }}>Não foi possível conferir a operação. Nada nesta tela foi confirmado.</Notice>)}
+
+      <div>
+        <ViewTabs<View> label="Assuntos do centro de comando" value={view} onChange={setView} panelId="cc-panel"
+          tabs={[
+            { value: "alerts", label: "Alertas", count: o ? alerts.length : null },
+            { value: "deliveries", label: "Entregas", count: o ? failedTotal : null },
+            { value: "errors", label: "Erros", count: o ? o.error_count : null },
+            { value: "fraud", label: "Bloqueios" },
+            { value: "risky", label: "Sellers em risco", count: o ? o.risky_sellers.length : null },
+            { value: "search", label: "Buscar venda" },
+          ]} />
+        <div id="cc-panel" role="tabpanel" className="cc-panel" style={{ marginTop: 16, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
+          {view === "alerts" && <AlertsView alerts={alerts} loading={ops.isPending} error={opsError} metricsFailed={metrics.isError} onRetryMetrics={() => void metrics.refetch()} retryingMetrics={metrics.isFetching} onOpen={setAlert} onGo={go} />}
+          {view === "deliveries" && <DeliveriesView kind={kind} onKind={setKind} stats={o ? { webhook: o.webhooks, app: o.apps } : null} onOpen={setDelivery} />}
+          {view === "errors" && <ErrorsView rows={o?.errors ?? []} total={o?.error_count ?? 0} loading={ops.isPending} error={opsError} onOpen={setError} onAll={() => onNavigate("error-logs")} />}
+          {view === "fraud" && <FraudView rows={o?.fraud ?? []} loading={ops.isPending} error={opsError} onOpen={setFraud} onAll={() => onNavigate("risk-compliance", { visao: "trilha" })} />}
+          {view === "risky" && <RiskyView rows={o?.risky_sellers ?? []} loading={ops.isPending} error={opsError} onOpen={(r) => setSeller(r.user_id)} onAll={() => onNavigate("sellers")} />}
+          {view === "search" && <SearchView onOpen={setSale} />}
         </div>
-        {action}
-      </header>
-      <div className="p-4">{children}</div>
-    </section>
+      </div>
+
+      <AlertSheet alert={alert} onClose={() => setAlert(null)} onGo={go} />
+      <DeliverySheet delivery={delivery} onClose={() => setDelivery(null)} onSeller={(id) => { setDelivery(null); setSeller(id); }} />
+      <ErrorSheet item={error} onClose={() => setError(null)} onAll={() => { setError(null); onNavigate("error-logs"); }} />
+      <FraudSheet item={fraud} onClose={() => setFraud(null)} onAll={() => { setFraud(null); onNavigate("risk-compliance", { visao: "trilha" }); }} />
+      <SellerSheet userId={seller} onClose={() => setSeller(null)} />
+      <SaleSheet id={sale} onClose={() => setSale(null)} onNavigate={onNavigate} />
+    </AdminPage>
   );
 }
 
-function PanelLink({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+/* ───────────── Alertas ───────────── */
+
+function AlertsView({ alerts, loading, error, metricsFailed, onRetryMetrics, retryingMetrics, onOpen, onGo }: {
+  alerts: CcAlert[]; loading: boolean; error: ErrorStateProps | null; metricsFailed: boolean;
+  onRetryMetrics: () => void; retryingMetrics: boolean; onOpen: (a: CcAlert) => void; onGo: (t: CcAlert["target"]) => void;
+}) {
+  const columns: Column<CcAlert>[] = [
+    { key: "what", header: "Alerta", cell: (a) => <IdentityCell primary={a.label} secondary={a.detail} /> },
+    { key: "tone", header: "Gravidade", width: 140, card: "hide", cell: (a) => <StatusBadge tone={a.tone}>{a.tone === "bad" ? "Risco" : "Atenção"}</StatusBadge> },
+    { key: "act", header: "", align: "end", width: 170, cell: (a) => <AdminButton size="sm" onClick={() => onGo(a.target)}>{a.target.label}</AdminButton> },
+  ];
   return (
-    <Button type="button" variant="ghost" size="sm" onClick={onClick}
-      className="h-8 shrink-0 gap-1 px-2 text-[11.5px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground">
-      {children}<ArrowRight className="h-3 w-3" />
-    </Button>
+    <>
+      {metricsFailed && <Notice tone="warn" action={{ label: "Tentar de novo", onClick: onRetryMetrics, busy: retryingMetrics }}>Os números do período não carregaram: conversão e chargeback não foram conferidos.</Notice>}
+      <DataTable<CcAlert>
+        caption="Alertas de anomalia" columns={columns} rows={alerts} rowKey={(a) => a.id}
+        onRowClick={onOpen} rowLabel={(a) => `Abrir alerta ${a.label}`} rowTone={(a) => a.tone}
+        cardMeta={(a) => <StatusBadge tone={a.tone}>{a.tone === "bad" ? "Risco" : "Atenção"}</StatusBadge>}
+        loading={loading} error={error}
+        empty={<EmptyState icon={CheckCircle2} title="Nenhuma anomalia nos dados consultados" text="As regras olham o período, as últimas 24 horas e as filas de agora." />}
+      />
+    </>
   );
 }
 
-const SEARCH_STATUS: Record<string, string> = {
-  approved: "Pago", completed: "Pago", paid: "Pago", pending: "Pendente", processing: "Processando", waiting_payment: "Aguardando",
-  failed: "Recusado", refused: "Recusado", expired: "Expirado", cancelled: "Cancelado", canceled: "Cancelado",
-  refunded: "Estornado", partially_refunded: "Estorno parcial", chargeback: "Chargeback",
-};
-
-function Empty({ label }: { label: string }) {
-  return <p className="py-6 text-center text-[12px] text-muted-foreground">{label}</p>;
+function AlertSheet({ alert, onClose, onGo }: { alert: CcAlert | null; onClose: () => void; onGo: (t: CcAlert["target"]) => void }) {
+  const a = useLastValue(alert);
+  if (!a) return null;
+  return (
+    <DetailSheet open={!!alert} onClose={onClose} title={a.label} badge={{ tone: a.tone, label: a.tone === "bad" ? "Risco" : "Atenção" }}
+      footer={<AdminButton variant="primary" onClick={() => onGo(a.target)}>{a.target.label}</AdminButton>}>
+      <SheetSection title="O que disparou"><p className="cc-text">{a.detail}.</p></SheetSection>
+      <SheetSection title="Regra"><p className="cc-text">{a.rule}</p></SheetSection>
+    </DetailSheet>
+  );
 }
 
-const TONE_TEXT: Record<"neutral" | "warning" | "danger" | "success", string> = {
-  neutral: "text-foreground",
-  warning: "text-warning",
-  danger: "text-destructive",
-  success: "text-success",
-};
+/* ───────────── Entregas ───────────── */
 
-export default function AdminCommandCenterTab({
-  dateRange, fmtCurrency, onNavigate,
-}: Props) {
-  const command = useCommandCenter(dateRange);
+function DeliveriesView({ kind, onKind, stats, onOpen }: {
+  kind: DeliveryKind; onKind: (k: DeliveryKind) => void;
+  stats: Record<DeliveryKind, { delivered?: number; failed?: number; pending?: number }> | null;
+  onOpen: (d: FailedDelivery) => void;
+}) {
+  const q = useFailedDeliveries(true);
+  const rows = q.data?.[kind] ?? [];
+  const raw = stats?.[kind];
+  const s = raw ? { delivered: raw.delivered ?? 0, failed: raw.failed ?? 0, pending: raw.pending ?? 0 } : null;
+  const done = s ? s.delivered + s.failed : 0;
+  const columns: Column<FailedDelivery>[] = [
+    { key: "event", header: "Evento", cell: (d) => <IdentityCell primary={d.event} secondary={d.seller ?? `Conta ${d.user_id.slice(0, 8)}`} /> },
+    { key: "target", header: kind === "webhook" ? "Endereço" : "Integração", soft: true, card: "hide", cell: (d) => <span className="cc-clip">{(kind === "app" ? appName(d.target) : d.target) ?? "Não informado"}</span> },
+    { key: "answer", header: "Resposta", card: "hide", cell: (d) => <span className="cc-clip">{deliveryAnswer(d)}</span> },
+    { key: "attempt", header: "Tentativas", align: "end", tabular: true, width: 110, cell: (d) => count(d.attempt) },
+    { key: "when", header: "Quando", align: "end", tabular: true, width: 130, card: "aside", cell: (d) => ago(d.created_at) },
+  ];
+  return (
+    <>
+      <Toolbar label="Tipo de entrega" end={s ? <ResultCount>{count(s.delivered)} entregues, {count(s.pending)} na fila{done ? `, ${percent((s.delivered / done) * 100)} de sucesso` : ""}</ResultCount> : undefined}>
+        <Segmented<DeliveryKind> label="Tipo de entrega" value={kind} onChange={onKind}
+          options={[{ value: "webhook", label: "Webhooks", count: stats ? count(stats.webhook.failed ?? 0) : null }, { value: "app", label: "Integrações", count: stats ? count(stats.app.failed ?? 0) : null }]} />
+      </Toolbar>
+      <DataTable<FailedDelivery>
+        caption={kind === "webhook" ? "Webhooks com falha nas últimas 24 horas" : "Integrações com falha nas últimas 24 horas"}
+        columns={columns} rows={rows} rowKey={(d) => d.id} onRowClick={onOpen} rowLabel={(d) => `Abrir entrega ${d.event} de ${d.seller ?? "seller sem nome"}`}
+        cardMeta={(d) => deliveryAnswer(d)} rowTone={() => "bad"}
+        loading={q.isPending}
+        error={q.isError ? { title: "Não foi possível carregar as entregas.", text: friendlyError(q.error, "Tente de novo em instantes."), onRetry: () => void q.refetch(), retrying: q.isFetching } : null}
+        empty={<EmptyState icon={CheckCircle2} title={kind === "webhook" ? "Nenhum webhook falhou nas últimas 24 horas" : "Nenhuma integração falhou nas últimas 24 horas"} text="Entregas que ainda estão sendo tentadas não entram aqui." />}
+        footer={<span className="au-pager-text">{rows.length >= FAILED_LIMIT ? `As ${FAILED_LIMIT} mais recentes` : "Falhas de vez nas últimas 24 horas, mais recentes primeiro"}</span>}
+      />
+    </>
+  );
+}
+
+function DeliverySheet({ delivery, onClose, onSeller }: { delivery: FailedDelivery | null; onClose: () => void; onSeller: (id: string) => void }) {
+  const d = useLastValue(delivery);
+  if (!d) return null;
+  return (
+    <DetailSheet open={!!delivery} onClose={onClose} title={d.event} subtitle={d.kind === "webhook" ? "Webhook para o seller" : `Integração ${appName(d.target) ?? ""}`.trim()}
+      badge={{ tone: "bad", label: deliveryStatus(d.status) }}
+      footer={<AdminButton variant="primary" onClick={() => onSeller(d.user_id)}>Abrir ficha do seller</AdminButton>}>
+      <SheetSection title="Entrega">
+        <InfoList items={[
+          { label: "Seller", value: d.seller ?? `Conta ${d.user_id.slice(0, 8)}` },
+          { label: d.kind === "webhook" ? "Endereço" : "Integração", value: (d.kind === "app" ? appName(d.target) : d.target) ?? "Não informado", copy: d.kind === "webhook" ? d.target : null },
+          { label: "Tentativas", value: count(d.attempt) },
+          { label: "Criada em", value: fmtDateTime(d.created_at) },
+          { label: "Venda", value: d.transaction_id ?? "", copy: d.transaction_id, hidden: !d.transaction_id },
+          { label: "Código da entrega", value: d.id, copy: d.id },
+        ]} />
+      </SheetSection>
+      <SheetSection title="O que o destino respondeu">
+        <InfoList items={[
+          { label: "Código HTTP", value: d.response_status ? String(d.response_status) : "Sem resposta", tone: "bad" },
+          { label: "Erro", value: d.error ?? "", hidden: !d.error },
+        ]} />
+        {d.response_body && <pre className="au-pre" tabIndex={0} aria-label="Corpo da resposta" style={{ marginTop: 12 }}>{d.response_body}</pre>}
+      </SheetSection>
+      {d.kind === "webhook" && <SheetSection><p className="cc-note">Reenviar é com o seller, na tela de Webhooks do painel dele.</p></SheetSection>}
+    </DetailSheet>
+  );
+}
+
+/* ───────────── Erros ───────────── */
+
+function ErrorsView({ rows, total, loading, error, onOpen, onAll }: { rows: CcError[]; total: number; loading: boolean; error: ErrorStateProps | null; onOpen: (e: CcError) => void; onAll: () => void }) {
+  const columns: Column<CcError>[] = [
+    { key: "what", header: "Erro", cell: (e) => <IdentityCell primary={kindLabel(null, e.error_type)} secondary={<span className="cc-clip">{e.message}</span>} /> },
+    { key: "when", header: "Quando", align: "end", tabular: true, width: 130, card: "aside", cell: (e) => ago(e.created_at) },
+  ];
+  return (
+    <DataTable<CcError>
+      caption="Erros sem resolver" columns={columns} rows={rows} rowKey={(e) => e.id} onRowClick={onOpen} rowLabel={(e) => `Abrir erro ${kindLabel(null, e.error_type)}`}
+      loading={loading} error={error}
+      empty={<EmptyState icon={CheckCircle2} title="Nenhum erro sem resolver" />}
+      footer={<><span className="au-pager-text">{total > rows.length ? `Os ${count(rows.length)} mais recentes de ${count(total)}` : "Todos os erros abertos"}</span><AdminButton size="sm" onClick={onAll}>Abrir Erros</AdminButton></>}
+    />
+  );
+}
+
+function ErrorSheet({ item, onClose, onAll }: { item: CcError | null; onClose: () => void; onAll: () => void }) {
+  const e = useLastValue(item);
+  if (!e) return null;
+  return (
+    <DetailSheet open={!!item} onClose={onClose} title={kindLabel(null, e.error_type)} subtitle={fmtDateTime(e.created_at)} badge={{ tone: "warn", label: "Sem resolver" }}
+      footer={<AdminButton variant="primary" onClick={onAll}>Abrir Erros</AdminButton>}>
+      <SheetSection title="Mensagem"><pre className="au-pre" tabIndex={0} aria-label="Mensagem do erro">{e.message}</pre></SheetSection>
+      <SheetSection description="Pilha, página e quantas vezes aconteceu ficam em Erros, onde também se marca como resolvido."><InfoList items={[{ label: "Código", value: e.id, copy: e.id }]} /></SheetSection>
+    </DetailSheet>
+  );
+}
+
+/* ───────────── Bloqueios ───────────── */
+
+function FraudView({ rows, loading, error, onOpen, onAll }: { rows: CcFraud[]; loading: boolean; error: ErrorStateProps | null; onOpen: (f: CcFraud) => void; onAll: () => void }) {
+  const columns: Column<CcFraud>[] = [
+    { key: "why", header: "O que barrou", cell: (f) => <IdentityCell primary={f.block_reason} secondary={`${trailTypeLabel(f.block_type)}${f.matched_value ? `, ${f.matched_value}` : ""}`} /> },
+    { key: "when", header: "Quando", align: "end", tabular: true, width: 130, card: "aside", cell: (f) => ago(f.created_at) },
+  ];
+  return (
+    <DataTable<CcFraud>
+      caption="Últimos bloqueios do Antifraude" columns={columns} rows={rows} rowKey={(f) => f.id} onRowClick={onOpen} rowLabel={(f) => `Abrir bloqueio ${f.block_reason}`}
+      loading={loading} error={error}
+      empty={<EmptyState icon={ShieldCheck} title="Nenhum bloqueio registrado" />}
+      footer={<><span className="au-pager-text">Os {count(rows.length)} registros mais recentes, de qualquer data</span><AdminButton size="sm" onClick={onAll}>Abrir Antifraude</AdminButton></>}
+    />
+  );
+}
+
+function FraudSheet({ item, onClose, onAll }: { item: CcFraud | null; onClose: () => void; onAll: () => void }) {
+  const f = useLastValue(item);
+  if (!f) return null;
+  return (
+    <DetailSheet open={!!item} onClose={onClose} title={f.block_reason} subtitle={fmtDateTime(f.created_at)}
+      footer={<AdminButton variant="primary" onClick={onAll}>Abrir Antifraude</AdminButton>}>
+      <SheetSection title="Registro">
+        <InfoList items={[
+          { label: "Origem", value: trailTypeLabel(f.block_type) },
+          { label: "O que casou", value: f.matched_value ?? "", copy: f.matched_value, hidden: !f.matched_value },
+          { label: "Quando", value: fmtDateTime(f.created_at) },
+        ]} />
+      </SheetSection>
+      <SheetSection><p className="cc-note">A trilha completa, com o cliente, o seller e a regra, fica em Antifraude.</p></SheetSection>
+    </DetailSheet>
+  );
+}
+
+/* ───────────── Sellers em risco ───────────── */
+
+function RiskyView({ rows, loading, error, onOpen, onAll }: { rows: CcRisky[]; loading: boolean; error: ErrorStateProps | null; onOpen: (r: CcRisky) => void; onAll: () => void }) {
+  const columns: Column<CcRisky>[] = [
+    { key: "who", header: "Seller", cell: (r) => <IdentityCell primary={r.name} secondary={plural(r.approved, "venda aprovada", "vendas aprovadas")} /> },
+    { key: "volume", header: "Volume aprovado", align: "end", cell: (r) => <MoneyCell value={money(r.volume)} /> },
+    { key: "bad", header: "Reembolsos e chargebacks", align: "end", tabular: true, cell: (r) => count(r.bad) },
+    { key: "rate", header: "Taxa", align: "end", width: 110, card: "aside", cell: (r) => <MoneyCell value={percent(r.rate)} tone={r.rate > 5 ? "bad" : undefined} /> },
+  ];
+  return (
+    <DataTable<CcRisky>
+      caption="Sellers em risco no período" columns={columns} rows={rows} rowKey={(r) => r.user_id} onRowClick={onOpen} rowLabel={(r) => `Abrir ficha de ${r.name}`}
+      rowTone={(r) => (r.rate > 5 ? "bad" : undefined)} loading={loading} error={error}
+      empty={<EmptyState icon={ShieldCheck} title="Nenhum seller em risco no período" text="Entra quem teve 5 ou mais vendas decididas e ao menos um reembolso ou chargeback." />}
+      footer={<><span className="au-pager-text">Taxa: reembolsos e chargebacks sobre as vendas decididas do período. Os 5 maiores.</span><AdminButton size="sm" onClick={onAll}>Abrir Sellers</AdminButton></>}
+    />
+  );
+}
+
+/* ───────────── Buscar venda ───────────── */
+
+function SearchView({ onOpen }: { onOpen: (id: string) => void }) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [searching, setSearching] = useState(false);
-  const searchRequest = useRef(0);
-  const errors = command.data?.operations.errors ?? [];
-  const fraud = command.data?.operations.fraud ?? [];
-  const webhookStats = command.data?.operations.webhooks ?? { delivered: 0, failed: 0, pending: 0 };
-  const appStats = command.data?.operations.apps ?? { delivered: 0, failed: 0, pending: 0 };
-  const operations = command.data?.operations;
-  const metrics = command.data?.metrics;
-  const errorCount = operations?.error_count ?? 0;
-  const oldestWithdrawalHours = operations?.withdrawals.oldest ? Math.max(0, (Date.now() - Date.parse(operations.withdrawals.oldest)) / 3600000) : 0;
-  const stats = {
-    total: metrics?.summary.attempts ?? 0,
-    approvedCount: metrics?.summary.sales ?? 0,
-    approvalRate: metrics?.summary.attempts ? metrics.summary.sales / metrics.summary.attempts * 100 : 0,
-    chargebackRate: metrics?.summary.attempts ? metrics.risk.chargebacks / metrics.summary.attempts * 100 : 0,
-    tpv: metrics?.summary.gross ?? 0,
-    ticket: metrics?.summary.sales ? metrics.summary.gross / metrics.summary.sales : 0,
-    pendingVolume: operations?.withdrawals.amount ?? 0,
-  };
-  const pendingWithdrawalCount = operations?.withdrawals.count ?? 0;
-  const pendingKyc = operations?.kyc ?? 0;
-  const disputesOpen = operations?.med ?? 0;
-  const ticketsOpen = operations?.support ?? 0;
-  const riskySellers = operations?.risky_sellers ?? [];
-  const loading = command.isFetching;
+  const [failed, setFailed] = useState(false);
+  const request = useRef(0);
 
-  const alerts = useMemo(() => {
-    const list: { id: string; label: string; detail: string; tone: "warning" | "danger" }[] = [];
-    if (stats.total >= 20 && stats.approvalRate < 55) {
-      list.push({ id: "approval", tone: "danger", label: "Conversão abaixo do esperado", detail: `${stats.approvalRate.toFixed(1)}% de aprovação no período` });
-    }
-    if (stats.chargebackRate > 1) {
-      list.push({ id: "cb", tone: "danger", label: "Chargeback acima de 1%", detail: `${stats.chargebackRate.toFixed(2)}% das tentativas reais` });
-    }
-    if (oldestWithdrawalHours > 24) {
-      list.push({ id: "wd", tone: "warning", label: "Saque parado há mais de 24h", detail: `Mais antigo: ${oldestWithdrawalHours.toFixed(0)}h na fila` });
-    }
-    if (webhookStats.failed > 0) {
-      list.push({ id: "wh", tone: "warning", label: "Webhooks falhando", detail: `${webhookStats.failed} ${webhookStats.failed === 1 ? "entrega com falha" : "entregas com falha"} nas últimas 24h` });
-    }
-    if (errorCount > 0) {
-      list.push({ id: "err", tone: "warning", label: "Erros não resolvidos acumulando", detail: `${errorCount} ${errorCount === 1 ? "registro aberto" : "registros abertos"}; revisar a causa antes de encerrar` });
-    }
-    if (appStats.failed > 0) list.push({ id: "apps", tone: "warning", label: "Integrações com falha", detail: `${appStats.failed} ${appStats.failed === 1 ? "evento não entregue" : "eventos não entregues"} nas últimas 24h` });
-    return list;
-  }, [stats.total, stats.approvalRate, stats.chargebackRate, oldestWithdrawalHours, webhookStats.failed, appStats.failed, errorCount]);
-
-  const queues: QueueItem[] = useMemo(() => [
-    { key: "withdrawals", label: "Saques pendentes", hint: fmtCurrency(stats.pendingVolume), icon: ArrowDownToLine, count: pendingWithdrawalCount, tab: "withdrawals", tone: pendingWithdrawalCount > 0 ? "warning" : "neutral" },
-    { key: "kyc", label: "Verificações para analisar", hint: "Documentos enviados", icon: UserCheck, count: pendingKyc, tab: "kyc", tone: pendingKyc > 0 ? "warning" : "neutral" },
-    { key: "disputes", label: "MED PIX em análise", hint: "MED e pré-MED em aberto", icon: ShieldAlert, count: disputesOpen, tab: "medpix", tone: disputesOpen > 0 ? "danger" : "neutral" },
-    { key: "chargebacks", label: "Chargebacks abertos", hint: "Contestação de cartão", icon: CreditCard, count: operations?.chargebacks ?? 0, tab: "chargeback", tone: "warning" },
-    { key: "refunds", label: "Reembolsos para confirmar", hint: "Aprovação manual do dono", icon: ArrowDownToLine, count: operations?.refunds ?? 0, tab: "refund-approvals", tone: "warning" },
-    { key: "support", label: "Tickets em aberto", hint: "Atendimento ao seller", icon: LifeBuoy, count: ticketsOpen, tab: "support", tone: ticketsOpen > 0 ? "warning" : "neutral" },
-    { key: "errors", label: "Erros não resolvidos", hint: "Log de aplicação", icon: Bug, count: errorCount, tab: "error-logs", tone: errorCount > 0 ? "warning" : "neutral" },
-    { key: "webhooks", label: "Webhooks com falha (24h)", hint: "Entregas para sellers", icon: Webhook, count: webhookStats.failed, tab: "settings", tone: webhookStats.failed > 0 ? "danger" : "neutral" },
-  ], [pendingWithdrawalCount, stats.pendingVolume, pendingKyc, disputesOpen, ticketsOpen, errorCount, webhookStats.failed, operations?.chargebacks, operations?.refunds, fmtCurrency]);
-
-  const runSearch = async () => {
+  const run = async () => {
     if (searching) return;
     let q: string;
     try { q = validateCommandSearch(query); } catch (e) { toast.error(e instanceof Error ? e.message : "Digite entre 3 e 120 caracteres"); return; }
-    const request = ++searchRequest.current;
-    setSearching(true);
-    setHits(null);
+    const id = ++request.current;
+    setSearching(true); setHits(null); setFailed(false);
     try {
       const { data, error } = await supabase.rpc("admin_search_transactions", { _query: q });
       if (error) throw error;
-      if (request === searchRequest.current) setHits(data ?? []);
+      if (id === request.current) setHits((data ?? []) as SearchHit[]);
     } catch {
-      // mensagem crua do banco não ajuda o admin: diz o que aconteceu e o que fazer
-      if (request === searchRequest.current) toast.error("Não foi possível buscar agora. Tente de novo em instantes.");
+      // mensagem crua do banco não ajuda: diz o que aconteceu e o que fazer
+      if (id === request.current) { setFailed(true); toast.error("Não foi possível buscar agora. Tente de novo em instantes."); }
     } finally {
-      if (request === searchRequest.current) setSearching(false);
+      if (id === request.current) setSearching(false);
     }
   };
 
-  if (command.isPending) return <div role="status" aria-label="Carregando Centro de comando" className="space-y-4"><Skeleton className="h-28" /><Skeleton className="h-64" /></div>;
-  if (!command.data) return <div role="alert" className="space-y-3 rounded-lg border border-destructive p-5"><h2 className="font-semibold text-destructive">Centro de comando indisponível</h2><p className="text-sm text-muted-foreground">Não foi possível verificar as filas. O estado da operação não foi confirmado.</p><Button variant="outline" disabled={loading} onClick={() => void command.refetch()}>Tentar novamente</Button></div>;
+  const columns: Column<SearchHit>[] = [
+    { key: "who", header: "Cliente", cell: (h) => <IdentityCell primary={h.customer_name || h.customer_email || `Código ${h.id.slice(0, 8)}`} secondary={`${h.customer_name && h.customer_email ? `${h.customer_email}, ` : ""}${fmtDateTime(h.created_at)}`} /> },
+    { key: "status", header: "Situação", card: "hide", cell: (h) => { const s = txSituation({ status: h.status, payment_method: null, created_at: h.created_at, pix_expires_at: null }); return <StatusBadge tone={s.tone}>{s.label}</StatusBadge>; } },
+    { key: "code", header: "Código", soft: true, tabular: true, card: "hide", cell: (h) => h.id.slice(0, 8) },
+    { key: "amount", header: "Valor", align: "end", card: "aside", cell: (h) => <MoneyCell value={money(h.amount)} /> },
+  ];
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      {command.isError && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3">
-          <p className="min-w-0 flex-1 text-[12.5px] font-medium text-destructive">
-            Não foi possível atualizar as filas. Os números abaixo são de {new Date(command.data.operations.checked_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} e podem estar desatualizados.
-          </p>
-          <Button variant="outline" size="sm" disabled={loading} onClick={() => void command.refetch()}>Tentar de novo</Button>
-        </div>
-      )}
-      <AdminPageHeader
-        title="Centro de Comando"
-        subtitle={`Período: ${dateRange.from.toLocaleDateString("pt-BR")} a ${dateRange.to.toLocaleDateString("pt-BR")}. Filas de agora, atualizado ${new Date(command.data.operations.checked_at).toLocaleTimeString("pt-BR")}`}
-        status={{
-          tone: alerts.length > 0 ? "warning" : "success",
-          label: alerts.length > 0 ? (alerts.length === 1 ? "1 alerta ativo" : `${alerts.length} alertas ativos`) : "Sem alertas nos dados consultados",
-          pulse: alerts.length > 0,
-        }}
-      />
+    <>
+      <Toolbar label="Buscar venda">
+        <SearchInput label="Buscar transação" placeholder="Código inteiro, e-mail, nome, documento ou código externo" value={query}
+          onChange={(v) => { setQuery(v.slice(0, 120)); request.current += 1; setHits(null); setSearching(false); setFailed(false); }} onSubmit={() => void run()} />
+        <AdminButton onClick={() => void run()} busy={searching}>Buscar venda</AdminButton>
+      </Toolbar>
+      {isShortCode(query) && <Notice tone="info">A busca por código pede o código inteiro (36 caracteres). Com os 8 primeiros, use a busca de Transações no período.</Notice>}
+      {searching ? <div className="au-table-wrap"><SkeletonRows rows={3} label="Buscando vendas" /></div>
+        : failed ? <div className="au-table-wrap"><ErrorState title="Não foi possível buscar agora." text="Tente de novo em instantes." onRetry={() => void run()} /></div>
+          : hits === null ? <div className="au-table-wrap"><EmptyState icon={Search} title="Busque uma venda de qualquer data" text="Até 15 resultados, mais recentes primeiro. O documento precisa ser igual ao gravado." /></div>
+            : (
+              <DataTable<SearchHit>
+                caption="Vendas encontradas" columns={columns} rows={hits} rowKey={(h) => h.id} onRowClick={(h) => onOpen(h.id)}
+                rowLabel={(h) => `Abrir venda de ${h.customer_name || h.customer_email || `código ${h.id.slice(0, 8)}`}`}
+                cardMeta={(h) => { const s = txSituation({ status: h.status, payment_method: null, created_at: h.created_at, pix_expires_at: null }); return <StatusBadge tone={s.tone}>{s.label}</StatusBadge>; }}
+                empty={<EmptyState icon={Inbox} title="Nenhuma venda encontrada" text="Confira o código inteiro, o e-mail ou o documento sem erro de digitação." />}
+                footer={<span className="au-pager-text">{plural(hits.length, "venda encontrada", "vendas encontradas")}{hits.length >= 15 ? ", as 15 mais recentes" : ""}</span>}
+              />
+            )}
+    </>
+  );
+}
 
-      {/* Resumo do período */}
-      <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-px overflow-hidden rounded-[14px] border border-border bg-border lg:grid-cols-[repeat(4,minmax(0,1fr))]">
-        {[
-          { label: "TPV aprovado", value: fmtCurrency(stats.tpv), sub: `${stats.approvedCount} vendas` },
-          { label: "Taxa de aprovação", value: `${stats.approvalRate.toFixed(1)}%`, sub: `${stats.total} tentativas` },
-          { label: "Ticket médio", value: fmtCurrency(stats.ticket), sub: "por venda aprovada" },
-          { label: "Fila de saques", value: fmtCurrency(stats.pendingVolume), sub: `${pendingWithdrawalCount} pedidos` },
-        ].map(m => (
-          <div key={m.label} className="bg-card px-4 py-3.5">
-            <p className="text-[11.5px] text-muted-foreground">{m.label}</p>
-            <p className="mt-1.5 text-[22px] font-semibold leading-none tabular-nums tracking-tight text-foreground">{m.value}</p>
-            <p className="mt-1.5 text-[11px] text-muted-foreground">{m.sub}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Alertas */}
-      <Panel
-        title="Alertas de anomalia"
-        icon={AlertTriangle}
-        action={
-          <Button variant="outline" size="sm" disabled={loading} onClick={() => void command.refetch()} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-[11.5px] font-medium text-muted-foreground hover:text-foreground">
-            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} /> Atualizar
-          </Button>
-        }
-      >
-        {alerts.length === 0 ? (
-          <div className="flex items-center gap-2 py-2 text-[12.5px] text-success">
-            <CheckCircle2 className="h-4 w-4" /> Nenhuma anomalia detectada no período selecionado.
-          </div>
-        ) : (
-          <ul className="divide-y divide-border">
-            {alerts.map(a => (
-              <li key={a.id} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
-                <span className={cn("mt-1 h-1.5 w-1.5 shrink-0 rounded-full", a.tone === "danger" ? "bg-destructive" : "bg-warning")} />
-                <div className="min-w-0">
-                  <p className={cn("text-[12.5px] font-medium", TONE_TEXT[a.tone])}>{a.label}</p>
-                  <p className="text-[11.5px] text-muted-foreground">{a.detail}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
-
-      {/* Filas operacionais */}
-      <Panel title="Filas que exigem ação" icon={Activity}>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-px overflow-hidden rounded-[12px] border border-border bg-border sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-          {queues.map(q => (
-            <Button
-              key={q.key}
-              variant="ghost"
-              onClick={() => onNavigate(q.tab)}
-              className="group flex h-auto min-h-16 items-center justify-start gap-3 whitespace-normal rounded-none bg-card px-4 py-3 text-left transition-colors hover:bg-muted/40"
-            >
-              <q.icon className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={2} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[12.5px] font-medium text-foreground">{q.label}</p>
-                <p className="truncate text-[11px] text-muted-foreground">{q.hint}</p>
-              </div>
-              <span className={cn("text-[18px] font-semibold tabular-nums", q.count > 0 ? TONE_TEXT[q.tone] : "text-muted-foreground")}>
-                {q.count}
-              </span>
-              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-            </Button>
-          ))}
-        </div>
-      </Panel>
-
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[repeat(2,minmax(0,1fr))]">
-        {/* Webhooks */}
-        <Panel title="Entregas de webhook (24h)" icon={Webhook}>
-          <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-px overflow-hidden rounded-[12px] border border-border bg-border">
-            {[
-              { label: "Entregues", value: webhookStats.delivered, tone: "success" as const },
-              { label: "Na fila", value: webhookStats.pending, tone: "neutral" as const },
-              { label: "Falhas", value: webhookStats.failed, tone: "danger" as const },
-            ].map(w => (
-              <div key={w.label} className="bg-card px-3 py-3">
-                <p className="text-[11px] text-muted-foreground">{w.label}</p>
-                <p className={cn("mt-1 text-[20px] font-semibold tabular-nums leading-none", w.value > 0 ? TONE_TEXT[w.tone] : "text-muted-foreground")}>
-                  {w.value}
-                </p>
-              </div>
-            ))}
-          </div>
-          <p className="mt-3 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-            <Gauge className="h-3.5 w-3.5" />
-            Taxa de sucesso:{" "}
-            <span className="font-semibold tabular-nums text-foreground">
-              {(() => {
-                const tot = webhookStats.delivered + webhookStats.failed;
-                return tot > 0 ? `${((webhookStats.delivered / tot) * 100).toFixed(1)}%` : "—";
-              })()}
-            </span>
-          </p>
-        </Panel>
-
-        {/* Sellers em risco */}
-        <Panel title="Sellers em risco" icon={ShieldCheck}
-          action={<PanelLink onClick={() => onNavigate("sellers")}>Ver sellers</PanelLink>}>
-          {riskySellers.length === 0 ? <Empty label="Nenhum seller com reembolso/chargeback relevante." /> : (
-            <ul className="divide-y divide-border">
-              {riskySellers.map(s => (
-                <li key={s.user_id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[12.5px] font-medium text-foreground">{s.name}</p>
-                    <p className="text-[11px] text-muted-foreground">{s.approved} aprovadas, {fmtCurrency(s.volume)}</p>
-                  </div>
-                  <span className={cn("text-[12.5px] font-semibold tabular-nums", s.rate > 5 ? "text-destructive" : "text-warning")}>
-                    {s.rate.toFixed(1)}%
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-
-        {/* Bloqueios anti-fraude */}
-        <Panel title="Últimos bloqueios" icon={ShieldAlert}
-          action={<PanelLink onClick={() => onNavigate("risk-compliance")}>Anti-fraude</PanelLink>}>
-          {fraud.length === 0 ? <Empty label="Nenhum bloqueio registrado." /> : (
-            <ul className="divide-y divide-border">
-              {fraud.map(f => (
-                <li key={f.id} className="py-2.5 first:pt-0 last:pb-0">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="truncate text-[12.5px] font-medium text-foreground">{f.block_type}</p>
-                    <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                      {new Date(f.created_at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                    </span>
-                  </div>
-                  <p className="truncate text-[11.5px] text-muted-foreground">
-                    {f.block_reason}{f.matched_value ? ` (${f.matched_value})` : ""}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-      </div>
-
-      <Panel title="Entregas de integrações (24h)" icon={Webhook}>
-        <div className="flex flex-wrap gap-6 text-sm tabular-nums"><span>Entregues: {appStats.delivered}</span><span>Na fila: {appStats.pending}</span><span className={cn(appStats.failed > 0 && "text-destructive")}>Falhas: {appStats.failed}</span></div>
-      </Panel>
-      {/* Erros abertos */}
-      <Panel title="Erros em aberto" icon={Bug}
-        action={<PanelLink onClick={() => onNavigate("error-logs")}>Ver todos</PanelLink>}>
-        {errors.length === 0 ? <Empty label="Nenhum erro pendente." /> : (
-          <ul className="divide-y divide-border">
-            {errors.map(e => (
-              <li key={e.id} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12.5px] font-medium text-foreground">{e.error_type}</p>
-                  <p className="truncate text-[11.5px] text-muted-foreground">{e.message}</p>
-                </div>
-                <span className="shrink-0 pt-0.5 text-[11px] tabular-nums text-muted-foreground">
-                  <Clock className="mr-1 inline h-3 w-3" />
-                  {new Date(e.created_at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                </span>
-                <Button
-                  variant="outline" size="sm" onClick={() => onNavigate("error-logs")}
-                  className="shrink-0 rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-                >
-                  Investigar
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
-
-      {/* Busca global de transações */}
-      <Panel title="Busca rápida de transação" icon={Search}>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input
-            aria-label="Buscar transação"
-            maxLength={120}
-            value={query}
-            onChange={(e) => { setQuery(e.target.value); searchRequest.current += 1; setHits(null); setSearching(false); }}
-            onKeyDown={(e) => { if (e.key === "Enter") void runSearch(); }}
-            placeholder="ID, e-mail, nome ou documento"
-            className="h-9 flex-1 rounded-md border border-border bg-background px-3 text-[12.5px] text-foreground outline-none focus:ring-1 focus:ring-ring"
-          />
-          <Button
-            onClick={() => void runSearch()}
-            disabled={searching}
-            className="h-9 rounded-md border border-border bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground disabled:opacity-60"
-          >
-            {searching ? "Buscando..." : "Buscar"}
-          </Button>
-        </div>
-        {hits !== null && (
-          hits.length === 0 ? <Empty label="Nenhuma transação encontrada." /> : (
-            <ul className="mt-3 divide-y divide-border">
-              {hits.map(h => (
-                <li key={h.id} className="flex items-center gap-3 py-2.5">
-                  <CreditCard className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[12.5px] font-medium text-foreground">
-                      {h.customer_name || h.customer_email || h.id.slice(0, 8)}
-                    </p>
-                    <p className="truncate text-[11px] tabular-nums text-muted-foreground">
-                      {h.id.slice(0, 8)}, {new Date(h.created_at).toLocaleString("pt-BR")}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-[11.5px] text-muted-foreground">{SEARCH_STATUS[h.status] ?? h.status}</span>
-                  <span className="shrink-0 text-[12.5px] font-semibold tabular-nums text-foreground">
-                    {fmtCurrency(Number(h.amount || 0))}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )
-        )}
-      </Panel>
-    </div>
+/** A ficha da venda (a mesma de Transações), carregada pelo código do resultado. */
+function SaleSheet({ id, onClose, onNavigate }: { id: string | null; onClose: () => void; onNavigate: (tab: string) => void }) {
+  const q = useSaleRecord(id);
+  const record = id && q.data && q.data.tx.id === id ? q.data : null;
+  const last = useLastValue(record);
+  if (id && !record) {
+    return (
+      <DetailSheet open onClose={onClose} title="Venda">
+        {q.isError
+          ? <div style={{ paddingTop: 16 }}><ErrorState title="Não foi possível abrir a venda." text={friendlyError(q.error, "Tente de novo em instantes.")} onRetry={() => void q.refetch()} retrying={q.isFetching} /></div>
+          : <SkeletonRows rows={6} label="Carregando a venda" />}
+      </DetailSheet>
+    );
+  }
+  return (
+    <TransactionSheet tx={record?.tx ?? null} onClose={onClose} onNavigate={onNavigate}
+      productOf={() => last?.product ?? "Sem produto"} sellerOf={() => last?.seller ?? { name: "Seller" }} />
   );
 }
