@@ -10,6 +10,7 @@ vi.mock("@/integrations/supabase/client", () => {
   ch.on = () => ch; ch.subscribe = () => ch;
   return { supabase: { rpc: (...a: unknown[]) => rpc(...a), from: (...a: unknown[]) => (from as (...x: unknown[]) => unknown)(...a), channel: () => ch, removeChannel: vi.fn(), functions: { invoke: vi.fn() } } };
 });
+vi.mock("@/features/admin-finance/SellerSheet", () => ({ SellerSheet: ({ userId }: { userId: string | null }) => (userId ? <div role="region" aria-label="Ficha do seller">seller {userId}</div> : null) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 const confirmSpy = vi.fn();
 vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
@@ -51,7 +52,9 @@ function wrap(ui: React.ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 const tableRows = () => within(screen.getByRole("table")).getAllByRole("row").slice(1);
-const openRef = (email: string) => fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: `Ver indicação de ${email}` }));
+const openRef = (email: string) => fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: `Abrir indicação de ${email}` }));
+const openMenu = (name: string, scope: HTMLElement = document.body) => fireEvent.keyDown(within(scope).getByRole("button", { name }), { key: "Enter" });
+const lastDialog = async () => (await screen.findAllByRole("dialog")).at(-1)!;
 
 beforeEach(() => {
   rpc.mockReset(); from.mockClear(); confirmSpy.mockClear();
@@ -127,6 +130,9 @@ describe("referralsModel", () => {
     expect(nextOutcomes("qualified")).toEqual(["paid", "rejected", "cancelled"]);
     for (const s of ["paid", "rejected", "cancelled", "x"]) expect(nextOutcomes(s)).toEqual([]);
     expect(OUTCOME.paid.effect).toMatch(/nenhum valor entra no saldo/);
+    // "Cancelar" sozinho confundia com fechar: a ação diz o que cancela
+    expect(OUTCOME.cancelled.cta).toBe("Cancelar indicação");
+    expect(OUTCOME.rejected.cta).toBe("Recusar indicação");
     expect(accountLabel("approved")).toBe("Aprovada");
     expect(accountLabel("active")).toBe("Aprovada");
     expect(accountLabel("pending_review")).toBe("KYC pendente");
@@ -177,57 +183,54 @@ describe("ReferralsCenter", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("mostra totais, aviso honesto sobre o programa e a lista pela RPC (nunca lê a tabela)", async () => {
+  it("uma chamada traz lista e números; a frase honesta sobre o programa; nunca lê a tabela", async () => {
     wrap(<ReferralsCenter />);
-    await screen.findAllByText("rafael@exemplo.com");
-    expect(calls("get_admin_referrals_page").some((c) => c._page === 1 && c._page_size === 25 && c._filter === "all" && c._search === null)).toBe(true);
+    await screen.findByText("rafael@exemplo.com");
+    expect(calls("get_admin_referrals_page")).toEqual([{ _filter: "all", _search: null, _page: 1, _page_size: 25 }]);
     expect(from).not.toHaveBeenCalled();
-    expect(screen.getByText("1 recompensa a pagar")).toBeInTheDocument();
-    expect(screen.getByText(/O seller ainda não tem uma tela para indicar, e nada qualifica ou paga sozinho/)).toBeInTheDocument();
-    expect(screen.getAllByText("R$ 75,50").length).toBeGreaterThan(1); // cartão "A pagar" + a linha
-    expect(screen.getByText("R$ 100,00 previstos")).toBeInTheDocument();
-    expect(screen.getByText("de 2 sellers")).toBeInTheDocument();
-    expect(screen.getByText("1 qualificada")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Todas · 6" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Qualificadas · 1" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByText(/Nada entra no saldo do seller/)).toBeInTheDocument();
+    const stats = screen.getByRole("group", { name: "Programa de indicação" });
+    expect(within(stats).getByText("R$ 75,50")).toBeInTheDocument();
+    expect(within(stats).getByText("R$ 100,00 previstos")).toBeInTheDocument();
+    expect(within(stats).getByText("de 2 sellers")).toBeInTheDocument();
+    expect(within(stats).getByText("1 indicação qualificada")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Todas 6" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Qualificadas 1" })).toBeInTheDocument();
     const rows = tableRows();
     expect(rows).toHaveLength(6);
-    expect(within(rows[0]).getByText("Qualificada")).toBeInTheDocument();
+    expect(within(rows[0]).getAllByText("Qualificada").length).toBeGreaterThan(0);
     expect(within(rows[0]).getByText("Tem conta: Rafael Menezes")).toBeInTheDocument();
     expect(within(rows[0]).getByText("A pagar")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("R$ 75,50")).toBeInTheDocument();
+    expect(within(rows[0]).getByRole("button", { name: "Registrar pagamento" })).toBeInTheDocument();
     expect(within(rows[1]).getByText("A conta já existia antes da indicação")).toBeInTheDocument();
+    expect(within(rows[1]).queryByRole("button", { name: "Registrar pagamento" })).toBeNull();
     expect(within(rows[2]).getByText("Ainda sem conta na plataforma")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Prevista")).toBeInTheDocument();
-    expect(within(rows[3]).getByText("Paga")).toBeInTheDocument();
     expect(within(rows[3]).getByText("Paga em 24/11/2026")).toBeInTheDocument();
-    expect(within(rows[4]).getByText("Recusada")).toBeInTheDocument();
     expect(within(rows[4]).getByText("Sem pagamento")).toBeInTheDocument();
-    expect(within(rows[5]).getByText("Cancelada")).toBeInTheDocument();
+    expect(within(rows[5]).getAllByText("Cancelada").length).toBeGreaterThan(0);
   });
 
-  it("sem recompensa a pagar o topo mostra o que está pendente; sem nada pendente, tudo em dia", async () => {
-    handlers.get_admin_referrals_page = () => ({ data: page([ref()], { program: program({ qualified: 0, owed: 0 }) }), error: null });
-    const a = wrap(<ReferralsCenter />);
-    await screen.findAllByText("ana@exemplo.com");
-    expect(screen.getByText("2 indicações pendentes")).toBeInTheDocument();
-    expect(screen.getByText("nada a pagar")).toBeInTheDocument();
-    a.unmount();
-    handlers.get_admin_referrals_page = () => ({ data: page([ref({ status: "paid", paid_at: ago(1) })], { program: program({ qualified: 0, pending: 0, owed: 0, expected: 0 }) }), error: null });
+  it("os números de pendentes e a pagar filtram a lista", async () => {
     wrap(<ReferralsCenter />);
-    await screen.findAllByText("ana@exemplo.com");
-    expect(screen.getByText("Tudo em dia")).toBeInTheDocument();
+    await screen.findByText("rafael@exemplo.com");
+    fireEvent.click(screen.getByRole("button", { name: /^A pagar/ }));
+    await waitFor(() => expect(calls("get_admin_referrals_page").at(-1)).toMatchObject({ _filter: "qualified", _page: 1 }));
+    expect(screen.getByRole("tab", { name: /^Qualificadas/ })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("button", { name: /^Pendentes.*previstos/ }));
+    await waitFor(() => expect(calls("get_admin_referrals_page").at(-1)).toMatchObject({ _filter: "pending" }));
   });
 
-  it("filtro e busca viram argumentos da RPC; limpar volta ao começo", async () => {
+  it("situação e busca viram argumentos da RPC; limpar volta ao começo", async () => {
     wrap(<ReferralsCenter />);
-    await screen.findAllByText("rafael@exemplo.com");
-    fireEvent.click(screen.getByRole("button", { name: /^Pendentes/ }));
+    await screen.findByText("rafael@exemplo.com");
+    fireEvent.click(screen.getByRole("tab", { name: /^Pendentes/ }));
     await waitFor(() => expect(calls("get_admin_referrals_page").at(-1)).toMatchObject({ _filter: "pending", _page: 1 }));
-    fireEvent.change(screen.getByLabelText("Buscar indicações"), { target: { value: "  marina " } });
+    fireEvent.change(screen.getByLabelText("Buscar indicação"), { target: { value: "  marina " } });
     await waitFor(() => expect(calls("get_admin_referrals_page").at(-1)).toMatchObject({ _filter: "pending", _search: "marina" }));
-    fireEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
-    expect((screen.getByLabelText("Buscar indicações") as HTMLInputElement).value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    expect((screen.getByLabelText("Buscar indicação") as HTMLInputElement).value).toBe("");
     await waitFor(() => expect(calls("get_admin_referrals_page").at(-1)).toMatchObject({ _filter: "all", _search: null }));
   });
 
@@ -235,11 +238,12 @@ describe("ReferralsCenter", () => {
     handlers.get_admin_referrals_page = () => ({ data: page([], { summary: summary({ all: 0, pending: 0, qualified: 0, paid: 0, rejected: 0, cancelled: 0 }), program: program({ total: 0, referrers: 0, pending: 0, qualified: 0, paid: 0, owed: 0, expected: 0, paid_amount: 0 }) }), error: null });
     wrap(<ReferralsCenter />);
     expect(await screen.findByText("Nenhuma indicação ainda")).toBeInTheDocument();
-    expect(screen.getByText("Nenhuma indicação")).toBeInTheDocument();
-    expect(screen.getByText("nenhuma ainda")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Registrar indicação" })).toHaveLength(2);
-    fireEvent.change(screen.getByLabelText("Buscar indicações"), { target: { value: "zzz" } });
-    expect(await screen.findByText("Nada por aqui")).toBeInTheDocument();
+    expect(screen.getByText("Nenhuma ainda")).toBeInTheDocument();
+    expect(screen.getByText("Nada a pagar")).toBeInTheDocument();
+    // a ação principal fica só no cabeçalho, sem repetir no vazio
+    expect(screen.getAllByRole("button", { name: "Registrar indicação" })).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("Buscar indicação"), { target: { value: "zzz" } });
+    expect(await screen.findByText("Nenhuma indicação com esses filtros")).toBeInTheDocument();
   });
 
   it("erro na lista mostra aviso e tenta de novo", async () => {
@@ -249,32 +253,50 @@ describe("ReferralsCenter", () => {
     expect(screen.getByText("Não foi possível carregar")).toBeInTheDocument();
     handlers.get_admin_referrals_page = () => ({ data: page([ref()]), error: null });
     fireEvent.click(screen.getByRole("button", { name: /Tentar de novo/ }));
-    expect((await screen.findAllByText("ana@exemplo.com")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("ana@exemplo.com")).toBeInTheDocument();
   });
 
-  it("raio-X da indicação qualificada: avisa que falta pagar e oferece pagar, recusar e cancelar", async () => {
+  it("registrar o pagamento direto da linha usa o mesmo diálogo, com motivo e senha", async () => {
     wrap(<ReferralsCenter />);
-    await screen.findAllByText("rafael@exemplo.com");
+    await screen.findByText("rafael@exemplo.com");
+    fireEvent.click(within(tableRows()[0]).getByRole("button", { name: "Registrar pagamento" }));
+    const mod = await lastDialog();
+    expect(within(mod).getByText("Registrar pagamento?")).toBeInTheDocument();
+    expect(calls("get_admin_referral_detail")).toHaveLength(0);
+    fireEvent.click(within(mod).getByRole("button", { name: "Pix manual feito" }));
+    fireEvent.click(within(mod).getByRole("button", { name: "Registrar pagamento" }));
+    await waitFor(() => expect(calls("admin_set_referral_status")[0]).toEqual({ _id: "r1", _status: "paid", _reason: "Pix manual feito" }));
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("ficha da indicação qualificada: situação no topo, aviso de que falta pagar, pagar como ação e recusar/cancelar no menu", async () => {
+    wrap(<ReferralsCenter />);
+    await screen.findByText("rafael@exemplo.com");
     openRef("rafael@exemplo.com");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText(/Falta pagar a recompensa de R\$ 75,50/)).toBeInTheDocument();
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText(/Falta pagar a recompensa de R\$\s75,50/)).toBeInTheDocument();
     expect(calls("get_admin_referral_detail")[0]).toEqual({ _id: "r1" });
-    expect(within(dlg).getByText("paga por fora, sem crédito automático no saldo")).toBeInTheDocument();
-    expect(within(dlg).getByText("4 indicações, 1 paga")).toBeInTheDocument();
-    expect(within(dlg).getByText("3 vendas, R$ 591,00")).toBeInTheDocument();
-    expect(within(dlg).getAllByText("Aprovada")).toHaveLength(2);
-    expect(within(dlg).queryByText("approved")).toBeNull();
-    for (const n of ["Registrar pagamento", "Recusar", "Cancelar"]) expect(within(dlg).getByRole("button", { name: n })).toBeEnabled();
-    expect(within(dlg).queryByRole("button", { name: "Qualificar" })).toBeNull();
+    expect(within(sheet).getByText("Qualificada")).toBeInTheDocument();
+    expect(within(sheet).getByText(/Nada entra no saldo do seller/)).toBeInTheDocument();
+    expect(within(sheet).getByText("4 indicações, 1 paga")).toBeInTheDocument();
+    expect(within(sheet).getByText("3 vendas, R$ 591,00")).toBeInTheDocument();
+    expect(within(sheet).getAllByText("Aprovada")).toHaveLength(2);
+    expect(within(sheet).getByRole("button", { name: "Registrar pagamento" })).toBeEnabled();
+    expect(within(sheet).queryByRole("button", { name: "Qualificar" })).toBeNull();
+    openMenu("Mais ações da indicação", sheet);
+    expect(await screen.findByRole("menuitem", { name: "Recusar indicação" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Cancelar indicação" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Abrir a ficha do indicado" }));
+    expect(await screen.findByRole("region", { name: "Ficha do seller" })).toHaveTextContent("seller u1");
   });
 
   it("registrar o pagamento: exige motivo, pede senha, diz que não credita saldo e chama a RPC", async () => {
     wrap(<ReferralsCenter />);
-    await screen.findAllByText("rafael@exemplo.com");
+    await screen.findByText("rafael@exemplo.com");
     openRef("rafael@exemplo.com");
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Registrar pagamento" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Registrar pagamento" }));
+    const mod = await lastDialog();
     expect(within(mod).getByText("Registrar pagamento?")).toBeInTheDocument();
     expect(within(mod).getByText(/nenhum valor entra no saldo do seller/)).toBeInTheDocument();
     fireEvent.click(within(mod).getByRole("button", { name: "Registrar pagamento" }));
@@ -294,45 +316,57 @@ describe("ReferralsCenter", () => {
   it("erro do servidor ao mudar o status aparece no diálogo e nada é dado como feito", async () => {
     handlers.admin_set_referral_status = () => ({ data: null, error: { message: "esta indicação já foi encerrada e não muda mais" } });
     wrap(<ReferralsCenter />);
-    await screen.findAllByText("rafael@exemplo.com");
+    await screen.findByText("rafael@exemplo.com");
     openRef("rafael@exemplo.com");
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Recusar" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
+    const sheet = await screen.findByRole("dialog");
+    await within(sheet).findByText(/Falta pagar/);
+    openMenu("Mais ações da indicação", sheet);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Recusar indicação" }));
+    const mod = await lastDialog();
     fireEvent.change(within(mod).getByLabelText("Motivo"), { target: { value: "Suspeita de fraude" } });
-    fireEvent.click(within(mod).getByRole("button", { name: "Recusar" }));
+    fireEvent.click(within(mod).getByRole("button", { name: "Recusar indicação" }));
     expect(await within(mod).findByText(/já foi encerrada e não muda mais/)).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("indicado sem conta: avisa, não deixa qualificar e ainda deixa recusar", async () => {
     wrap(<ReferralsCenter />);
-    await screen.findAllByText("ana@exemplo.com");
+    await screen.findByText("ana@exemplo.com");
     openRef("ana@exemplo.com");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText(/ainda não tem conta na plataforma. Só dá para qualificar/)).toBeInTheDocument();
-    expect(within(dlg).getByText("Ainda não criou conta")).toBeInTheDocument();
-    expect(within(dlg).getByRole("button", { name: "Qualificar" })).toBeDisabled();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Recusar" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText(/O indicado ainda não tem conta. Só dá para qualificar/)).toBeInTheDocument();
+    expect(within(sheet).getByText("Ainda não criou conta")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Qualificar" })).toBeDisabled();
+    openMenu("Mais ações da indicação", sheet);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Recusar indicação" }));
+    const mod = await lastDialog();
     expect(within(mod).getByText(/O e-mail fica livre para outra indicação/)).toBeInTheDocument();
     fireEvent.click(within(mod).getByRole("button", { name: "Indicado nunca criou conta" }));
-    fireEvent.click(within(mod).getByRole("button", { name: "Recusar" }));
+    fireEvent.click(within(mod).getByRole("button", { name: "Recusar indicação" }));
     await waitFor(() => expect(calls("admin_set_referral_status")).toHaveLength(1));
     expect(calls("admin_set_referral_status")[0]).toEqual({ _id: "r3", _status: "rejected", _reason: "Indicado nunca criou conta" });
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Indicação recusada. O seller foi avisado."));
   });
 
+  it("indicado que é a mesma conta de quem indicou: avisa e não deixa qualificar", async () => {
+    handlers.get_admin_referral_detail = () => ({ data: detail({ referral: { ...detail().referral, id: "r3", status: "pending" }, referred: { ...detail().referred, same_as_referrer: true } }), error: null });
+    wrap(<ReferralsCenter />);
+    await screen.findByText("ana@exemplo.com");
+    openRef("ana@exemplo.com");
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText(/é a mesma conta de quem indicou/)).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Qualificar" })).toBeDisabled();
+  });
+
   it("conta do indicado anterior à indicação vira alerta antes de qualificar", async () => {
     wrap(<ReferralsCenter />);
-    await screen.findAllByText("juliana@exemplo.com");
+    await screen.findByText("juliana@exemplo.com");
     openRef("juliana@exemplo.com");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText("A conta do indicado já existia antes desta indicação.")).toBeInTheDocument();
-    expect(within(dlg).getByText(/Confira antes de qualificar/)).toBeInTheDocument();
-    expect(within(dlg).getByRole("button", { name: "Qualificar" })).toBeEnabled();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Qualificar" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText(/A conta do indicado já existia antes desta indicação/)).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Qualificar" })).toBeEnabled();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Qualificar" }));
+    const mod = await lastDialog();
     expect(within(mod).getByText("Qualificar indicação?")).toBeInTheDocument();
     fireEvent.click(within(mod).getByRole("button", { name: "Confirmado com o seller" }));
     fireEvent.click(within(mod).getByRole("button", { name: "Qualificar" }));
@@ -341,27 +375,30 @@ describe("ReferralsCenter", () => {
 
   it("indicação paga é final: sem ações, com o histórico", async () => {
     wrap(<ReferralsCenter />);
-    await screen.findAllByText("bia@exemplo.com");
+    await screen.findByText("bia@exemplo.com");
     openRef("bia@exemplo.com");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText("Pagamento registrado")).toBeInTheDocument();
-    expect(within(dlg).getByText("Pix manual feito hoje")).toBeInTheDocument();
-    expect(within(dlg).getByText("Qualificada")).toBeInTheDocument();
-    expect(within(dlg).getByText("Indicado criou conta e vendeu")).toBeInTheDocument();
-    for (const n of ["Registrar pagamento", "Qualificar", "Recusar", "Cancelar"]) expect(within(dlg).queryByRole("button", { name: n })).toBeNull();
-    expect(within(dlg).queryByText(/Falta pagar/)).toBeNull();
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("Pagamento registrado")).toBeInTheDocument();
+    expect(within(sheet).getByText("Pix manual feito hoje")).toBeInTheDocument();
+    expect(within(sheet).getByText("Indicado criou conta e vendeu")).toBeInTheDocument();
+    for (const n of ["Registrar pagamento", "Qualificar"]) expect(within(sheet).queryByRole("button", { name: n })).toBeNull();
+    openMenu("Mais ações da indicação", sheet);
+    await screen.findByRole("menuitem", { name: "Copiar e-mail do indicado" });
+    expect(screen.queryByRole("menuitem", { name: "Recusar indicação" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Cancelar indicação" })).toBeNull();
+    expect(within(sheet).queryByText(/Falta pagar/)).toBeNull();
   });
 
-  it("falha no raio-X mostra erro e tenta de novo", async () => {
+  it("falha na ficha mostra erro e tenta de novo", async () => {
     handlers.get_admin_referral_detail = () => ({ data: null, error: { message: "indicação não encontrada" } });
     wrap(<ReferralsCenter />);
-    await screen.findAllByText("rafael@exemplo.com");
+    await screen.findByText("rafael@exemplo.com");
     openRef("rafael@exemplo.com");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText(/indicação não encontrada/)).toBeInTheDocument();
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("Indicação não encontrada.")).toBeInTheDocument();
     handlers.get_admin_referral_detail = () => ({ data: detail(), error: null });
-    fireEvent.click(within(dlg).getByRole("button", { name: "Tentar de novo" }));
-    expect(await within(dlg).findByText(/Falta pagar a recompensa/)).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Tentar de novo" }));
+    expect(await within(sheet).findByText(/Falta pagar a recompensa/)).toBeInTheDocument();
   });
 });
 
@@ -371,12 +408,12 @@ describe("registrar indicação", () => {
   const sellers = [{ user_id: "s1", name: "Marina Duarte", email: "marina@exemplo.com" }, { user_id: "s2", name: "Loja do Caio", email: "caio@exemplo.com" }];
   async function openCreate() {
     wrap(<ReferralsCenter />);
-    await screen.findAllByText("rafael@exemplo.com");
+    await screen.findByText("rafael@exemplo.com");
     fireEvent.click(screen.getByRole("button", { name: "Registrar indicação" }));
-    return await screen.findByRole("dialog");
+    return await lastDialog();
   }
   async function pickSeller(dlg: HTMLElement, name = "Marina Duarte") {
-    fireEvent.change(within(dlg).getByLabelText("Quem indicou"), { target: { value: "mar" } });
+    fireEvent.change(within(dlg).getByLabelText("Seller"), { target: { value: "mar" } });
     fireEvent.click(await within(dlg).findByRole("button", { name: new RegExp(name) }));
   }
 
@@ -393,7 +430,7 @@ describe("registrar indicação", () => {
   it("busca o seller no servidor (mínimo 2 letras) e registra com recompensa, e-mail normalizado e motivo", async () => {
     handlers.admin_search_sellers = () => ({ data: sellers, error: null });
     const dlg = await openCreate();
-    fireEvent.change(within(dlg).getByLabelText("Quem indicou"), { target: { value: "m" } });
+    fireEvent.change(within(dlg).getByLabelText("Seller"), { target: { value: "m" } });
     expect(calls("admin_search_sellers")).toHaveLength(0);
     await pickSeller(dlg);
     expect(calls("admin_search_sellers").at(-1)).toEqual({ _query: "mar" });
@@ -408,7 +445,7 @@ describe("registrar indicação", () => {
     expect(calls("admin_create_referral")[0]).toEqual({ _referrer: "s1", _email: "novo@exemplo.com", _reward: 123.45, _reason: "Seller avisou pelo suporte" });
     expect(confirmSpy.mock.calls[0][0]).toMatch(/Registrar a indicação de novo@exemplo\.com em nome de Marina Duarte, com recompensa de R\$\s123,45\./);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Indicação registrada como pendente."));
-    await waitFor(() => expect(calls("get_admin_referrals_page").length).toBeGreaterThan(2));
+    await waitFor(() => expect(calls("get_admin_referrals_page").length).toBeGreaterThan(1));
   });
 
   it("o indicado não pode ser o próprio indicador, e a recompensa não passa de R$ 10.000", async () => {
@@ -417,7 +454,7 @@ describe("registrar indicação", () => {
     await pickSeller(dlg);
     fireEvent.change(within(dlg).getByLabelText("E-mail do indicado"), { target: { value: "MARINA@exemplo.com" } });
     fireEvent.change(within(dlg).getByLabelText("Recompensa"), { target: { value: "1000001" } });
-    fireEvent.change(within(dlg).getByLabelText("Motivo do registro"), { target: { value: "Combinado por mensagem" } });
+    fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Combinado por mensagem" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Registrar indicação" }));
     expect(await within(dlg).findByText("O indicado não pode ser o próprio indicador.")).toBeInTheDocument();
     expect(within(dlg).getByText(/entre R\$ 0 e R\$ 10\.000/)).toBeInTheDocument();
@@ -430,7 +467,7 @@ describe("registrar indicação", () => {
     await pickSeller(dlg);
     fireEvent.change(within(dlg).getByLabelText("E-mail do indicado"), { target: { value: "novo@exemplo.com" } });
     fireEvent.change(within(dlg).getByLabelText("Recompensa"), { target: { value: "" } });
-    fireEvent.change(within(dlg).getByLabelText("Motivo do registro"), { target: { value: "Combinado por mensagem" } });
+    fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Combinado por mensagem" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Registrar indicação" }));
     expect(await within(dlg).findByText(/Informe a recompensa/)).toBeInTheDocument();
     expect(calls("admin_create_referral")).toHaveLength(0);
@@ -439,17 +476,17 @@ describe("registrar indicação", () => {
   it("seller não encontrado, erro na busca e erro ao registrar aparecem no lugar certo", async () => {
     handlers.admin_search_sellers = () => ({ data: [], error: null });
     const dlg = await openCreate();
-    fireEvent.change(within(dlg).getByLabelText("Quem indicou"), { target: { value: "zzz" } });
+    fireEvent.change(within(dlg).getByLabelText("Seller"), { target: { value: "zzz" } });
     expect(await within(dlg).findByText(/Nenhuma conta encontrada para “zzz”/)).toBeInTheDocument();
     handlers.admin_search_sellers = () => ({ data: null, error: { message: "falha de rede" } });
-    fireEvent.change(within(dlg).getByLabelText("Quem indicou"), { target: { value: "mar" } });
+    fireEvent.change(within(dlg).getByLabelText("Seller"), { target: { value: "mar" } });
     expect(await within(dlg).findByText(/Tentar de novo/)).toBeInTheDocument();
     handlers.admin_search_sellers = () => ({ data: sellers, error: null });
     fireEvent.click(within(dlg).getByRole("button", { name: "Tentar de novo" }));
     fireEvent.click(await within(dlg).findByRole("button", { name: /Marina Duarte/ }));
     handlers.admin_create_referral = () => ({ data: null, error: { message: "esse e-mail já tem uma indicação ativa" } });
     fireEvent.change(within(dlg).getByLabelText("E-mail do indicado"), { target: { value: "ana@exemplo.com" } });
-    fireEvent.change(within(dlg).getByLabelText("Motivo do registro"), { target: { value: "Combinado por mensagem" } });
+    fireEvent.change(within(dlg).getByLabelText("Motivo"), { target: { value: "Combinado por mensagem" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Registrar indicação" }));
     expect(await within(dlg).findByText(/já tem uma indicação ativa/)).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
@@ -460,6 +497,6 @@ describe("registrar indicação", () => {
     const dlg = await openCreate();
     await pickSeller(dlg);
     fireEvent.click(within(dlg).getByRole("button", { name: "Trocar" }));
-    expect((within(dlg).getByLabelText("Quem indicou") as HTMLInputElement).value).toBe("");
+    expect((within(dlg).getByLabelText("Seller") as HTMLInputElement).value).toBe("");
   });
 });

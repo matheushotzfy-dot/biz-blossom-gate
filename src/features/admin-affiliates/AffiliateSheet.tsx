@@ -1,176 +1,176 @@
-import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Handshake, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Copy, Mail, PauseCircle, PlayCircle, UserRound } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { DialogBody, DialogFoot, DialogHead, dialogBox } from "@/components/seller-ui/form";
-import { dateLabel } from "@/features/admin-disputes/disputesModel";
-import { brl } from "@/features/admin-finance/types";
-import { Block, Figure, ToneTag } from "@/features/admin-products/parts";
-import { friendlyError } from "@/lib/friendlyError";
-import { HoldDialog, type HoldTarget } from "./HoldDialog";
+import { copyText } from "@/components/seller-ui/copy";
 import {
-  affiliateState, conversionLabel, dayLabel, historyLabel, linkState, parseAffiliateDetail, pctLabel, saleStatus, type AffiliateDetail, type AffiliateItem, type LinkRow,
+  AdminButton, DetailSheet, ErrorState, InfoList, Notice, RowMenu, SheetSection, SkeletonRows, StatusBadge, count, money, useLastValue,
+  type InfoItem, type RowMenuItem,
+} from "@/features/admin-ui";
+import { fmtDateTime } from "@/features/admin-finance/format";
+import { SellerSheet } from "@/features/admin-finance/SellerSheet";
+import { ReasonDialog } from "@/features/admin-settings/ReasonDialog";
+import { HistoryLog, SheetList, SheetRow } from "@/features/admin-crescimento/parts";
+import { dayOf, kitTone, niceError, plural } from "@/features/admin-crescimento/shared";
+import {
+  HOLD_PRESETS, affiliateState, conversionLabel, historyLabel, holdCopy, linkIneffective, linkState, parseAffiliateDetail, pctLabel, saleStatus,
+  type AffiliateDetail, type AffiliateItem, type LinkRow,
 } from "./affiliatesModel";
 
-const int = (v: number) => v.toLocaleString("pt-BR");
+/** `link` nulo = todos os links do afiliado. */
+interface HoldTarget { link: { id: string; label: string } | null; hold: boolean }
 
-/** Raio-X do afiliado: links, vendas, comissão e a ação de pausar ou liberar (tudo ou um link). */
-export function AffiliateSheet({ id, seed, onClose }: { id: string | null; seed: AffiliateItem | null; onClose: () => void }) {
-  // guarda o último afiliado para o texto não sumir durante a animação de fechar
-  const [last, setLast] = useState<{ id: string; seed: AffiliateItem | null } | null>(id ? { id, seed } : null);
-  useEffect(() => { if (id) setLast({ id, seed }); }, [id, seed]);
-  const cur = id ? { id, seed } : last;
-  return (
-    <Dialog open={!!id} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className={dialogBox("xl")}>{cur && <SheetBody key={cur.id} id={cur.id} seed={cur.seed} onClose={onClose} />}</DialogContent>
-    </Dialog>
-  );
-}
-
-function SheetBody({ id, seed, onClose }: { id: string; seed: AffiliateItem | null; onClose: () => void }) {
+/** Ficha do afiliado: resultado, links (com a pausa de cada um), vendas e histórico. A ação principal é pausar ou liberar. */
+export function AffiliateSheet({ affiliate, onClose }: { affiliate: AffiliateItem | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const seed = useLastValue(affiliate);
+  const id = seed?.user_id ?? null;
   const [hold, setHold] = useState<HoldTarget | null>(null);
+  const shownHold = useLastValue(hold);
+  const [sellerOf, setSellerOf] = useState<string | null>(null);
+
   const q = useQuery({
     queryKey: ["admin-affiliate-detail", id],
+    enabled: !!id,
     queryFn: async () => {
       const { data, error } = await supabase.rpc("get_admin_affiliate_detail" as never, { _user_id: id } as never);
       if (error) throw error;
       return parseAffiliateDetail(data);
     },
   });
-  const d = q.data;
-  const name = d?.affiliate.name ?? seed?.name ?? "Afiliado";
-  const st = d ? affiliateState(d.stats) : seed ? affiliateState(seed) : null;
-  const anyHeld = (d?.stats.links_held ?? 0) > 0;
+  if (!seed || !id) return null;
+  const d = q.data && q.data.affiliate.user_id === id ? q.data : null;
+  const name = d?.affiliate.name ?? seed.name;
+  const email = d?.affiliate.email ?? seed.email;
+  const st = affiliateState(d?.stats ?? seed);
   const canHold = !!d && d.links.some((l) => !l.hold_at);
+  const anyHeld = !!d && d.links.some((l) => !!l.hold_at);
 
-  const holdAll = (h: boolean) => setHold({ affiliate: { id, name }, link: null, hold: h });
-  const holdLink = (l: LinkRow, h: boolean) => setHold({ affiliate: { id, name }, link: { id: l.id, label: l.product_name ?? "Produto" }, hold: h });
+  const copy = shownHold ? holdCopy(shownHold.hold, !!shownHold.link) : null;
+  const menu: RowMenuItem[] = [
+    ...(email ? [{ label: "Copiar e-mail", icon: Mail, onSelect: () => { void copyText(email, "E-mail copiado"); } }] : []),
+    { label: "Copiar código da conta", icon: Copy, onSelect: () => { void copyText(id, "Código copiado"); } },
+  ];
+
+  const footer = d && (canHold || anyHeld) ? <>
+    {canHold && <AdminButton variant="danger" icon={PauseCircle} onClick={() => setHold({ link: null, hold: true })}>{anyHeld ? "Pausar os outros links" : "Pausar afiliado"}</AdminButton>}
+    {anyHeld && <AdminButton variant="primary" icon={PlayCircle} onClick={() => setHold({ link: null, hold: false })}>Liberar afiliado</AdminButton>}
+  </> : undefined;
 
   return (
     <>
-      <DialogHead icon={<Handshake className="h-5 w-5" />} title={name} subtitle={d?.affiliate.email ?? seed?.email ?? "Afiliado"} aside={st ? <ToneTag tone={st.tone}>{st.label}</ToneTag> : undefined} />
-      <div className="flex min-h-0 flex-1 flex-col">
-        <DialogBody>
-          {q.isPending ? <p className="flex items-center gap-2 py-8 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando o raio-X do afiliado…</p>
-            : q.isError || !d ? (
-              <p role="alert" className="py-6 text-[14px] font-medium text-destructive">
-                {friendlyError(q.error, "Não foi possível carregar o afiliado.")} <button type="button" className="underline" onClick={() => void q.refetch()}>Tentar de novo</button>
-              </p>
-            ) : <Detail d={d} onHoldLink={holdLink} />}
-        </DialogBody>
-        <DialogFoot>
-          <button type="button" className="vp-ghost !h-12 justify-center" onClick={onClose}>Fechar</button>
-          {canHold && <button type="button" onClick={() => holdAll(true)} className="vp-ghost !h-12 justify-center !text-destructive">Pausar afiliado</button>}
-          {anyHeld && <button type="button" onClick={() => holdAll(false)} className="vp-cta !h-12 justify-center sm:min-w-[150px]">Liberar afiliado</button>}
-        </DialogFoot>
-      </div>
-      <HoldDialog target={hold} onClose={() => setHold(null)} />
+      <DetailSheet open={!!affiliate} onClose={onClose} wide title={name} subtitle={email ?? "Afiliado sem e-mail"}
+        badge={{ tone: kitTone(st.tone), label: st.label }} menu={<RowMenu items={menu} label="Mais ações do afiliado" />} footer={footer}>
+        {q.isError && !d ? (
+          <div className="cr-gap"><ErrorState title="Não foi possível abrir este afiliado." text={niceError(q.error, "Tente de novo em instantes.")} onRetry={() => void q.refetch()} retrying={q.isFetching} /></div>
+        ) : !d ? (
+          <div className="cr-gap"><SkeletonRows rows={6} label="Carregando a ficha do afiliado" /></div>
+        ) : (
+          <Detail d={d} onHoldLink={(l, h) => setHold({ link: { id: l.id, label: l.product_name ?? "Produto sem nome" }, hold: h })} onSeller={setSellerOf} />
+        )}
+      </DetailSheet>
+
+      <ReasonDialog open={!!hold} onClose={() => setHold(null)}
+        icon={shownHold?.hold ? <PauseCircle className="h-5 w-5" /> : <PlayCircle className="h-5 w-5" />}
+        title={copy ? `${copy.label}?` : ""} subtitle={shownHold?.link ? `${shownHold.link.label}, de ${name}` : name}
+        confirmLabel={copy?.label ?? ""} danger={!!shownHold?.hold} reason="required" presets={shownHold?.hold ? HOLD_PRESETS : []}
+        confirmText={copy && shownHold ? `${copy.label}: ${shownHold.link ? `${shownHold.link.label}, de ${name}` : name}. ${copy.effect}` : ""}
+        onSubmit={async (reason) => {
+          if (!shownHold || !copy) return;
+          const { error } = await supabase.rpc("admin_set_affiliate_hold" as never, { _affiliate_user_id: id, _link_id: shownHold.link?.id ?? null, _hold: shownHold.hold, _reason: reason } as never);
+          if (error) throw error;
+          toast.success(copy.done);
+          void qc.invalidateQueries({ queryKey: ["admin-affiliates"] });
+          void qc.invalidateQueries({ queryKey: ["admin-affiliate-products"] });
+          void qc.invalidateQueries({ queryKey: ["admin-affiliate-detail", id] });
+        }}>
+        {copy && <p className="cr-effect">{copy.effect}{shownHold?.hold ? " O motivo que você escrever fica no histórico e o afiliado lê." : ""}</p>}
+      </ReasonDialog>
+
+      <SellerSheet userId={sellerOf} onClose={() => setSellerOf(null)} />
     </>
   );
 }
 
-/** Link que o checkout ignora hoje, mesmo estando "ativo" para o afiliado. */
-const ineffective = (l: LinkRow) => l.is_active && !l.hold_at && (l.product_deleted || l.product_status !== "active" || !l.product_open);
-
-function Detail({ d, onHoldLink }: { d: AffiliateDetail; onHoldLink: (l: LinkRow, hold: boolean) => void }) {
+function Detail({ d, onHoldLink, onSeller }: { d: AffiliateDetail; onHoldLink: (l: LinkRow, hold: boolean) => void; onSeller: (id: string) => void }) {
   const x = d.stats;
-  const heldLinks = d.links.filter((l) => l.hold_at);
-  const reason = heldLinks.find((l) => l.hold_reason)?.hold_reason ?? null;
-  const since = heldLinks.map((l) => l.hold_at).filter((v): v is string => !!v).sort()[0] ?? null;
+  const held = d.links.filter((l) => l.hold_at);
+  const reason = held.find((l) => l.hold_reason)?.hold_reason ?? null;
+  const since = held.map((l) => l.hold_at).filter((v): v is string => !!v).sort()[0] ?? null;
+
+  const result: InfoItem[] = [
+    { label: "Vendas pagas", value: `${count(x.sales)}, ${conversionLabel(x.sales, x.clicks)}` },
+    { label: "Vendido", value: money(x.revenue) },
+    { label: "Estornadas", value: `${plural(x.refunded, "venda", "vendas")}, ${money(x.reversed)} de comissão`, tone: "warn", hidden: x.refunded === 0 && x.reversed === 0 },
+    { label: "Cliques", value: count(x.clicks) },
+    { label: "Links no ar", value: `${count(x.links_active)} de ${count(x.links)}` },
+  ];
 
   return (
     <>
-      {heldLinks.length > 0 && (
-        <div className="rounded-[14px] bg-destructive/10 px-4 py-3 text-[14px] text-destructive">
-          <p className="font-semibold">
-            {heldLinks.length === d.links.length ? "Todos os links estão pausados" : `${int(heldLinks.length)} ${heldLinks.length === 1 ? "link pausado" : "links pausados"} pela equipe`}
-            {since ? ` desde ${dateLabel(since)}` : ""}. O afiliado não reativa e não cria link novo.
-          </p>
-          {reason && <p className="mt-0.5 whitespace-pre-wrap break-words font-medium">Motivo: {reason}</p>}
+      <div className="au-sheet-hero">
+        <div><p>Comissão líquida</p><b>{money(x.commission)}</b></div>
+        <p>{plural(x.sales, "venda paga", "vendas pagas")}, {money(x.revenue)} vendidos</p>
+      </div>
+
+      {held.length > 0 && (
+        <div className="cr-gap">
+          <Notice tone="bad" details={reason ? <>Motivo: {reason}</> : undefined}>
+            {held.length === d.links.length ? "Todos os links estão pausados pela equipe" : `${plural(held.length, "link pausado", "links pausados")} pela equipe`}
+            {since ? ` desde ${fmtDateTime(since)}` : ""}. O afiliado não reativa nem cria link novo.
+          </Notice>
         </div>
       )}
 
-      <Block title="Resultado" aside="vendas pagas, sem simuladas">
-        <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2.5 md:grid-cols-[repeat(4,minmax(0,1fr))]">
-          <Figure label="Vendas pagas" value={int(x.sales)} sub={conversionLabel(x.sales, x.clicks)} />
-          <Figure label="Vendido" value={brl(x.revenue)} sub="valor bruto" />
-          <Figure label="Comissão" value={brl(x.commission)} sub={x.reversed > 0 ? `${brl(x.reversed)} estornados` : "já descontado o estorno"} />
-          <Figure label="Cliques" value={int(x.clicks)} sub={`${int(x.links_active)} de ${int(x.links)} ${x.links === 1 ? "link no ar" : "links no ar"}`} />
-        </div>
-        <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">
-          A comissão cai no saldo do afiliado assim que a venda é paga. Reembolso total ou chargeback estornam; reembolso parcial ainda não reduz a comissão.
-          {x.refunded > 0 && ` ${int(x.refunded)} ${x.refunded === 1 ? "venda foi estornada" : "vendas foram estornadas"}.`}
-        </p>
-      </Block>
+      <SheetSection title="Resultado" description="Vendas pagas, sem simuladas. A comissão entra no saldo do afiliado quando a venda é paga; reembolso total ou chargeback estornam, reembolso parcial não reduz.">
+        <InfoList items={result} />
+      </SheetSection>
 
-      <Block title="Links" aside={d.links.length === 0 ? undefined : `${int(d.links.length)} ${d.links.length === 1 ? "link" : "links"}`}>
-        {d.links.length === 0 ? <p className="text-[13.5px] text-muted-foreground">Este afiliado ainda não criou nenhum link.</p> : (
-          <ul className="divide-y divide-border/50 overflow-hidden rounded-[14px] bg-muted/30">
+      <SheetSection title={`Links (${count(d.links.length)})`}>
+        {d.links.length === 0 ? <p className="cr-none">Este afiliado ainda não criou nenhum link.</p> : (
+          <SheetList label="Links do afiliado">
             {d.links.map((l) => {
               const ls = linkState(l);
+              const product = l.product_name ?? "Produto sem nome";
+              const items: RowMenuItem[] = [
+                l.hold_at
+                  ? { label: "Liberar este link", icon: PlayCircle, onSelect: () => onHoldLink(l, false) }
+                  : { label: "Pausar este link", icon: PauseCircle, danger: true, onSelect: () => onHoldLink(l, true) },
+                ...(l.slug ? [{ label: "Copiar código do link", icon: Copy, separatorBefore: true, onSelect: () => { void copyText(l.slug, "Código do link copiado"); } }] : []),
+                ...(l.seller_user_id ? [{ label: "Abrir a ficha do seller", icon: UserRound, onSelect: () => onSeller(l.seller_user_id) }] : []),
+              ];
               return (
-                <li key={l.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 text-[14px]">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-foreground">{l.product_name ?? "Produto sem nome"}{l.product_deleted ? " (apagado)" : ""}</span>
-                    <span className="block truncate text-[12.5px] text-muted-foreground">
-                      {l.seller_name}, comissão {pctLabel(l.commission_pct)}, {int(l.clicks)} {l.clicks === 1 ? "clique" : "cliques"}, {int(l.sales)} {l.sales === 1 ? "venda" : "vendas"} ({brl(l.commission)})
-                    </span>
-                    {ineffective(l) && <span className="block text-[12.5px] font-medium text-warning">O afiliado vê o link no ar, mas o checkout não paga comissão por ele.</span>}
-                    {l.hold_reason && <span className="block text-[12.5px] text-muted-foreground">Motivo: {l.hold_reason}</span>}
-                  </span>
-                  <span className="flex items-center gap-2">
-                    <ToneTag tone={ls.tone}>{ls.label}</ToneTag>
-                    <button type="button" onClick={() => onHoldLink(l, !l.hold_at)} aria-label={`${l.hold_at ? "Liberar" : "Pausar"} o link de ${l.product_name ?? "produto"}`}
-                      className={l.hold_at ? "vp-cta !h-9 !px-3.5 text-[13px]" : "vp-ghost !h-9 !px-3.5 text-[13px] !text-destructive"}>
-                      {l.hold_at ? "Liberar" : "Pausar"}
-                    </button>
-                  </span>
-                </li>
+                <SheetRow key={l.id}
+                  title={`${product}${l.product_deleted ? " (apagado)" : ""}`}
+                  sub={`${l.seller_name}, comissão ${pctLabel(l.commission_pct)}, ${plural(l.clicks, "clique", "cliques")}, ${plural(l.sales, "venda", "vendas")}${l.slug ? `, código ${l.slug}` : ""}`}
+                  note={linkIneffective(l) ? "O afiliado vê o link no ar, mas o checkout não paga comissão por ele." : l.hold_reason ? `Motivo: ${l.hold_reason}` : undefined}
+                  noteTone={linkIneffective(l) ? "warn" : undefined}
+                  side={<><StatusBadge tone={kitTone(ls.tone)}>{ls.label}</StatusBadge><span>{money(l.commission)}</span></>}
+                  tools={<RowMenu items={items} label={`Ações do link de ${product}`} />} />
               );
             })}
-          </ul>
+          </SheetList>
         )}
-      </Block>
+      </SheetSection>
 
-      <Block title="Últimas vendas" aside={d.sales.length >= 50 ? "50 mais recentes" : undefined}>
-        {d.sales.length === 0 ? <p className="text-[13.5px] text-muted-foreground">Nenhuma venda por este afiliado ainda.</p> : (
-          <ul className="divide-y divide-border/50 overflow-hidden rounded-[14px] bg-muted/30">
+      <SheetSection title="Últimas vendas" description={d.sales.length >= 50 ? "As 50 mais recentes." : undefined}>
+        {d.sales.length === 0 ? <p className="cr-none">Nenhuma venda por este afiliado ainda.</p> : (
+          <SheetList label="Últimas vendas do afiliado">
             {d.sales.map((t) => {
               const ss = saleStatus(t.status);
               return (
-                <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 text-[14px]">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-foreground">{t.product_name ?? "Produto sem nome"}</span>
-                    <span className="block truncate text-[12.5px] text-muted-foreground">{t.seller_name}</span>
-                  </span>
-                  <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-                    <ToneTag tone={ss.tone}>{ss.label}</ToneTag>
-                    <span className="tabular-nums text-foreground">{brl(t.sale_amount)}</span>
-                    <span className="tabular-nums">comissão {brl(t.commission_amount)}</span>
-                    <span>{dayLabel(t.created_at)}</span>
-                  </span>
-                </li>
+                <SheetRow key={t.id} title={t.product_name ?? "Produto sem nome"} sub={`${t.seller_name}, ${dayOf(t.created_at)}`}
+                  side={<><StatusBadge tone={kitTone(ss.tone)}>{ss.label}</StatusBadge><span>{money(t.sale_amount)}</span><small>comissão {money(t.commission_amount)}</small></>} />
               );
             })}
-          </ul>
+          </SheetList>
         )}
-      </Block>
+      </SheetSection>
 
-      <Block title="Histórico do afiliado">
-        {d.history.length === 0 ? <p className="text-[13.5px] text-muted-foreground">Nenhuma ação da equipe registrada.</p> : (
-          <ol className="space-y-3 border-l border-border pl-4">
-            {d.history.map((h) => (
-              <li key={h.id} className="relative">
-                <span aria-hidden className="absolute -left-[21px] top-[7px] h-2 w-2 rounded-full bg-primary" />
-                <p className="text-[13.5px] font-semibold text-foreground">{historyLabel(h.action, h.links)}</p>
-                <p className="text-[12.5px] text-muted-foreground">{dateLabel(h.created_at)}{h.admin_name ? `, ${h.admin_name}` : ""}</p>
-                {h.reason && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] text-foreground/85">{h.reason}</p>}
-              </li>
-            ))}
-          </ol>
-        )}
-      </Block>
+      <SheetSection title="Histórico da equipe">
+        <HistoryLog items={d.history.map((h) => ({ id: h.id, title: historyLabel(h.action, h.links), created_at: h.created_at, admin_name: h.admin_name, reason: h.reason }))} empty="Nenhuma ação da equipe registrada." />
+      </SheetSection>
     </>
   );
 }

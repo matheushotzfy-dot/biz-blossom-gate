@@ -128,13 +128,13 @@ export const OUTCOME: Record<Outcome, { cta: string; title: string; effect: stri
     presets: ["Pix manual feito", "Pagamento combinado com o seller"],
   },
   rejected: {
-    cta: "Recusar", title: "Recusar indicação",
+    cta: "Recusar indicação", title: "Recusar indicação",
     effect: "A indicação é encerrada e não volta. O e-mail fica livre para outra indicação. O seller é avisado com o motivo.",
     hint: "O seller lê o motivo.",
     presets: ["Indicado nunca criou conta", "Indicação duplicada", "Conta do indicado já existia", "Suspeita de fraude"],
   },
   cancelled: {
-    cta: "Cancelar", title: "Cancelar indicação",
+    cta: "Cancelar indicação", title: "Cancelar indicação",
     effect: "A indicação é encerrada e não volta. O e-mail fica livre para outra indicação. O seller é avisado com o motivo.",
     hint: "O seller lê o motivo.",
     presets: ["Pedido do seller", "Registrada por engano"],

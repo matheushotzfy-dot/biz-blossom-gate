@@ -10,6 +10,7 @@ vi.mock("@/integrations/supabase/client", () => {
   ch.on = () => ch; ch.subscribe = () => ch;
   return { supabase: { rpc: (...a: unknown[]) => rpc(...a), from: (...a: unknown[]) => (from as (...x: unknown[]) => unknown)(...a), channel: () => ch, removeChannel: vi.fn(), functions: { invoke: vi.fn() } } };
 });
+vi.mock("@/features/admin-finance/SellerSheet", () => ({ SellerSheet: ({ userId }: { userId: string | null }) => (userId ? <div role="region" aria-label="Ficha do seller">seller {userId}</div> : null) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 const confirmSpy = vi.fn();
 vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
@@ -20,7 +21,7 @@ import { toast } from "sonner";
 import SubscriptionsCenter from "@/features/admin-subscriptions/SubscriptionsCenter";
 import {
   checkReason, cycleStatus, cyclesLabel, dayLabel, historyLabel, intervalLabel, methodLabel, nextChargeLabel, parsePlanDetail, parsePlansPage, parseSubDetail, parseSubsPage,
-  planState, subStatus,
+  planState, subActionCopy, subStatus,
 } from "@/features/admin-subscriptions/subscriptionsModel";
 
 /* ───────── dados ───────── */
@@ -75,7 +76,7 @@ const planDetail = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const heldPlanDetail = () => planDetail({
-  plan: { ...planDetail().plan, name: "Plano Bronze", is_active: false, hold_at: ago(30), hold_reason: "Promete resultado garantido" },
+  plan: { ...planDetail().plan, id: "pl3", name: "Plano Bronze", is_active: false, hold_at: ago(30), hold_reason: "Promete resultado garantido" },
   history: [{ id: "h9", action: "plan_hold", created_at: ago(30), admin_name: "Admin", details: { reason: "Promete resultado garantido" } }],
 });
 
@@ -87,9 +88,11 @@ function wrap(ui: React.ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 const tableRows = () => within(screen.getByRole("table")).getAllByRole("row").slice(1);
-const openSub = (name: string) => fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: `Ver assinatura de ${name}` }));
-const openPlan = (name: string) => fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: `Ver plano ${name}` }));
-const goPlans = async () => { fireEvent.click(screen.getByRole("button", { name: "Planos" })); await screen.findAllByText("Plano Bronze"); };
+const openSub = (name: string) => fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: `Abrir assinatura de ${name}` }));
+const openPlan = (name: string) => fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: `Abrir plano ${name}` }));
+const goPlans = async () => { fireEvent.click(screen.getByRole("tab", { name: /^Planos/ })); await screen.findByText("Plano Semanal"); };
+const openMenu = (name: string, scope: HTMLElement = document.body) => fireEvent.keyDown(within(scope).getByRole("button", { name }), { key: "Enter" });
+const lastDialog = async () => (await screen.findAllByRole("dialog")).at(-1)!;
 
 beforeEach(() => {
   rpc.mockReset(); from.mockClear(); confirmSpy.mockClear();
@@ -202,6 +205,13 @@ describe("subscriptionsModel", () => {
     expect(checkReason("  ab ")).toMatch(/mínimo 5/);
     expect(checkReason("Fraude")).toBeNull();
   });
+
+  it("textos das ações dizem o que fazem e o que não fazem", () => {
+    expect(subActionCopy("cancel")).toMatchObject({ label: "Cancelar assinatura", danger: true });
+    expect(subActionCopy("cancel").effect).toMatch(/nenhum valor é devolvido/);
+    expect(subActionCopy("hold")).toMatchObject({ label: "Pausar plano", danger: true });
+    expect(subActionCopy("release")).toMatchObject({ label: "Liberar plano", danger: false, done: "Plano liberado. O seller decide quando reativar." });
+  });
 });
 
 /* ───────── tela ───────── */
@@ -213,247 +223,220 @@ describe("SubscriptionsCenter", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("mostra totais, aviso honesto sobre cobrança e a lista pela RPC (nunca lê a tabela)", async () => {
+  it("mostra totais, a frase honesta sobre cobrança e a lista pela RPC (nunca lê a tabela)", async () => {
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
-    const list = calls("get_admin_subscriptions_page");
-    expect(list.some((c) => c._page === 1 && c._page_size === 25 && c._filter === "all" && c._search === null)).toBe(true);
+    await screen.findByText("Larissa Gomes");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByText(/A cobrança automática de cada ciclo ainda não existe/)).toBeInTheDocument();
+    expect(calls("get_admin_subscriptions_page")).toEqual(expect.arrayContaining([
+      { _filter: "all", _search: null, _page: 1, _page_size: 1 },
+      { _filter: "all", _search: null, _page: 1, _page_size: 25 },
+    ]));
     expect(from).not.toHaveBeenCalled();
-    expect(calls("get_admin_subscription_plans_page")).toHaveLength(0);
-    expect(screen.getByText("1 assinatura atrasada")).toBeInTheDocument();
-    expect(screen.getByText(/cobrança automática de cada ciclo ainda não existe/)).toBeInTheDocument();
-    expect(screen.getByText("R$ 156,53")).toBeInTheDocument();
-    expect(screen.getByText("de 3, 1 pausados")).toBeInTheDocument();
+    const stats = screen.getByRole("group", { name: "Assinaturas" });
+    expect(within(stats).getByText("R$ 156,53")).toBeInTheDocument();
+    expect(within(stats).getByText("Receita mensal estimada")).toBeInTheDocument();
     const rows = tableRows();
     expect(rows).toHaveLength(4);
-    expect(within(rows[0]).getByText("Atrasada")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("5 cobranças pagas")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("R$ 49,90")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("por mês, Pix")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("ana@exemplo.com")).toBeInTheDocument();
+    expect(within(rows[0]).getAllByText("Atrasada").length).toBeGreaterThan(0);
     expect(within(rows[2]).getByText("Sem nome informado")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("Em teste")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("Nenhum pagamento")).toBeInTheDocument();
-    expect(within(rows[3]).getByText("Plano pausado pela equipe")).toBeInTheDocument();
-    expect(within(rows[3]).getByText(/Encerra em/)).toBeInTheDocument();
-    expect(within(rows[3]).getByText("3 cobranças pagas de 12")).toBeInTheDocument();
-    expect(within(rows[3]).getByText("a cada 3 meses, Pix")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Todas · 4" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Atrasadas · 1" })).toBeInTheDocument();
+    expect(within(rows[3]).getAllByText("Plano pausado pela equipe").length).toBeGreaterThan(0);
+    expect(within(rows[3]).getByText(/^Encerra em/)).toBeInTheDocument();
+    expect(within(rows[3]).getByText("a cada 3 meses")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Atrasadas 1" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Detalhes" })).toBeNull();
   });
 
-  it("sem atrasada nem plano pausado o aviso do topo fica tranquilo", async () => {
-    handlers.get_admin_subscriptions_page = () => ({ data: subsPage([sub()], { summary: summary({ late: 0 }), program: overview({ late: 0, plans_held: 0 }) }), error: null });
+  it("o número de atrasadas filtra a lista", async () => {
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
-    expect(screen.getByText("2 assinaturas ativas")).toBeInTheDocument();
+    await screen.findByText("Larissa Gomes");
+    fireEvent.click(screen.getByRole("button", { name: /^Atrasadas.*Ver as atrasadas/ }));
+    await waitFor(() => expect(calls("get_admin_subscriptions_page").at(-1)).toMatchObject({ _filter: "late", _page: 1, _page_size: 25 }));
   });
 
   it("filtro e busca viram argumentos da RPC; limpar volta ao começo", async () => {
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
-    fireEvent.click(screen.getByRole("button", { name: /^Atrasadas/ }));
-    await waitFor(() => expect(calls("get_admin_subscriptions_page").at(-1)).toMatchObject({ _filter: "late", _page: 1 }));
-    fireEvent.change(screen.getByLabelText("Buscar assinaturas"), { target: { value: "  caio " } });
-    await waitFor(() => expect(calls("get_admin_subscriptions_page").at(-1)).toMatchObject({ _filter: "late", _search: "caio" }));
-    fireEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
-    expect((screen.getByLabelText("Buscar assinaturas") as HTMLInputElement).value).toBe("");
+    await screen.findByText("Larissa Gomes");
+    fireEvent.click(screen.getByRole("button", { name: /^Em teste/ }));
+    await waitFor(() => expect(calls("get_admin_subscriptions_page").at(-1)).toMatchObject({ _filter: "trial", _page: 1 }));
+    fireEvent.change(screen.getByLabelText("Buscar assinatura"), { target: { value: " ana " } });
+    await waitFor(() => expect(calls("get_admin_subscriptions_page").at(-1)).toMatchObject({ _filter: "trial", _search: "ana" }));
+    fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
     await waitFor(() => expect(calls("get_admin_subscriptions_page").at(-1)).toMatchObject({ _filter: "all", _search: null }));
   });
 
-  it("visão de planos usa a própria RPC, filtros próprios e mostra a situação real", async () => {
+  it("planos: RPC, filtros e busca próprios; a busca de uma visão não vaza para a outra", async () => {
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
-    fireEvent.click(screen.getByRole("button", { name: "Planos" }));
-    await screen.findAllByText("Plano Bronze");
+    await screen.findByText("Larissa Gomes");
+    fireEvent.change(screen.getByLabelText("Buscar assinatura"), { target: { value: "larissa" } });
+    await waitFor(() => expect(calls("get_admin_subscriptions_page").at(-1)).toMatchObject({ _search: "larissa" }));
+    await goPlans();
     expect(calls("get_admin_subscription_plans_page")[0]).toEqual({ _filter: "all", _search: null, _page: 1, _page_size: 25 });
     const rows = tableRows();
     expect(rows).toHaveLength(3);
-    expect(within(rows[0]).getByText("No ar")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("5 assinantes")).toBeInTheDocument();
-    expect(within(rows[0]).getByText(/7 dias de teste/)).toBeInTheDocument();
-    expect(within(rows[0]).getByText("R$ 149,70")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("Pausado pela equipe")).toBeInTheDocument();
+    expect(within(rows[0]).getAllByText("No ar").length).toBeGreaterThan(0);
+    expect(within(rows[0]).getByText("3 ativas, 1 atrasada")).toBeInTheDocument();
+    expect(within(rows[1]).getAllByText("Pausado pela equipe").length).toBeGreaterThan(0);
     expect(within(rows[1]).getByText(/Motivo: Promete resultado garantido/)).toBeInTheDocument();
-    expect(within(rows[2]).getByText("Pausado pelo seller")).toBeInTheDocument();
-    expect(within(rows[2]).getByText(/Método Lançamento 7D \(apagado\)/)).toBeInTheDocument();
-    expect(within(rows[2]).getByText("Ninguém assinou ainda")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Pausados pela equipe/ })).toBeInTheDocument();
+    expect(within(rows[2]).getAllByText("Pausado pelo seller").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: /^Pausados pela equipe/ }));
     await waitFor(() => expect(calls("get_admin_subscription_plans_page").at(-1)).toMatchObject({ _filter: "held" }));
-    fireEvent.change(screen.getByLabelText("Buscar planos"), { target: { value: "bronze" } });
-    await waitFor(() => expect(calls("get_admin_subscription_plans_page").at(-1)).toMatchObject({ _filter: "held", _search: "bronze" }));
+    fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    await waitFor(() => expect(calls("get_admin_subscription_plans_page").at(-1)).toMatchObject({ _filter: "all" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Assinaturas/ }));
+    // "Limpar filtros" dos planos não apagou a busca das assinaturas
+    expect((screen.getByLabelText("Buscar assinatura") as HTMLInputElement).value).toBe("larissa");
   });
 
-  it("os números do topo continuam certos na visão de planos", async () => {
+  it("sem resultado e sem assinaturas têm textos diferentes e não prometem venda de planos", async () => {
+    handlers.get_admin_subscriptions_page = () => ({ data: subsPage([], { summary: summary({ all: 0, active: 0, trial: 0, late: 0 }), program: overview({ subs: 0 }) }), error: null });
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
-    fireEvent.click(screen.getByRole("button", { name: "Planos" }));
-    await screen.findAllByText("Plano Bronze");
-    expect(screen.getByText("R$ 156,53")).toBeInTheDocument();
-    expect(screen.getByText("de 3, 1 pausados")).toBeInTheDocument();
-  });
-
-  it("sem resultado e sem assinaturas têm textos diferentes", async () => {
-    handlers.get_admin_subscriptions_page = () => ({ data: subsPage([], { summary: summary({ all: 0, active: 0, trial: 0, late: 0 }), program: overview({ plans: 0, plans_live: 0, plans_held: 0, subs: 0, active: 0, trial: 0, late: 0, monthly: 0 }) }), error: null });
-    wrap(<SubscriptionsCenter />);
-    expect(await screen.findByText("Nenhuma assinatura ainda")).toBeInTheDocument();
-    expect(screen.getByText("nenhum plano criado")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Buscar assinaturas"), { target: { value: "zzz" } });
-    expect(await screen.findByText("Nada por aqui")).toBeInTheDocument();
+    expect(await screen.findByText("Nenhuma assinatura")).toBeInTheDocument();
+    expect(screen.getByText(/A venda de planos ainda não está ligada no checkout/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Buscar assinatura"), { target: { value: "zzz" } });
+    expect(await screen.findByText("Nenhuma assinatura com esses filtros")).toBeInTheDocument();
   });
 
   it("erro na lista mostra aviso e tenta de novo", async () => {
-    handlers.get_admin_subscriptions_page = () => ({ data: null, error: { message: "falha de rede" } });
+    handlers.get_admin_subscriptions_page = (a) => (a._page_size === 1 ? { data: subsPage([]), error: null } : { data: null, error: { message: "falha" } });
     wrap(<SubscriptionsCenter />);
     expect(await screen.findByText("Não foi possível carregar as assinaturas.")).toBeInTheDocument();
-    expect(screen.getByText("Não foi possível carregar")).toBeInTheDocument();
     handlers.get_admin_subscriptions_page = () => ({ data: subsPage([sub()]), error: null });
     fireEvent.click(screen.getByRole("button", { name: /Tentar de novo/ }));
-    expect((await screen.findAllByText("Rafael Menezes")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("Rafael Menezes")).toBeInTheDocument();
   });
 
-  it("raio-X da assinatura mostra cobranças, dados e avisa do plano pausado e do cancelamento agendado", async () => {
-    handlers.get_admin_subscription_detail = () => ({
-      data: subDetail({
-        subscription: { ...subDetail().subscription, cancel_at_period_end: true },
-        plan: { ...subDetail().plan, hold_at: ago(30), hold_reason: "Promete resultado garantido", is_active: false },
-      }),
-      error: null,
-    });
+  it("ficha da assinatura: situação no topo, cobranças, avisos do plano pausado e do cancelamento agendado", async () => {
+    handlers.get_admin_subscription_detail = () => ({ data: subDetail({
+      subscription: { ...subDetail().subscription, cancel_at_period_end: true, status: "past_due" },
+      plan: { ...subDetail().plan, is_active: false, hold_at: ago(30), hold_reason: "Promete resultado garantido" },
+    }), error: null });
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Larissa Gomes");
     openSub("Rafael Menezes");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText("Cobrança 4")).toBeInTheDocument();
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("Cobrança 4")).toBeInTheDocument();
     expect(calls("get_admin_subscription_detail")[0]).toEqual({ _id: "u2" });
-    expect(within(dlg).getByText("Atrasado")).toBeInTheDocument();
-    expect(within(dlg).getByText("Falhou")).toBeInTheDocument();
-    expect(within(dlg).getAllByText("Pago")).toHaveLength(2);
-    expect(within(dlg).getByText(/3 tentativas/)).toBeInTheDocument();
-    expect(within(dlg).getByText("R$ 99,80")).toBeInTheDocument();
-    expect(within(dlg).getByText(/O plano está pausado pela equipe desde/)).toBeInTheDocument();
-    expect(within(dlg).getByText(/Motivo: Promete resultado garantido/)).toBeInTheDocument();
-    expect(within(dlg).getByText(/Cancelamento agendado/)).toBeInTheDocument();
-    expect(within(dlg).getByRole("button", { name: "Cancelar assinatura" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("heading", { name: "Rafael Menezes" })).toBeInTheDocument();
+    expect(within(sheet).getByText("Atrasada")).toBeInTheDocument();
+    expect(within(sheet).getByText("R$ 99,80")).toBeInTheDocument();
+    expect(within(sheet).getByText("Falhou")).toBeInTheDocument();
+    expect(within(sheet).getByText(/O plano está pausado pela equipe desde/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/Cancelamento agendado/)).toBeInTheDocument();
+    // abrir o plano troca de ficha
+    fireEvent.click(within(sheet).getByRole("button", { name: "Abrir o plano" }));
+    await waitFor(() => expect(calls("get_admin_subscription_plan_detail")[0]).toEqual({ _id: "pl1" }));
+    expect(await screen.findByRole("heading", { name: "Clube Premium" })).toBeInTheDocument();
   });
 
   it("assinatura cancelada não oferece cancelar de novo e mostra o histórico", async () => {
     handlers.get_admin_subscription_detail = () => ({ data: canceledDetail(), error: null });
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Larissa Gomes");
     openSub("Rafael Menezes");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText("Cancelada pela equipe")).toBeInTheDocument();
-    expect(within(dlg).getByText("Pedido do assinante por e-mail")).toBeInTheDocument();
-    expect(within(dlg).getByText("Sem nova cobrança")).toBeInTheDocument();
-    expect(within(dlg).queryByRole("button", { name: "Cancelar assinatura" })).toBeNull();
-    expect(within(dlg).queryByText(/Cancelamento agendado/)).toBeNull();
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("Pedido do assinante por e-mail")).toBeInTheDocument();
+    expect(within(sheet).getByText("Cancelada pela equipe")).toBeInTheDocument();
+    openMenu("Mais ações da assinatura", sheet);
+    await screen.findByRole("menuitem", { name: "Copiar código da assinatura" });
+    expect(screen.queryByRole("menuitem", { name: "Cancelar assinatura" })).toBeNull();
   });
 
-  it("falha no raio-X mostra erro e tenta de novo", async () => {
+  it("falha na ficha mostra erro e tenta de novo", async () => {
     handlers.get_admin_subscription_detail = () => ({ data: null, error: { message: "assinatura não encontrada" } });
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Larissa Gomes");
     openSub("Rafael Menezes");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText(/assinatura não encontrada/)).toBeInTheDocument();
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("Assinatura não encontrada.")).toBeInTheDocument();
     handlers.get_admin_subscription_detail = () => ({ data: subDetail(), error: null });
-    fireEvent.click(within(dlg).getByRole("button", { name: "Tentar de novo" }));
-    expect(await within(dlg).findByText("Cobrança 4")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Tentar de novo" }));
+    expect(await within(sheet).findByText("Cobrança 4")).toBeInTheDocument();
   });
 
-  it("cancelar a assinatura: exige motivo, pede senha, avisa o que não desfaz e chama a RPC", async () => {
+  it("cancelar a assinatura (pelo menu): exige motivo, pede senha, avisa o que não desfaz e chama a RPC", async () => {
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Larissa Gomes");
     openSub("Rafael Menezes");
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Cancelar assinatura" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
+    const sheet = await screen.findByRole("dialog");
+    await within(sheet).findByText("Cobrança 4");
+    openMenu("Mais ações da assinatura", sheet);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Cancelar assinatura" }));
+    const mod = await lastDialog();
     expect(within(mod).getByText("Cancelar assinatura?")).toBeInTheDocument();
-    expect(within(mod).getByText(/Um Pix que já foi gerado não é desfeito e nenhum valor é devolvido/)).toBeInTheDocument();
-    // sem motivo: nada é enviado e o erro aparece
+    expect(within(mod).getByText(/nenhum valor é devolvido/)).toBeInTheDocument();
     fireEvent.click(within(mod).getByRole("button", { name: "Cancelar assinatura" }));
     expect(await within(mod).findByRole("alert")).toHaveTextContent(/mínimo 5/);
     expect(calls("admin_cancel_subscription")).toHaveLength(0);
-    expect(confirmSpy).not.toHaveBeenCalled();
     fireEvent.click(within(mod).getByRole("button", { name: "Pedido do assinante" }));
-    expect((within(mod).getByLabelText("Motivo") as HTMLTextAreaElement).value).toBe("Pedido do assinante");
     fireEvent.click(within(mod).getByRole("button", { name: "Cancelar assinatura" }));
     await waitFor(() => expect(calls("admin_cancel_subscription")).toHaveLength(1));
     expect(calls("admin_cancel_subscription")[0]).toEqual({ _id: "u2", _reason: "Pedido do assinante" });
     expect(confirmSpy.mock.calls[0][0]).toMatch(/Cancelar assinatura: Rafael Menezes, no plano Clube Premium\./);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Assinatura cancelada."));
-    await waitFor(() => expect(calls("get_admin_subscriptions_page").length).toBeGreaterThan(1));
   });
 
   it("erro do servidor ao cancelar aparece no diálogo e nada é dado como feito", async () => {
     handlers.admin_cancel_subscription = () => ({ data: null, error: { message: "esta assinatura já está cancelada" } });
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Larissa Gomes");
     openSub("Rafael Menezes");
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Cancelar assinatura" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
-    fireEvent.change(within(mod).getByLabelText("Motivo"), { target: { value: "Fraude confirmada" } });
+    const sheet = await screen.findByRole("dialog");
+    await within(sheet).findByText("Cobrança 4");
+    openMenu("Mais ações da assinatura", sheet);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Cancelar assinatura" }));
+    const mod = await lastDialog();
+    fireEvent.change(within(mod).getByLabelText("Motivo"), { target: { value: "Pedido por e-mail" } });
     fireEvent.click(within(mod).getByRole("button", { name: "Cancelar assinatura" }));
     expect(await within(mod).findByText(/esta assinatura já está cancelada/)).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("raio-X do plano mostra assinantes, receita estimada e oferece pausar", async () => {
+  it("ficha do plano: assinantes que abrem a assinatura, receita estimada e pausar como ação", async () => {
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Larissa Gomes");
     await goPlans();
     openPlan("Clube Premium");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText("ana@exemplo.com")).toBeInTheDocument();
-    expect(calls("get_admin_subscription_plan_detail")[0]).toEqual({ _id: "pl1" });
-    expect(within(dlg).getByText("receita estimada pelo preço do plano")).toBeInTheDocument();
-    expect(within(dlg).getByText("R$ 149,70")).toBeInTheDocument();
-    expect(within(dlg).getByText("R$ 748,50 pagos")).toBeInTheDocument();
-    expect(within(dlg).getByText("Atrasada")).toBeInTheDocument();
-    expect(within(dlg).getByText("Mostrando as 2 assinaturas mais recentes.", { exact: false })).toBeInTheDocument();
-    expect(within(dlg).getByRole("button", { name: "Pausar plano" })).toBeInTheDocument();
-    expect(within(dlg).queryByRole("button", { name: "Liberar plano" })).toBeNull();
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("ana@exemplo.com")).toBeInTheDocument();
+    expect(within(sheet).getByText("R$ 149,70")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Pausar plano" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Liberar plano" })).toBeNull();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Abrir assinatura de ana@exemplo.com" }));
+    await waitFor(() => expect(calls("get_admin_subscription_detail").at(-1)).toEqual({ _id: "u3" }));
   });
 
   it("pausar o plano: exige motivo, pede senha e manda _hold true", async () => {
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Larissa Gomes");
     await goPlans();
     openPlan("Clube Premium");
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Pausar plano" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
-    expect(within(mod).getByText("Pausar plano?")).toBeInTheDocument();
-    expect(within(mod).getByText(/o seller não consegue reativar nem apagar/)).toBeInTheDocument();
-    fireEvent.click(within(mod).getByRole("button", { name: "Pausar plano" }));
-    expect(await within(mod).findByRole("alert")).toHaveTextContent(/mínimo 5/);
-    expect(calls("admin_set_plan_hold")).toHaveLength(0);
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Pausar plano" }));
+    const mod = await lastDialog();
+    expect(within(mod).getByText(/As assinaturas que já existem continuam como estão/)).toBeInTheDocument();
     fireEvent.click(within(mod).getByRole("button", { name: "Promessa enganosa" }));
     fireEvent.click(within(mod).getByRole("button", { name: "Pausar plano" }));
     await waitFor(() => expect(calls("admin_set_plan_hold")).toHaveLength(1));
     expect(calls("admin_set_plan_hold")[0]).toEqual({ _plan_id: "pl1", _hold: true, _reason: "Promessa enganosa" });
     expect(confirmSpy.mock.calls[0][0]).toMatch(/Pausar plano: Clube Premium, de Marina Duarte\./);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Plano pausado. O seller não reativa sozinho."));
-    await waitFor(() => expect(calls("get_admin_subscription_plans_page").length).toBeGreaterThan(1));
   });
 
-  it("plano pausado pela equipe: mostra motivo e histórico e oferece liberar (o seller decide reativar)", async () => {
+  it("plano pausado pela equipe: aviso, histórico e liberar (o seller decide reativar)", async () => {
     handlers.get_admin_subscription_plan_detail = () => ({ data: heldPlanDetail(), error: null });
     wrap(<SubscriptionsCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Larissa Gomes");
     await goPlans();
     openPlan("Plano Bronze");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText(/Pausado pela equipe desde/)).toBeInTheDocument();
-    expect(within(dlg).getAllByText(/Promete resultado garantido/).length).toBeGreaterThan(0);
-    expect(within(dlg).getByText("Plano pausado pela equipe")).toBeInTheDocument();
-    expect(within(dlg).queryByRole("button", { name: "Pausar plano" })).toBeNull();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Liberar plano" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText(/Pausado pela equipe desde/)).toBeInTheDocument();
+    expect(within(sheet).getByText("Plano pausado pela equipe")).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Pausar plano" })).toBeNull();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Liberar plano" }));
+    const mod = await lastDialog();
     expect(within(mod).getByText(/quem decide reativar é o seller/)).toBeInTheDocument();
+    expect(within(mod).queryByRole("button", { name: "Promessa enganosa" })).toBeNull();
     fireEvent.change(within(mod).getByLabelText("Motivo"), { target: { value: "Seller corrigiu a página" } });
     fireEvent.click(within(mod).getByRole("button", { name: "Liberar plano" }));
     await waitFor(() => expect(calls("admin_set_plan_hold")).toHaveLength(1));

@@ -239,6 +239,26 @@ export function historyLabel(action: string): string {
   }
 }
 
+export type SubAction = "cancel" | "hold" | "release";
+
+/** Nome, efeito e aviso de sucesso de cada ação. Os textos dizem o que o servidor faz e o que ele NÃO faz. */
+export function subActionCopy(a: SubAction): { label: string; effect: string; done: string; danger: boolean } {
+  switch (a) {
+    case "cancel": return {
+      label: "Cancelar assinatura", danger: true, done: "Assinatura cancelada.",
+      effect: "A assinatura é encerrada e as cobranças futuras e atrasadas deixam de valer. Um Pix que já foi gerado não é desfeito e nenhum valor é devolvido. Não dá para reativar por aqui. O seller é avisado com o motivo; o assinante, se tiver conta, também é avisado, sem o motivo.",
+    };
+    case "hold": return {
+      label: "Pausar plano", danger: true, done: "Plano pausado. O seller não reativa sozinho.",
+      effect: "O plano sai do ar e o seller não consegue reativar nem apagar. As assinaturas que já existem continuam como estão. O seller vê o motivo.",
+    };
+    default: return {
+      label: "Liberar plano", danger: false, done: "Plano liberado. O seller decide quando reativar.",
+      effect: "O plano continua pausado: quem decide reativar é o seller. Ele recebe um aviso.",
+    };
+  }
+}
+
 export const HOLD_PRESETS = ["Promessa enganosa", "Cobrança indevida", "Plano duplicado", "Pedido do seller"];
 export const CANCEL_PRESETS = ["Pedido do assinante", "Fraude", "Cobrança indevida", "Plano pausado pela equipe"];
 export const REASON_MIN = 5;

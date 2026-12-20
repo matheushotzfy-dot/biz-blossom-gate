@@ -180,6 +180,26 @@ export function historyLabel(action: string, links: number | null = null): strin
   }
 }
 
+/** Nome, efeito e confirmação de pausar ou liberar (todos os links ou um). Os textos são o que o servidor faz. */
+export function holdCopy(hold: boolean, link: boolean): { label: string; effect: string; done: string } {
+  if (hold) {
+    return {
+      label: link ? "Pausar link" : "Pausar afiliado",
+      effect: `${link ? "O link deixa" : "Os links deixam"} de contar na hora: o checkout não atribui mais a venda e nenhuma comissão é paga, nem nas vendas que já estavam em andamento. O afiliado vê o motivo, não reativa e não cria link novo. O dono do produto é avisado, sem o motivo.`,
+      done: link ? "Link pausado. Ele já não conta vendas." : "Afiliado pausado. Os links já não contam vendas.",
+    };
+  }
+  return {
+    label: link ? "Liberar link" : "Liberar afiliado",
+    effect: `${link ? "O link continua pausado" : "Os links continuam pausados"}: quem decide reativar é o dono do produto. O afiliado e o dono recebem um aviso.`,
+    done: "Liberado. O dono do produto decide quando reativar.",
+  };
+}
+
+/** Link que o checkout ignora hoje, mesmo estando "ativo" para o afiliado. */
+export const linkIneffective = (l: Pick<LinkRow, "is_active" | "hold_at" | "product_deleted" | "product_status" | "product_open">) =>
+  l.is_active && !l.hold_at && (l.product_deleted || l.product_status !== "active" || !l.product_open);
+
 export const HOLD_PRESETS = ["Autoafiliação suspeita", "Venda com cartão de terceiros", "Muitos estornos", "Divulgação enganosa", "Pedido do seller"];
 export const REASON_MIN = 5;
 export const checkReason = (text: string) => (text.trim().length < REASON_MIN ? `Escreva o motivo (mínimo ${REASON_MIN} caracteres).` : null);

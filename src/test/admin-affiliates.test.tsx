@@ -10,6 +10,8 @@ vi.mock("@/integrations/supabase/client", () => {
   ch.on = () => ch; ch.subscribe = () => ch;
   return { supabase: { rpc: (...a: unknown[]) => rpc(...a), from: (...a: unknown[]) => (from as (...x: unknown[]) => unknown)(...a), channel: () => ch, removeChannel: vi.fn(), functions: { invoke: vi.fn() } } };
 });
+vi.mock("@/features/admin-finance/SellerSheet", () => ({ SellerSheet: ({ userId }: { userId: string | null }) => (userId ? <div role="region" aria-label="Ficha do seller">seller {userId}</div> : null) }));
+vi.mock("@/features/admin-products/ProductSheet", () => ({ ProductSheet: ({ id }: { id: string | null }) => (id ? <div role="region" aria-label="Ficha do produto">produto {id}</div> : null) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 const confirmSpy = vi.fn();
 vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
@@ -19,7 +21,7 @@ vi.mock("@/features/admin-finance/useSensitiveConfirm", () => ({
 import { toast } from "sonner";
 import AffiliatesCenter from "@/features/admin-affiliates/AffiliatesCenter";
 import {
-  affiliateState, checkReason, conversionLabel, dayLabel, historyLabel, linkState, parseAffiliateDetail, parseAffiliatesPage, parseProductsPage,
+  affiliateState, checkReason, conversionLabel, dayLabel, historyLabel, holdCopy, linkIneffective, linkState, parseAffiliateDetail, parseAffiliatesPage, parseProductsPage,
   pctLabel, productProgramState, refundAttention, saleStatus,
 } from "@/features/admin-affiliates/affiliatesModel";
 
@@ -69,7 +71,9 @@ function wrap(ui: React.ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 const tableRows = () => within(screen.getByRole("table")).getAllByRole("row").slice(1);
-const openRow = (name: string) => fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: `Ver ${name}` }));
+const openRow = (name: string) => fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: `Abrir afiliado ${name}` }));
+const openMenu = (name: string, scope: HTMLElement = document.body) => fireEvent.keyDown(within(scope).getByRole("button", { name }), { key: "Enter" });
+const lastDialog = async () => (await screen.findAllByRole("dialog")).at(-1)!;
 
 beforeEach(() => {
   rpc.mockReset(); from.mockClear(); confirmSpy.mockClear();
@@ -177,9 +181,27 @@ describe("affiliatesModel", () => {
     expect(checkReason("  ab ")).toMatch(/mínimo 5/);
     expect(checkReason("Autoafiliação")).toBeNull();
   });
+
+  it("textos de pausar e liberar dizem o que o servidor faz", () => {
+    expect(holdCopy(true, false).label).toBe("Pausar afiliado");
+    expect(holdCopy(true, true).label).toBe("Pausar link");
+    expect(holdCopy(true, true).effect).toMatch(/^O link deixa de contar/);
+    expect(holdCopy(false, false)).toMatchObject({ label: "Liberar afiliado", done: "Liberado. O dono do produto decide quando reativar." });
+    expect(holdCopy(false, true).effect).toMatch(/quem decide reativar é o dono do produto/);
+  });
+
+  it("link ativo que o checkout ignora", () => {
+    const base = { is_active: true, hold_at: null, product_deleted: false, product_status: "active", product_open: true };
+    expect(linkIneffective(base)).toBe(false);
+    expect(linkIneffective({ ...base, product_open: false })).toBe(true);
+    expect(linkIneffective({ ...base, product_status: "inactive" })).toBe(true);
+    expect(linkIneffective({ ...base, product_open: false, is_active: false })).toBe(false);
+    expect(linkIneffective({ ...base, product_open: false, hold_at: ago(1) })).toBe(false);
+  });
 });
 
 /* ───────── tela ───────── */
+
 
 describe("AffiliatesCenter", () => {
   it("quem não é admin vê o aviso e nada é consultado", () => {
@@ -188,73 +210,99 @@ describe("AffiliatesCenter", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("mostra totais, avisos e a lista pela RPC (nunca lê a tabela)", async () => {
+  it("mostra um título só, os totais e a lista pela RPC (nunca lê a tabela)", async () => {
     wrap(<AffiliatesCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Rafael Menezes");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(calls("get_admin_affiliates_page")[0]).toEqual({ _filter: "all", _search: null, _page: 1, _page_size: 25 });
     expect(calls("get_admin_affiliate_products_page")).toHaveLength(0);
     expect(from).not.toHaveBeenCalled();
-    expect(screen.getByText("1 link pausado pela equipe")).toBeInTheDocument();
+    const stats = screen.getByRole("group", { name: "Programa de afiliados" });
+    expect(within(stats).getByText("R$ 3.406,50")).toBeInTheDocument();
+    expect(within(stats).getByText(/266,20 estornados/)).toBeInTheDocument();
     const rows = tableRows();
     expect(rows).toHaveLength(3);
-    expect(within(rows[0]).getByText("58 vendas pagas")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("3 links no ar de 3")).toBeInTheDocument();
-    expect(within(rows[0]).getByText(/3,2% viraram venda/)).toBeInTheDocument();
-    expect(within(rows[1]).getByText("Pausado pela equipe")).toBeInTheDocument();
-    expect(within(rows[1]).getByText(/Motivo: Autoafiliação suspeita/)).toBeInTheDocument();
-    expect(within(rows[1]).getByText("5 de 14 vendas estornadas")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("58")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("3 de 3")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("3 produtos, 2 sellers")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("3,2% viraram venda")).toBeInTheDocument();
+    expect(within(rows[1]).getAllByText("Pausado pela equipe").length).toBeGreaterThan(0);
+    expect(within(rows[1]).getAllByText("5 de 14 vendas estornadas").length).toBeGreaterThan(0);
     expect(within(rows[2]).getByText("Sem e-mail")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("Nenhum link no ar")).toBeInTheDocument();
-    expect(within(rows[2]).getByText(/sem cliques ainda/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Todos · 3" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Pausados · 1" })).toBeInTheDocument();
+    expect(within(rows[2]).getAllByText("Nenhum link no ar").length).toBeGreaterThan(0);
+    expect(within(rows[2]).getByText("sem cliques ainda")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Todos 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pausados 1" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Afiliados 3" })).toHaveAttribute("aria-selected", "true");
+    // nenhum botão "Detalhes" repetido em cada linha
+    expect(screen.queryByRole("button", { name: "Detalhes" })).toBeNull();
   });
 
-  it("sem link pausado o aviso do topo fica tranquilo", async () => {
-    handlers.get_admin_affiliates_page = () => ({ data: pageOf([affiliate()], { summary: summary({ held: 0 }), program: program({ links_held: 0, links_active: 3 }) }), error: null });
+  it("o número de links pausados filtra a lista", async () => {
     wrap(<AffiliatesCenter />);
-    await screen.findAllByText("Rafael Menezes");
-    expect(screen.getByText("3 links no ar")).toBeInTheDocument();
+    await screen.findByText("Rafael Menezes");
+    fireEvent.click(screen.getByRole("button", { name: /Links pausados pela equipe/ }));
+    await waitFor(() => expect(calls("get_admin_affiliates_page").at(-1)).toMatchObject({ _filter: "held", _page: 1 }));
+    expect(screen.getByRole("button", { name: "Pausados 1" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("filtro e busca viram argumentos da RPC; limpar volta ao começo", async () => {
+  it("filtro e busca viram argumentos da RPC; a busca para em 120 caracteres; limpar volta ao começo", async () => {
     wrap(<AffiliatesCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Rafael Menezes");
     fireEvent.click(screen.getByRole("button", { name: /^Pausados/ }));
     await waitFor(() => expect(calls("get_admin_affiliates_page").at(-1)).toMatchObject({ _filter: "held", _page: 1 }));
-    fireEvent.change(screen.getByLabelText("Buscar afiliados"), { target: { value: "  caio " } });
+    fireEvent.change(screen.getByLabelText("Buscar afiliado"), { target: { value: "  caio " } });
     await waitFor(() => expect(calls("get_admin_affiliates_page").at(-1)).toMatchObject({ _filter: "held", _search: "caio" }));
-    fireEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
-    expect((screen.getByLabelText("Buscar afiliados") as HTMLInputElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Buscar afiliado"), { target: { value: "x".repeat(200) } });
+    expect((screen.getByLabelText("Buscar afiliado") as HTMLInputElement).value).toHaveLength(120);
+    fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    expect((screen.getByLabelText("Buscar afiliado") as HTMLInputElement).value).toBe("");
     await waitFor(() => expect(calls("get_admin_affiliates_page").at(-1)).toMatchObject({ _filter: "all", _search: null }));
   });
 
-  it("visão por produto usa a própria RPC e não tem filtro de situação", async () => {
+  it("por produto: RPC própria, busca própria e a linha abre a ficha do produto", async () => {
     wrap(<AffiliatesCenter />);
-    await screen.findAllByText("Rafael Menezes");
-    fireEvent.click(screen.getByRole("button", { name: "Produtos" }));
-    await screen.findAllByText("Método Lançamento 7D");
+    await screen.findByText("Rafael Menezes");
+    fireEvent.change(screen.getByLabelText("Buscar afiliado"), { target: { value: "rafael" } });
+    fireEvent.click(screen.getByRole("tab", { name: /Por produto/ }));
+    await screen.findByText("Método Lançamento 7D");
+    // a busca dos afiliados não vale para os produtos
     expect(calls("get_admin_affiliate_products_page")[0]).toEqual({ _search: null, _page: 1, _page_size: 25 });
     const rows = tableRows();
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]).getByText("Aberto a afiliados")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("3 afiliados")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("40 vendas pagas")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("Programa fechado")).toBeInTheDocument();
-    expect(within(rows[1]).getByText(/Comissão 45,5%/)).toBeInTheDocument();
+    expect(within(rows[0]).getAllByText("Aberto a afiliados").length).toBeGreaterThan(0);
+    expect(within(rows[0]).getByText("3 de 4 links no ar")).toBeInTheDocument();
+    expect(within(rows[1]).getAllByText("Programa fechado").length).toBeGreaterThan(0);
+    expect(within(rows[1]).getAllByText(/Comissão 45,5%/).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /^Com vendas/ })).toBeNull();
-    // não há ação por produto: só leitura
-    expect(within(screen.getByRole("table")).queryByRole("button")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Buscar produtos"), { target: { value: "caio" } });
+    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "Abrir produto Método Lançamento 7D" }));
+    expect(await screen.findByRole("region", { name: "Ficha do produto" })).toHaveTextContent("produto p1");
+    fireEvent.change(screen.getByLabelText("Buscar produto"), { target: { value: "caio" } });
     await waitFor(() => expect(calls("get_admin_affiliate_products_page").at(-1)).toMatchObject({ _search: "caio" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Afiliados/ }));
+    expect((screen.getByLabelText("Buscar afiliado") as HTMLInputElement).value).toBe("rafael");
   });
 
   it("sem resultado e sem afiliados têm textos diferentes", async () => {
     handlers.get_admin_affiliates_page = () => ({ data: pageOf([], { summary: summary({ all: 0, selling: 0, idle: 0, held: 0 }), program: program({ affiliates: 0, links: 0, links_active: 0, links_held: 0, clicks: 0, sales: 0, commission: 0, reversed: 0, revenue: 0 }) }), error: null });
     wrap(<AffiliatesCenter />);
     expect(await screen.findByText("Nenhum afiliado ainda")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Buscar afiliados"), { target: { value: "zzz" } });
-    expect(await screen.findByText("Nada por aqui")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Buscar afiliado"), { target: { value: "zzz" } });
+    expect(await screen.findByText("Nenhum afiliado com esses filtros")).toBeInTheDocument();
+  });
+
+  it("página que deixou de existir volta para a última página válida", async () => {
+    const many = Array.from({ length: 25 }, (_, i) => affiliate({ user_id: `a${i}`, name: `Afiliado ${i}` }));
+    handlers.get_admin_affiliates_page = (a) => (a._page === 1 ? { data: pageOf(many, { total: 26 }), error: null } : { data: pageOf([affiliate({ user_id: "z", name: "Último afiliado" })], { total: 26 }), error: null });
+    wrap(<AffiliatesCenter />);
+    await screen.findByText("Afiliado 0");
+    fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
+    await screen.findByText("Último afiliado");
+    // alguém pausou e o total encolheu: a página 2 volta vazia
+    handlers.get_admin_affiliates_page = (a) => (a._page === 1 ? { data: pageOf(many, { total: 25 }), error: null } : { data: pageOf([], { total: 25 }), error: null });
+    fireEvent.change(screen.getByLabelText("Buscar afiliado"), { target: { value: "afi" } });
+    await waitFor(() => expect(calls("get_admin_affiliates_page").at(-1)).toMatchObject({ _page: 1, _search: "afi" }));
+    expect(await screen.findByText("Afiliado 0")).toBeInTheDocument();
   });
 
   it("erro na lista mostra aviso e tenta de novo", async () => {
@@ -263,57 +311,59 @@ describe("AffiliatesCenter", () => {
     expect(await screen.findByText("Não foi possível carregar os afiliados.")).toBeInTheDocument();
     handlers.get_admin_affiliates_page = () => ({ data: pageOf([affiliate()]), error: null });
     fireEvent.click(screen.getByRole("button", { name: /Tentar de novo/ }));
-    expect((await screen.findAllByText("Rafael Menezes")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("Rafael Menezes")).toBeInTheDocument();
   });
 
-  it("raio-X mostra resultado, links (com o que não paga comissão), vendas e histórico", async () => {
+  it("ficha mostra situação, resultado, links (com o que não paga comissão), vendas e histórico", async () => {
     wrap(<AffiliatesCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Rafael Menezes");
     openRow("Rafael Menezes");
-    const dlg = await screen.findByRole("dialog");
-    expect((await within(dlg).findAllByText("Planilha de Anúncios")).length).toBeGreaterThan(0);
+    const sheet = await screen.findByRole("dialog");
+    expect((await within(sheet).findAllByText("Planilha de Anúncios")).length).toBeGreaterThan(0);
     expect(calls("get_admin_affiliate_detail")[0]).toEqual({ _user_id: "f1" });
-    expect(within(dlg).getByText(/118,20 estornados/)).toBeInTheDocument();
-    expect(within(dlg).getByText("No ar")).toBeInTheDocument();
-    expect(within(dlg).getByText("Programa fechado")).toBeInTheDocument();
-    expect(within(dlg).getAllByText(/o checkout não paga comissão por ele/)).toHaveLength(1);
-    expect(within(dlg).getByText("Paga")).toBeInTheDocument();
-    expect(within(dlg).getByText("Estornada")).toBeInTheDocument();
-    expect(within(dlg).getByText("Liberado para o seller reativar (1 link)")).toBeInTheDocument();
-    expect(within(dlg).getByText("Seller confirmou a venda")).toBeInTheDocument();
-    expect(within(dlg).getByText(/reembolso parcial ainda não reduz a comissão/)).toBeInTheDocument();
-    // sem link pausado: oferece pausar, não liberar
-    expect(within(dlg).getByRole("button", { name: "Pausar afiliado" })).toBeInTheDocument();
-    expect(within(dlg).queryByRole("button", { name: "Liberar afiliado" })).toBeNull();
+    expect(within(sheet).getByText("Link no ar")).toBeInTheDocument();
+    expect(within(sheet).getByText("R$ 3.140,50")).toBeInTheDocument();
+    expect(within(sheet).getByText("No ar")).toBeInTheDocument();
+    expect(within(sheet).getByText("Programa fechado")).toBeInTheDocument();
+    expect(within(sheet).getAllByText(/o checkout não paga comissão por ele/)).toHaveLength(1);
+    expect(within(sheet).getByText("Paga")).toBeInTheDocument();
+    expect(within(sheet).getByText("Estornada")).toBeInTheDocument();
+    expect(within(sheet).getByText("Liberado para o seller reativar (1 link)")).toBeInTheDocument();
+    expect(within(sheet).getByText("Seller confirmou a venda")).toBeInTheDocument();
+    expect(within(sheet).getByText(/reembolso parcial não reduz/)).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Pausar afiliado" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Liberar afiliado" })).toBeNull();
+    // o menu do link leva à ficha do seller dono do produto
+    openMenu("Ações do link de Planilha de Anúncios", sheet);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Abrir a ficha do seller" }));
+    expect(await screen.findByRole("region", { name: "Ficha do seller" })).toHaveTextContent("seller s1");
   });
 
-  it("falha no raio-X mostra erro e tenta de novo", async () => {
+  it("falha na ficha mostra erro e tenta de novo", async () => {
     handlers.get_admin_affiliate_detail = () => ({ data: null, error: { message: "afiliado não encontrado" } });
     wrap(<AffiliatesCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Rafael Menezes");
     openRow("Rafael Menezes");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText(/afiliado não encontrado/)).toBeInTheDocument();
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("Afiliado não encontrado.")).toBeInTheDocument();
     handlers.get_admin_affiliate_detail = () => ({ data: detail(), error: null });
-    fireEvent.click(within(dlg).getByRole("button", { name: "Tentar de novo" }));
-    expect(await within(dlg).findByText("Paga")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Tentar de novo" }));
+    expect(await within(sheet).findByText("Paga")).toBeInTheDocument();
   });
 
   it("pausar o afiliado: exige motivo, pede senha, chama a RPC para todos os links e avisa", async () => {
     wrap(<AffiliatesCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Rafael Menezes");
     openRow("Rafael Menezes");
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Pausar afiliado" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Pausar afiliado" }));
+    const mod = await lastDialog();
     expect(within(mod).getByText("Pausar afiliado?")).toBeInTheDocument();
     expect(within(mod).getByText(/nenhuma comissão é paga, nem nas vendas que já estavam em andamento/)).toBeInTheDocument();
-    // sem motivo: nada é enviado e o erro aparece
     fireEvent.click(within(mod).getByRole("button", { name: "Pausar afiliado" }));
     expect(await within(mod).findByRole("alert")).toHaveTextContent(/mínimo 5/);
     expect(calls("admin_set_affiliate_hold")).toHaveLength(0);
     expect(confirmSpy).not.toHaveBeenCalled();
-    // chip preenche o motivo
     fireEvent.click(within(mod).getByRole("button", { name: "Autoafiliação suspeita" }));
     expect((within(mod).getByLabelText("Motivo") as HTMLTextAreaElement).value).toBe("Autoafiliação suspeita");
     fireEvent.click(within(mod).getByRole("button", { name: "Pausar afiliado" }));
@@ -324,13 +374,15 @@ describe("AffiliatesCenter", () => {
     await waitFor(() => expect(calls("get_admin_affiliates_page").length).toBeGreaterThan(1));
   });
 
-  it("pausar só um link manda o id do link", async () => {
+  it("pausar só um link (pelo menu do link) manda o id do link", async () => {
     wrap(<AffiliatesCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Rafael Menezes");
     openRow("Rafael Menezes");
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Pausar o link de Planilha de Anúncios" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
+    const sheet = await screen.findByRole("dialog");
+    await within(sheet).findAllByText("Planilha de Anúncios");
+    openMenu("Ações do link de Planilha de Anúncios", sheet);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Pausar este link" }));
+    const mod = await lastDialog();
     expect(within(mod).getByText("Pausar link?")).toBeInTheDocument();
     fireEvent.change(within(mod).getByLabelText("Motivo"), { target: { value: "Divulgação enganosa" } });
     fireEvent.click(within(mod).getByRole("button", { name: "Pausar link" }));
@@ -340,17 +392,18 @@ describe("AffiliatesCenter", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Link pausado. Ele já não conta vendas."));
   });
 
-  it("afiliado pausado: mostra o motivo, só oferece liberar e libera com motivo", async () => {
+  it("afiliado pausado: mostra o aviso com o motivo, só oferece liberar e libera com motivo", async () => {
     handlers.get_admin_affiliate_detail = () => ({ data: heldDetail(), error: null });
     wrap(<AffiliatesCenter />);
-    await screen.findAllByText("Caio Teixeira");
+    await screen.findByText("Caio Teixeira");
     openRow("Caio Teixeira");
-    const dlg = await screen.findByRole("dialog");
-    expect(await within(dlg).findByText(/Todos os links estão pausados desde/)).toBeInTheDocument();
-    expect(within(dlg).getAllByText(/Motivo: Autoafiliação suspeita/).length).toBeGreaterThan(0);
-    expect(within(dlg).queryByRole("button", { name: "Pausar afiliado" })).toBeNull();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Liberar afiliado" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText(/Todos os links estão pausados pela equipe desde/)).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Entenda" }));
+    expect(within(sheet).getByText("Motivo: Autoafiliação suspeita", { selector: "div" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Pausar afiliado" })).toBeNull();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Liberar afiliado" }));
+    const mod = await lastDialog();
     expect(within(mod).getByText("Liberar afiliado?")).toBeInTheDocument();
     expect(within(mod).getByText(/quem decide reativar é o dono do produto/)).toBeInTheDocument();
     expect(within(mod).queryByRole("button", { name: "Autoafiliação suspeita" })).toBeNull();
@@ -364,11 +417,11 @@ describe("AffiliatesCenter", () => {
   it("erro do servidor fica no diálogo e nada fecha", async () => {
     handlers.admin_set_affiliate_hold = () => ({ data: null, error: { message: "Autenticação recente necessária" } });
     wrap(<AffiliatesCenter />);
-    await screen.findAllByText("Rafael Menezes");
+    await screen.findByText("Rafael Menezes");
     openRow("Rafael Menezes");
-    const dlg = await screen.findByRole("dialog");
-    fireEvent.click(await within(dlg).findByRole("button", { name: "Pausar afiliado" }));
-    const mod = (await screen.findAllByRole("dialog")).at(-1)!;
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Pausar afiliado" }));
+    const mod = await lastDialog();
     fireEvent.change(within(mod).getByLabelText("Motivo"), { target: { value: "Muitos estornos" } });
     fireEvent.click(within(mod).getByRole("button", { name: "Pausar afiliado" }));
     expect(await within(mod).findByText(/Autenticação recente necessária/)).toBeInTheDocument();
